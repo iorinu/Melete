@@ -75,3 +75,7 @@ Building verifies compilation; it does not run the app or validate its behavior 
 Workout and exercise data is stored locally using SwiftData. The normal app configuration is V1. The experimental V2 route is for isolated validation and should not be treated as a supported migration or ordinary real-data execution path. The app has no backup or recovery feature, so a successful build does not establish that existing data is safe to open, modify, or migrate.
 
 See [AGENTS.md](AGENTS.md) for repository-specific build and isolated-testing guidance.
+
+## License
+
+Melete is released under the [MIT License](LICENSE).
