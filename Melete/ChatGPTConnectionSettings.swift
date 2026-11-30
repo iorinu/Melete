@@ -303,8 +303,9 @@ struct ChatGPTConnectionSettingsView: View {
             return model.isEnabled ? "確認中…" : "無効"
         case .signedOut:
             return "未接続"
-        case .signedIn(let expiresAt):
-            return "接続済み（期限 \(expiresAt.formatted(.dateTime.month().day().hour().minute()))）"
+        case .signedIn:
+            // access tokenは使うときに自動で更新するので、期限の時刻は表示しない（利用者と合意）
+            return "接続済み"
         case .unavailable(let error):
             return error.errorDescription ?? "保存先を使えません"
         }
