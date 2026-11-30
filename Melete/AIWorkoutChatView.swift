@@ -1,3 +1,4 @@
+import AppKit
 import SwiftData
 import SwiftUI
 
@@ -27,6 +28,25 @@ private enum AIWorkoutChatStyle {
     @State private var canReopenReview = false
 
     private var isDemo: Bool { mode != .standard }
+
+    // 送信ボタンとEnterで同じ条件を使う（空欄・送信中・取消中・確認画面を開いている間は送らない）
+    private var canSubmit: Bool {
+        !presentation.isSending && !presentation.isCancelling && presentation.reviewSession == nil
+            && !presentation.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // 入力中のテキスト欄のカーソル位置に改行を入れる。AppKitの「改行を挿入する」操作をそのまま送る。
+    // 日本語入力の変換中は何もせず、入力メソッドに任せる（変換中のテキストを壊さないため）
+    private func insertLineBreak() -> Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, !editor.hasMarkedText() else { return false }
+        editor.insertNewlineIgnoringFieldEditor(nil)
+        return true
+    }
+
+    private func submitIfPossible() {
+        guard canSubmit else { return }
+        Task { await presentation.submit() }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,6 +129,13 @@ private enum AIWorkoutChatStyle {
                         .lineLimit(1...5)
                         .textFieldStyle(.roundedBorder)
                         .disabled(presentation.isSending || presentation.isCancelling || presentation.reviewSession != nil)
+                        // Shift+Enterは改行にする（Enterだけなら下のonSubmitで送信）
+                        .onKeyPress(.return, phases: .down) { press in
+                            guard press.modifiers.contains(.shift) else { return .ignored }
+                            return insertLineBreak() ? .handled : .ignored
+                        }
+                        // Enterで送信する。日本語入力の変換中のEnterは入力メソッドが確定に使うので、ここには届かない
+                        .onSubmit { submitIfPossible() }
                         .accessibilityIdentifier("chatInput")
                     if presentation.isSending || presentation.isCancelling {
                         Button("取消", systemImage: "stop.circle") { presentation.cancel() }
@@ -122,12 +149,12 @@ private enum AIWorkoutChatStyle {
                                 .accessibilityIdentifier("discardChatConversationButton")
                         }
                         Button {
-                            Task { await presentation.submit() }
+                            submitIfPossible()
                         } label: {
                             Label("送信", systemImage: "arrow.up.circle.fill")
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(presentation.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || presentation.reviewSession != nil)
+                        .disabled(!canSubmit)
                         .accessibilityIdentifier("submitChatButton")
                     }
                 }
