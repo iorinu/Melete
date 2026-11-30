@@ -26,6 +26,8 @@ private enum AIWorkoutChatStyle {
     var mode: Mode = .standard
     @State private var reviewPresentation: ReviewPresentation?
     @State private var canReopenReview = false
+    // 入力欄にカーソルがあるか。音声入力ボタンで入力欄へカーソルを移すために使う
+    @FocusState private var isInputFocused: Bool
 
     private var isDemo: Bool { mode != .standard }
 
@@ -41,6 +43,15 @@ private enum AIWorkoutChatStyle {
         guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, !editor.hasMarkedText() else { return false }
         editor.insertNewlineIgnoringFieldEditor(nil)
         return true
+    }
+
+    // 入力欄へカーソルを移してから、メニューの「音声入力を開始」と同じ操作（startDictation:）を入力欄へ送る。
+    // カーソルの移動が反映されてから送るため、1回あとの処理に回す
+    private func startDictation() {
+        isInputFocused = true
+        DispatchQueue.main.async {
+            NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+        }
     }
 
     private func submitIfPossible() {
@@ -136,6 +147,7 @@ private enum AIWorkoutChatStyle {
                         }
                         // Enterで送信する。日本語入力の変換中のEnterは入力メソッドが確定に使うので、ここには届かない
                         .onSubmit { submitIfPossible() }
+                        .focused($isInputFocused)
                         .accessibilityIdentifier("chatInput")
                     if presentation.isSending || presentation.isCancelling {
                         Button("取消", systemImage: "stop.circle") { presentation.cancel() }
@@ -148,6 +160,17 @@ private enum AIWorkoutChatStyle {
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("discardChatConversationButton")
                         }
+                        // macOS標準の音声入力を起動する。音声の処理はmacOSの音声入力の設定に従い、アプリはマイクを直接使わない
+                        Button {
+                            startDictation()
+                        } label: {
+                            Label("音声入力", systemImage: "mic")
+                                .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.bordered)
+                        .help("音声入力（macOS標準）")
+                        .disabled(presentation.reviewSession != nil)
+                        .accessibilityIdentifier("startDictationButton")
                         Button {
                             submitIfPossible()
                         } label: {
