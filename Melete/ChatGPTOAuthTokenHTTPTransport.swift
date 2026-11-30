@@ -2,6 +2,7 @@ import Foundation
 
 // ChatGPT OAuth token exchange（authorization_code grant）のHTTP transport。
 // ChatGPTOAuthTokenRequestBuilderの出力だけを受け付け、固定のtoken endpointへ1回だけPOSTする。
+// 同じファイルに、ID token検証用のJWKSを固定のjwks_uriからGETするtransportも置き、交換処理を共有する。
 // 受け取ったbodyは「HTTPで受け取れた」だけの未検証データで、検証はChatGPTOAuthTokenResponseParserが行う。
 // アプリ本体からはまだ呼び出さない。Keychain・保存・ログは扱わない。
 // エラーには関連値を持たせず、URL・ヘッダー・本文・URLSession由来の詳細を外へ出さない。
@@ -20,6 +21,30 @@ struct ChatGPTOAuthUnverifiedTokenHTTPResponse {
 
 extension ChatGPTOAuthUnverifiedTokenHTTPResponse: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     var description: String { "ChatGPTOAuthUnverifiedTokenHTTPResponse(<redacted>)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
+}
+
+// 1つの認可試行のtoken requestを送って受け取った未検証の応答と、同じ試行の照合文脈（nonce・client ID）。
+// `exchange(_:)` だけが作れるので、応答と照合文脈が別の試行のものに入れ替わることはない。
+// 「未検証」のままで、認証済みであることは表さない。検証はChatGPTOAuthTokenResponseParserが行う
+struct ChatGPTOAuthBoundUnverifiedTokenResponse {
+    let response: ChatGPTOAuthUnverifiedTokenHTTPResponse
+    // authorization requestで送ったnonce（ID tokenのnonceと照合する）
+    let expectedNonce: String
+    // callbackで発行されたclient_id（ID tokenのaudと照合し、以後のrefreshでも使う）
+    let expectedClientID: String
+
+    // このファイルの外からは作れないようにし、試行と応答の組み合わせを差し替えられないようにする
+    fileprivate init(response: ChatGPTOAuthUnverifiedTokenHTTPResponse, bound: ChatGPTOAuthAttempt.BoundTokenRequest) {
+        self.response = response
+        self.expectedNonce = bound.expectedNonce
+        self.expectedClientID = bound.callbackClientID
+    }
+}
+
+extension ChatGPTOAuthBoundUnverifiedTokenResponse: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "ChatGPTOAuthBoundUnverifiedTokenResponse(<redacted>)" }
     var debugDescription: String { description }
     var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
@@ -179,66 +204,22 @@ struct ChatGPTOAuthTokenHTTPTransport {
         try Self.validate(request)
         let urlRequest = Self.makeURLRequest(url: endpoint, body: request.body, timeout: urlLoadingTimeout)
 
-        let configuration = Self.makeSessionConfiguration(timeout: urlLoadingTimeout)
-        if let protocolClasses {
-            configuration.protocolClasses = protocolClasses
-        }
-        // deadlineは応答ヘッダーだけでなく交換全体に掛ける。起点はtask開始の直前。
-        // 成否は監視taskの処理順ではなく、stateが成功を確定した時点の実際の時刻とこの値を比べて決める
-        let deadlineInstant = ContinuousClock.now.advanced(by: .seconds(deadline))
-        let state = ChatGPTOAuthTokenHTTPExchangeState(expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength,
-                                                       deadline: deadlineInstant)
-        // delegateの呼び出しを直列にするため、同時実行数1の専用queueを使う
-        let delegateQueue = OperationQueue()
-        delegateQueue.maxConcurrentOperationCount = 1
-        let session = URLSession(configuration: configuration,
-                                 delegate: ChatGPTOAuthTokenHTTPSessionDelegate(state: state),
-                                 delegateQueue: delegateQueue)
-
         #if DEBUG
         let hooks = testingHooks
+        #else
+        let hooks: ChatGPTOAuthHTTPExchangeHooks? = nil
         #endif
-        let deadlineTask = Task.detached {
-            do {
-                try await ContinuousClock().sleep(until: deadlineInstant, tolerance: nil)
-            } catch {
-                // 交換が先に終わってcancelされた
-                return
-            }
-            #if DEBUG
-            // テスト専用: 期限到来の検知からdeadlineReachedまでの間に、応答の処理を割り込ませる
-            await hooks?.deadlineMonitorDidElapse?()
-            #endif
-            state.deadlineReached()
-        }
-
-        // 取消ハンドラを開始より前に登録する。登録時点で取消済みならonCancelが先に呼ばれ、startはtaskを作らない。
-        // 待機中に取消されても、onCancelがtaskを止め、無効化の合図が届くまでここで待つ
-        await withTaskCancellationHandler {
-            state.start(session: session, request: urlRequest)
-            // 実行中のtaskが終わったら無効化する。didBecomeInvalidWithErrorが「本当に終わった」合図になる
-            session.finishTasksAndInvalidate()
-            await state.waitUntilInvalidated()
-        } onCancel: {
-            state.requestCancel()
-        }
-        #if DEBUG
-        hooks?.exchangeDidFinish?(state.testingSummary)
-        #endif
-        deadlineTask.cancel()
-        await deadlineTask.value
-
-        let outcome = state.outcome
-        if outcome.cancellationRequested || Task.isCancelled {
-            throw CancellationError()
-        }
-        if let failure = outcome.failure {
-            throw failure
-        }
-        guard let body = outcome.body else {
-            throw ChatGPTOAuthTokenHTTPTransportError.transportFailed
-        }
+        let body = try await ChatGPTOAuthHTTPExchange.perform(
+            urlRequest, expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength,
+            deadline: deadline, urlLoadingTimeout: urlLoadingTimeout, protocolClasses: protocolClasses, hooks: hooks)
         return ChatGPTOAuthUnverifiedTokenHTTPResponse(statusCode: 200, body: body)
+    }
+
+    /// 同じ認可試行のtoken requestを送り、応答をその試行の照合文脈と結び付けて返す。
+    /// 送信・取消・エラーの扱いは `send(_:)` と同じ。token response検証へ進む経路ではこちらを使う
+    func exchange(_ bound: ChatGPTOAuthAttempt.BoundTokenRequest) async throws -> ChatGPTOAuthBoundUnverifiedTokenResponse {
+        let response = try await send(bound.tokenRequest)
+        return ChatGPTOAuthBoundUnverifiedTokenResponse(response: response, bound: bound)
     }
 
     // MARK: - request
@@ -286,7 +267,7 @@ struct ChatGPTOAuthTokenHTTPTransport {
         return request
     }
 
-    private static func makeSessionConfiguration(timeout: TimeInterval) -> URLSessionConfiguration {
+    fileprivate static func makeSessionConfiguration(timeout: TimeInterval) -> URLSessionConfiguration {
         // ephemeralに加えて、cookie・cache・credentialの保存先を明示的に外す
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -304,6 +285,89 @@ struct ChatGPTOAuthTokenHTTPTransport {
     }
 }
 
+#if DEBUG
+typealias ChatGPTOAuthHTTPExchangeHooks = ChatGPTOAuthTokenHTTPTransport.TestingHooks
+#else
+// Releaseにはテスト専用の制御点がない。型だけを用意し、常にnilで渡す
+struct ChatGPTOAuthHTTPExchangeHooks: Sendable {
+    var deadlineMonitorDidElapse: (@Sendable () async -> Void)? { nil }
+}
+#endif
+
+// token exchange（POST）とJWKS取得（GET）で共有する1回のHTTP交換。
+// 期限・取消・redirect拒否・応答の形式とサイズの検査・cache無効化を同じ規則で行い、200のbodyだけを返す。
+// 失敗は ChatGPTOAuthTokenHTTPTransportError の固定値で投げ、JWKS側は自分のエラー型へ置き換える
+fileprivate enum ChatGPTOAuthHTTPExchange {
+    // 契約: return/throwは、URLSessionのtask完了とsession無効化（=URLProtocolの停止）を待ってから行う。
+    // 取消は他の結果より優先してCancellationErrorにする。取消済みならどこにも接続しない
+    fileprivate static func perform(
+        _ urlRequest: URLRequest,
+        expectedURL: URL,
+        maxBodyLength: Int,
+        requiresJSON: Bool = true,
+        deadline: TimeInterval,
+        urlLoadingTimeout: TimeInterval,
+        protocolClasses: [AnyClass]?,
+        hooks: ChatGPTOAuthHTTPExchangeHooks?
+    ) async throws -> Data {
+        let configuration = ChatGPTOAuthTokenHTTPTransport.makeSessionConfiguration(timeout: urlLoadingTimeout)
+        if let protocolClasses {
+            configuration.protocolClasses = protocolClasses
+        }
+        // deadlineは応答ヘッダーだけでなく交換全体に掛ける。起点はtask開始の直前。
+        // 成否は監視taskの処理順ではなく、stateが成功を確定した時点の実際の時刻とこの値を比べて決める
+        let deadlineInstant = ContinuousClock.now.advanced(by: .seconds(deadline))
+        let state = ChatGPTOAuthTokenHTTPExchangeState(expectedURL: expectedURL, maxBodyLength: maxBodyLength,
+                                                       requiresJSON: requiresJSON, deadline: deadlineInstant)
+        // delegateの呼び出しを直列にするため、同時実行数1の専用queueを使う
+        let delegateQueue = OperationQueue()
+        delegateQueue.maxConcurrentOperationCount = 1
+        let session = URLSession(configuration: configuration,
+                                 delegate: ChatGPTOAuthTokenHTTPSessionDelegate(state: state),
+                                 delegateQueue: delegateQueue)
+
+        let deadlineTask = Task.detached {
+            do {
+                try await ContinuousClock().sleep(until: deadlineInstant, tolerance: nil)
+            } catch {
+                // 交換が先に終わってcancelされた
+                return
+            }
+            // テスト専用: 期限到来の検知からdeadlineReachedまでの間に、応答の処理を割り込ませる（本番では常にnil）
+            await hooks?.deadlineMonitorDidElapse?()
+            state.deadlineReached()
+        }
+
+        // 取消ハンドラを開始より前に登録する。登録時点で取消済みならonCancelが先に呼ばれ、startはtaskを作らない。
+        // 待機中に取消されても、onCancelがtaskを止め、無効化の合図が届くまでここで待つ
+        await withTaskCancellationHandler {
+            state.start(session: session, request: urlRequest)
+            // 実行中のtaskが終わったら無効化する。didBecomeInvalidWithErrorが「本当に終わった」合図になる
+            session.finishTasksAndInvalidate()
+            await state.waitUntilInvalidated()
+        } onCancel: {
+            state.requestCancel()
+        }
+        #if DEBUG
+        hooks?.exchangeDidFinish?(state.testingSummary)
+        #endif
+        deadlineTask.cancel()
+        await deadlineTask.value
+
+        let outcome = state.outcome
+        if outcome.cancellationRequested || Task.isCancelled {
+            throw CancellationError()
+        }
+        if let failure = outcome.failure {
+            throw failure
+        }
+        guard let body = outcome.body else {
+            throw ChatGPTOAuthTokenHTTPTransportError.transportFailed
+        }
+        return body
+    }
+}
+
 // URLSession delegate(専用queue)・deadline監視task・send(呼び出し側)の間で共有する状態。
 // すべての状態はlockで守り、continuationはlockの外で一度だけresumeする。
 // 失敗の理由は最初に確定したものを使う（後から届く取消由来のエラー等で上書きしない）
@@ -318,6 +382,9 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
     private let lock = NSLock()
     private let expectedURL: URL
     private let maxBodyLength: Int
+    // trueならContent-Typeがapplication/jsonの応答だけを受け入れる。
+    // falseはbodyを使わない交換（revoke）だけで使い、media typeは問わない（形式・サイズの他の検査は同じ）
+    private let requiresJSON: Bool
     // 交換全体の期限（monotonic時刻）。成功の確定がこれ以降ならtimedOutにする
     private let deadline: ContinuousClock.Instant
     private var task: URLSessionDataTask?
@@ -331,9 +398,10 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
     private var sessionInvalidated = false
     private var waiter: CheckedContinuation<Void, Never>?
 
-    init(expectedURL: URL, maxBodyLength: Int, deadline: ContinuousClock.Instant) {
+    init(expectedURL: URL, maxBodyLength: Int, requiresJSON: Bool, deadline: ContinuousClock.Instant) {
         self.expectedURL = expectedURL
         self.maxBodyLength = maxBodyLength
+        self.requiresJSON = requiresJSON
         self.deadline = deadline
     }
 
@@ -369,7 +437,8 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
 
     // HTTP 200・application/json・非圧縮・想定URL・宣言サイズが上限以内のときだけ受け入れる
     func acceptResponse(_ response: URLResponse) -> Bool {
-        let rejection = Self.rejection(for: response, expectedURL: expectedURL, maxBodyLength: maxBodyLength)
+        let rejection = Self.rejection(for: response, expectedURL: expectedURL, maxBodyLength: maxBodyLength,
+                                       requiresJSON: requiresJSON)
         return lock.withLock {
             guard !cancellationRequested, failure == nil, !completed else {
                 return false
@@ -494,8 +563,8 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
     }
 
     // 受け入れられない理由を返す。受け入れられるならnil
-    private static func rejection(for response: URLResponse, expectedURL: URL,
-                                  maxBodyLength: Int) -> ChatGPTOAuthTokenHTTPTransportError? {
+    private static func rejection(for response: URLResponse, expectedURL: URL, maxBodyLength: Int,
+                                  requiresJSON: Bool) -> ChatGPTOAuthTokenHTTPTransportError? {
         guard let http = response as? HTTPURLResponse, http.url == expectedURL else {
             return .invalidResponse
         }
@@ -511,7 +580,7 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
         let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
         let mediaType = contentType.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        guard mediaType == "application/json" else {
+        guard mediaType == "application/json" || !requiresJSON else {
             return .invalidResponse
         }
         // Accept-Encoding: identity を送っているので、圧縮された応答は想定外として拒否する
@@ -592,5 +661,148 @@ private final class ChatGPTOAuthTokenHTTPSessionDelegate: NSObject, URLSessionDa
             return (.performDefaultHandling, nil)
         }
         return (.cancelAuthenticationChallenge, nil)
+    }
+}
+
+// MARK: - JWKS
+
+// 固定のOpenAI jwks_uriからTLSで取得したJWKS。`ChatGPTOAuthJWKSHTTPTransport.fetch()` だけが作れる。
+// 表すのは「取得元が固定のjwks_uriで、redirectなし・200・JSON・上限以内で受け取った」ことだけで、
+// 鍵の形式・用途・強度の検査はID token verifierが行う。取得のたびに新しく作り、cacheはしない
+struct ChatGPTOAuthTrustedJWKS {
+    let data: Data
+
+    // このファイルの外（テストを含む）からは作れないようにし、任意のJWKSを信頼済みとして渡せないようにする
+    fileprivate init(data: Data) {
+        self.data = data
+    }
+}
+
+// エラーには関連値を持たせず、URL・ヘッダー・本文・URLSession由来の詳細を外へ出さない
+enum ChatGPTOAuthJWKSHTTPTransportError: LocalizedError, Equatable {
+    // test-only初期化の引数が不正
+    case invalidTestingConfiguration
+    // redirectを受け取った（追従しない）
+    case redirectRejected
+    // HTTP 200以外
+    case unexpectedStatus
+    // Content-Type・Content-Encoding・応答URL・Content-Lengthの形式が想定外
+    case invalidResponse
+    // 宣言または受信中のbodyが上限を超えた
+    case responseTooLarge
+    // 取得全体のdeadlineを超えた
+    case timedOut
+    // 通信エラー（詳細は捨てる）
+    case transportFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidTestingConfiguration:
+            return "テスト用の設定が無効です。"
+        case .redirectRejected:
+            return "公開鍵の取得先からのリダイレクトは許可されていません。"
+        case .unexpectedStatus:
+            return "公開鍵の取得先が想定外の状態を返しました。"
+        case .invalidResponse:
+            return "公開鍵の取得先の応答形式が無効です。"
+        case .responseTooLarge:
+            return "公開鍵の取得先の応答が大きすぎます。"
+        case .timedOut:
+            return "公開鍵の取得がタイムアウトしました。"
+        case .transportFailed:
+            return "公開鍵の取得に失敗しました。"
+        }
+    }
+}
+
+// ID token検証用のJWKSを、固定のjwks_uriから1回だけGETで取得するtransport。
+// 取得先はOpenAIのdiscovery（https://auth.openai.com/.well-known/openid-configuration）が示すjwks_uriに固定し、
+// 引数・設定・ID tokenのheader（jku・x5uなど）から置き換える経路を作らない。
+// アプリ本体からはまだ呼び出さない。Keychain・保存・ログは扱わない
+struct ChatGPTOAuthJWKSHTTPTransport {
+    static let productionJWKSEndpoint = URL(string: "https://auth.openai.com/.well-known/jwks.json")!
+    // 送信開始から応答本文の受信完了までの取得全体に掛ける制限時間(秒)
+    static let productionDeadline: TimeInterval = 30
+    // verifierが受け付けない大きさのJWKSは受け取っても使えないので、受信時点で同じ上限を強制する
+    static var maxResponseBodyLength: Int { ChatGPTOpenAIIDTokenVerifier.maxJWKSLength }
+
+    private let endpoint: URL
+    private let deadline: TimeInterval
+    // nilなら既定のプロトコル群を使う。test-only初期化のときだけ、test専用URLProtocolで置き換える
+    private let protocolClasses: [AnyClass]?
+
+    init() {
+        self.endpoint = Self.productionJWKSEndpoint
+        self.deadline = Self.productionDeadline
+        self.protocolClasses = nil
+    }
+
+    // URLSessionを使わない純粋なrequest生成。送信先は常に固定のjwks_uri
+    static func makeProductionURLRequest() -> URLRequest {
+        makeURLRequest(url: productionJWKSEndpoint, timeout: productionDeadline)
+    }
+
+    #if DEBUG
+    // DEBUG構成だけでコンパイルされる。token用の合成endpointとはhostで区別する
+    static let syntheticEndpoint = URL(string: "melete-synthetic-oauth://jwks")!
+
+    // テスト専用の初期化。独自スキームの合成endpoint以外は受け付けない。
+    // protocolClassesは既定のプロトコル群に追加せず置き換える（空なら既定のHTTPスタックへ流れるので拒否）
+    init(testingSyntheticEndpoint endpoint: URL, protocolClasses: [AnyClass],
+         deadlineForTesting: TimeInterval? = nil) throws {
+        guard endpoint == Self.syntheticEndpoint,
+              endpoint.scheme == ChatGPTOAuthTokenHTTPTransport.syntheticScheme,
+              !protocolClasses.isEmpty else {
+            throw ChatGPTOAuthJWKSHTTPTransportError.invalidTestingConfiguration
+        }
+        if let deadline = deadlineForTesting {
+            guard deadline.isFinite, deadline > 0, deadline <= Self.productionDeadline else {
+                throw ChatGPTOAuthJWKSHTTPTransportError.invalidTestingConfiguration
+            }
+        }
+        self.endpoint = Self.syntheticEndpoint
+        self.deadline = deadlineForTesting ?? Self.productionDeadline
+        self.protocolClasses = protocolClasses
+    }
+    #endif
+
+    /// 固定のjwks_uriからJWKSを1回取得する。取消は他の結果より優先してCancellationErrorにする
+    func fetch() async throws -> ChatGPTOAuthTrustedJWKS {
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+        let urlRequest = Self.makeURLRequest(url: endpoint, timeout: deadline)
+        do {
+            let body = try await ChatGPTOAuthHTTPExchange.perform(
+                urlRequest, expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength,
+                deadline: deadline, urlLoadingTimeout: deadline, protocolClasses: protocolClasses, hooks: nil)
+            return ChatGPTOAuthTrustedJWKS(data: body)
+        } catch let error as ChatGPTOAuthTokenHTTPTransportError {
+            throw Self.jwksError(for: error)
+        }
+    }
+
+    private static func makeURLRequest(url: URL, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
+                                 timeoutInterval: timeout)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // 圧縮を要求しない。圧縮された応答は受信側で拒否する
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        // 公開情報の取得なので認証情報・cookieは一切付けない
+        request.httpShouldHandleCookies = false
+        return request
+    }
+
+    // 共有の交換処理が投げた固定エラーを、JWKS取得のエラーへ置き換える
+    private static func jwksError(for error: ChatGPTOAuthTokenHTTPTransportError) -> ChatGPTOAuthJWKSHTTPTransportError {
+        switch error {
+        case .redirectRejected: return .redirectRejected
+        case .unexpectedStatus: return .unexpectedStatus
+        case .invalidResponse: return .invalidResponse
+        case .responseTooLarge: return .responseTooLarge
+        case .timedOut: return .timedOut
+        case .notImplemented, .invalidRequest, .invalidTestingConfiguration, .transportFailed: return .transportFailed
+        }
     }
 }

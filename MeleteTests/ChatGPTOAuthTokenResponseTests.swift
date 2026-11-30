@@ -326,7 +326,7 @@ final class ChatGPTOAuthTokenResponseTests: XCTestCase {
         // 署名の無い合成id_tokenと空のJWKSは本物のverifierが必ず拒否するので、idTokenRejectedになるはず
         let body = makeBody(set: ["id_token": q("c3ludGhldGlj.bm90LXNpZ25lZA.")])
         XCTAssertThrowsError(
-            try ChatGPTOAuthTokenResponseParser.parse(
+            try ChatGPTOAuthTokenResponseParser.parseUsingProductionIDTokenVerifierForTesting(
                 statusCode: 200,
                 body: body,
                 expectedClientID: syntheticClientID,
@@ -340,7 +340,7 @@ final class ChatGPTOAuthTokenResponseTests: XCTestCase {
     }
 
     // MARK: - 本番の入口 + 実RS256署名（end-to-end）
-    // 本番の入口 parse(statusCode:body:expectedClientID:expectedNonce:jwks:now:) に、
+    // 本物のverifierを使うtest-only入口 parseUsingProductionIDTokenVerifierForTesting に、
     // Securityでメモリ上だけに生成したRSA 2048鍵で実際にRS256署名したID tokenと、その公開鍵のJWKSを渡す。
     // 署名の生成には検証側と同じライブラリ（JOSESwift）を使わず、Securityだけで行う。
     // 鍵・token・JWKSはdiskにもKeychainにも保存せず、失敗メッセージやerrorの表示にも値を載せない
@@ -469,7 +469,7 @@ final class ChatGPTOAuthTokenResponseTests: XCTestCase {
         jwks: Data
     ) -> Result<ChatGPTOAuthAuthorizedTokenCandidate, Error> {
         Result {
-            try ChatGPTOAuthTokenResponseParser.parse(
+            try ChatGPTOAuthTokenResponseParser.parseUsingProductionIDTokenVerifierForTesting(
                 statusCode: 200,
                 body: body,
                 expectedClientID: syntheticClientID,

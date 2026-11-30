@@ -5,7 +5,8 @@ import Security
 // OpenAI（Sign in with ChatGPT）のID token（RS256のcompact JWT）を、渡されたJWKSで検証するためのAPI。
 // 署名の検証そのものはJOSESwift（JWS + RSAPublicKey + Verifier）に任せ、
 // その前後の形式・鍵・claimsの検証をここで厳格に行う。
-// ネットワーク通信（JWKSの取得）・Keychain・保存・ログ出力は行わず、他の認証処理からもまだ呼び出さない。
+// ネットワーク通信（JWKSの取得はChatGPTOAuthJWKSHTTPTransportが固定のjwks_uriから行う）・Keychain・保存・ログ出力は行わない。
+// 本番ではChatGPTOAuthTokenResponseParserからだけ呼ばれ、アプリ本体からはまだ呼び出さない。
 //
 // 注意: この関数が成功しても「ChatGPTのtokenを使ってよい」ことまでは保証しない。
 // 初回sign-inで利用する前に、呼び出し側が別途token responseのauthorized scopeに
@@ -35,7 +36,8 @@ enum ChatGPTOpenAIIDTokenVerifier {
 
     // 解析する入力の上限。巨大な入力でメモリや時間を使い切らないようにする
     private static let maxTokenLength = 16 * 1024
-    private static let maxJWKSLength = 64 * 1024
+    // JWKS取得のtransportも同じ上限で受信を打ち切る
+    static let maxJWKSLength = 64 * 1024
     private static let maxKeyCount = 16
     private static let maxKeyIDLength = 256
     private static let maxSubjectLength = 255

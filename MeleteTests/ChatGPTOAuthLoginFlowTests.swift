@@ -524,6 +524,31 @@ final class ChatGPTOAuthLoginFlowTests: XCTestCase {
         XCTAssertEqual(listener.startCount, 1, "listenerを再開始しない")
     }
 
+    // bound版の待機は、同じ試行のtoken requestと、その試行のnonce・callbackのclient_idをまとめて1回だけ返す
+    func testBoundWaitReturnsRequestWithSameAttemptNonceAndClientIDOnce() async throws {
+        let listener = FakeListener(port: syntheticPort)
+        let flow = makeFlow(listener: listener)
+        _ = try await startFlow(flow)
+
+        listener.deliver(callbackURL(code: syntheticCode))
+        let probe = launch { try await flow.waitForBoundTokenRequest() }
+        let bound = try successValue(await probe.pending.value())
+        let expected = try expectedTokenRequest(code: syntheticCode)
+        XCTAssertEqual(bound.tokenRequest.body, expected.body, "同じ試行のverifierとredirect URIで組み立てたrequest")
+        XCTAssertEqual(bound.expectedNonce, syntheticNonce, "認可URLに載せたnonceと同じ試行の値")
+        XCTAssertEqual(bound.callbackClientID, syntheticClientID, "callbackで発行されたclient_id")
+
+        // 結果は1回だけ。互換の入口からも2個目は受け取れない
+        switch await probeWait(flow) {
+        case nil:
+            XCTFail("上限時間内に完了しなかった")
+        case .success:
+            XCTFail("2個目のtoken requestを返してはいけない")
+        case .failure(let error):
+            XCTAssertEqual(error as? ChatGPTOAuthLoginFlowError, .alreadyFinished)
+        }
+    }
+
     // MARK: - 期限
 
     func testDeadlineWhileWaitingExpiresStopsListenerAndRejectsLaterCallback() async throws {

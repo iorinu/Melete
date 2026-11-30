@@ -7,8 +7,10 @@ import Foundation
 // 振る舞い（テストで固定済みなのは縦切りの1本だけ。それ以外は実装のみで未検証）:
 // - start(): 乱数を1回だけ取得し、そのstateでlistenerを作って開始する。
 //   listenerが実際にbindしたportから redirect URI を作り、同じ乱数で試行（ChatGPTOAuthAttempt）を作って認可URLを返す
-// - waitForTokenRequest(): callbackを待ち、試行で検証してtoken requestを1回だけ返す。送信はしない。
-//   結果が確定したらlistenerの停止を待ってから返す
+// - waitForBoundTokenRequest(): callbackを待ち、試行で検証してtoken requestと同じ試行のnonce・client IDを
+//   まとめた値（ChatGPTOAuthAttempt.BoundTokenRequest）を1回だけ返す。送信はしない。
+//   結果が確定したらlistenerの停止を待ってから返す。
+//   waitForTokenRequest()はそのうちtoken requestだけを返す互換の入口
 // - 期限: 注入された期限待機が終わったら、期限切れとして終了する
 // - 常にfail closed: 失敗・取消・期限切れ・想定外の順序のどれでも、flowは終了状態になり再利用しない。
 //   開始中（認可URLを返す前）・結果確定後・取消後に届いたcallbackは試行に渡さない
@@ -107,7 +109,7 @@ final class ChatGPTOAuthLoginFlow {
         case running(attempt: ChatGPTOAuthAttempt, listener: any ChatGPTOAuthLoopbackListening)
         // 試行がcallbackを検証して成功し、ブラウザへの応答の確定を待っている。listenerはまだ止めていない。
         // 結果は検証済みのrequestで確定済み（取消だけはrequestを破棄する）。以後のcallbackは試行に渡さない
-        case awaitingResponse(request: ChatGPTOAuthTokenRequest, listener: any ChatGPTOAuthLoopbackListening)
+        case awaitingResponse(request: ChatGPTOAuthAttempt.BoundTokenRequest, listener: any ChatGPTOAuthLoopbackListening)
         // 結果は確定し、listenerの停止を待っている。以後のcallbackは試行に渡さない
         case stopping
         // 終了した（成功・失敗・取消・期限切れのいずれか）。再利用しない
@@ -119,9 +121,9 @@ final class ChatGPTOAuthLoginFlow {
     // 最初に確定した原因だけを記録し、後から届いた取消・callback・障害では上書きしない
     private var startTerminationCause: ChatGPTOAuthLoginFlowError?
     // 確定したがまだ呼び出し側へ渡していない結果。渡したらnilに戻し、2回目は渡さない
-    private var undeliveredOutcome: Result<ChatGPTOAuthTokenRequest, ChatGPTOAuthLoginFlowError>?
-    // waitForTokenRequest()で待っている呼び出し。同時に1つだけ
-    private var waiter: CheckedContinuation<ChatGPTOAuthTokenRequest, Error>?
+    private var undeliveredOutcome: Result<ChatGPTOAuthAttempt.BoundTokenRequest, ChatGPTOAuthLoginFlowError>?
+    // waitForBoundTokenRequest()で待っている呼び出し。同時に1つだけ
+    private var waiter: CheckedContinuation<ChatGPTOAuthAttempt.BoundTokenRequest, Error>?
     private var deadlineTask: Task<Void, Never>?
     // 応答確定を待つ上限の待機。検証成功の後だけ動き、停止を始めたら取り消す
     private var responseCompletionTask: Task<Void, Never>?
@@ -285,9 +287,16 @@ final class ChatGPTOAuthLoginFlow {
         return attempt.authorizationURL
     }
 
-    /// callbackを待ち、検証に合格したtoken requestを1回だけ返す。送信はしない。
-    /// 結果を一度返した（または失敗を投げた）後の呼び出しはすべて `alreadyFinished` で拒否する
+    /// callbackを待ち、検証に合格したtoken requestだけを1回だけ返す。送信はしない。
+    /// nonce・client IDを含む照合文脈は捨てるので、token response検証へ進む経路では
+    /// `waitForBoundTokenRequest()` を使う
     func waitForTokenRequest() async throws -> ChatGPTOAuthTokenRequest {
+        try await waitForBoundTokenRequest().tokenRequest
+    }
+
+    /// callbackを待ち、同じ認可試行のtoken request・nonce・client IDをまとめた値を1回だけ返す。送信はしない。
+    /// 結果を一度返した（または失敗を投げた）後の呼び出しはすべて `alreadyFinished` で拒否する
+    func waitForBoundTokenRequest() async throws -> ChatGPTOAuthAttempt.BoundTokenRequest {
         switch phase {
         case .idle, .starting:
             throw ChatGPTOAuthLoginFlowError.notStarted
@@ -372,9 +381,9 @@ final class ChatGPTOAuthLoginFlow {
             startTerminationCause = .startAborted
             phase = .finished
         case .running(let attempt, let listener):
-            let request: ChatGPTOAuthTokenRequest
+            let request: ChatGPTOAuthAttempt.BoundTokenRequest
             do {
-                request = try attempt.consumeCallback(callback)
+                request = try attempt.consumeBoundCallback(callback)
             } catch let error as ChatGPTOAuthAttemptError {
                 finish(.failure(Self.flowError(for: error)))
                 return
@@ -392,7 +401,7 @@ final class ChatGPTOAuthLoginFlow {
     // 検証に合格した直後の処理。ここで結果は確定し、認可試行の期限はもう判定しない。
     // 通知先行で応答確定が保持されていればすぐ止め、なければ応答確定か上限まで停止を待つ
     private func acceptVerifiedRequest(
-        _ request: ChatGPTOAuthTokenRequest,
+        _ request: ChatGPTOAuthAttempt.BoundTokenRequest,
         listener: any ChatGPTOAuthLoopbackListening
     ) {
         guard case .running = phase else { return }
@@ -408,7 +417,7 @@ final class ChatGPTOAuthLoginFlow {
     }
 
     // 結果を確定させ、listenerを止める。停止が終わってから結果を待ち手へ渡す
-    private func finish(_ outcome: Result<ChatGPTOAuthTokenRequest, ChatGPTOAuthLoginFlowError>) {
+    private func finish(_ outcome: Result<ChatGPTOAuthAttempt.BoundTokenRequest, ChatGPTOAuthLoginFlowError>) {
         guard case .running(let attempt, let listener) = phase else { return }
         // 消費済みの試行には影響しない。取消・期限切れでは試行も取り消して以後のcallbackを拒否させる
         attempt.cancel()
@@ -424,7 +433,7 @@ final class ChatGPTOAuthLoginFlow {
     // 停止状態へ移り、期限・上限の待機を取り消してlistenerを止める。停止が終わってから結果を待ち手へ渡す
     private func beginStop(
         listener: any ChatGPTOAuthLoopbackListening,
-        outcome: Result<ChatGPTOAuthTokenRequest, ChatGPTOAuthLoginFlowError>
+        outcome: Result<ChatGPTOAuthAttempt.BoundTokenRequest, ChatGPTOAuthLoginFlowError>
     ) {
         phase = .stopping
         deadlineTask?.cancel()
@@ -454,7 +463,7 @@ final class ChatGPTOAuthLoginFlow {
         return task
     }
 
-    private func completeStop(with outcome: Result<ChatGPTOAuthTokenRequest, ChatGPTOAuthLoginFlowError>) {
+    private func completeStop(with outcome: Result<ChatGPTOAuthAttempt.BoundTokenRequest, ChatGPTOAuthLoginFlowError>) {
         phase = .finished
         if let waiter {
             // continuationは必ず1回だけresumeする。先にnilへ戻してから再開する
@@ -618,9 +627,9 @@ enum ChatGPTOAuthLoginFlowError: Error, Equatable {
     case startFailed
     // 開始中に取消された、または認可URLを返す前にcallbackが届いた（開始中のlistener障害は listenerFailed）
     case startAborted
-    // start()が完了する前にwaitForTokenRequest()が呼ばれた
+    // start()が完了する前にwaitForBoundTokenRequest()（またはwaitForTokenRequest()）が呼ばれた
     case notStarted
-    // 別の呼び出しがすでにwaitForTokenRequest()で待っている
+    // 別の呼び出しがすでにwaitForBoundTokenRequest()（またはwaitForTokenRequest()）で待っている
     case alreadyWaiting
     // 結果はすでに渡した（またはstartに失敗した）。2個目のtoken requestは返さない
     case alreadyFinished

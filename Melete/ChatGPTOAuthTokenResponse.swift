@@ -9,6 +9,10 @@ import Foundation
 // ChatGPT planでの推論利用は、token responseのscopeに `chatgpt.tokens.use.direct` があるときだけ許可する。
 // scopeの正本はtoken responseだけで、callbackや認可requestの値から補完しない（APIもそれらを受け取らない）。
 //
+// 本番の入口は、同じ認可試行に結び付いた応答（ChatGPTOAuthBoundUnverifiedTokenResponse）と、
+// 固定のjwks_uriから取得したJWKS（ChatGPTOAuthTrustedJWKS）だけを受け付ける。
+// client_id・nonce・JWKSを別々に渡す入口はDEBUGのテスト専用で、Releaseには存在しない。
+//
 // 返却型 `ChatGPTOAuthAuthorizedTokenCandidate` は、ID tokenの検証成功と
 // `chatgpt.tokens.use.direct` scopeの存在が両方揃ったときだけ、このファイル内で生成される。
 // 「candidate」は保存・利用の承認前であることを表す。保存やユーザー承認はここでは扱わない。
@@ -22,16 +26,20 @@ struct ChatGPTOAuthAuthorizedTokenCandidate {
     let refreshToken: String
     // ID token検証結果のsub（アカウント識別子）
     let subject: String
+    // 同じ認可試行のcallbackで発行され、ID tokenのaudと一致したclient_id。以後のrefreshで使う
+    let clientID: String
     // 固定時刻 now + expires_in
     let expiresAt: Date
     // token responseのscopeを出現順に分割したもの
     let grantedScopes: [String]
 
     // このファイルの外（テストを含む）からは作れないようにし、検証を経ずに「使える型」が出来ることを防ぐ
-    fileprivate init(accessToken: String, refreshToken: String, subject: String, expiresAt: Date, grantedScopes: [String]) {
+    fileprivate init(accessToken: String, refreshToken: String, subject: String, clientID: String,
+                     expiresAt: Date, grantedScopes: [String]) {
         self.accessToken = accessToken
         self.refreshToken = refreshToken
         self.subject = subject
+        self.clientID = clientID
         self.expiresAt = expiresAt
         self.grantedScopes = grantedScopes
     }
@@ -67,15 +75,36 @@ enum ChatGPTOAuthTokenResponseParser {
         _ now: Date
     ) throws -> ChatGPTOpenAIIDTokenVerificationResult
 
+    /// 本番の入口。応答と照合文脈（nonce・client ID）は `ChatGPTOAuthTokenHTTPTransport.exchange(_:)` が
+    /// 同じ認可試行から結び付けた値だけを受け付け、別々に渡す経路は用意しない（取り違えを型で防ぐ）。
     /// - Parameters:
-    ///   - statusCode: HTTPのstatus code。200以外はすべて拒否する
-    ///   - body: response body（JSON）
-    ///   - expectedClientID: callbackで発行されたclient_id（ID tokenのaudと照合する）
-    ///   - expectedNonce: authorization requestで送ったnonce
-    ///   - jwks: 信頼する公開鍵の集合（JWKSのJSON）
+    /// 公開鍵も `ChatGPTOAuthJWKSHTTPTransport.fetch()` が固定のjwks_uriから取得した値だけを受け付ける。
+    /// - Parameters:
+    ///   - exchanged: 同じ認可試行のtoken requestを送って受け取った未検証の応答と照合文脈
+    ///   - jwks: 固定のjwks_uriから取得した公開鍵の集合
     ///   - now: 期限の計算に使う現在時刻（テストで固定できるよう外から渡す）
     /// - Returns: ID token検証とdirect scopeの確認に両方合格したときだけ返す。それ以外はすべてthrowする
     static func parse(
+        _ exchanged: ChatGPTOAuthBoundUnverifiedTokenResponse,
+        jwks: ChatGPTOAuthTrustedJWKS,
+        now: Date
+    ) throws -> ChatGPTOAuthAuthorizedTokenCandidate {
+        // 本番の経路では検証処理を差し替えられない
+        try parse(
+            statusCode: exchanged.response.statusCode,
+            body: exchanged.response.body,
+            expectedClientID: exchanged.expectedClientID,
+            expectedNonce: exchanged.expectedNonce,
+            jwks: jwks.data,
+            now: now,
+            verifyIDToken: ChatGPTOpenAIIDTokenVerifier.verify
+        )
+    }
+
+    #if DEBUG
+    // test-only。本物のID token verifierを使うが、status・body・client_id・nonceを別々に受け取る。
+    // 照合文脈を取り違えうる形なのでReleaseビルドには存在しない。合成の応答と実RS256署名の検証にだけ使う
+    static func parseUsingProductionIDTokenVerifierForTesting(
         statusCode: Int,
         body: Data,
         expectedClientID: String,
@@ -83,7 +112,6 @@ enum ChatGPTOAuthTokenResponseParser {
         jwks: Data,
         now: Date
     ) throws -> ChatGPTOAuthAuthorizedTokenCandidate {
-        // 本番の経路では検証処理を差し替えられない
         try parse(
             statusCode: statusCode,
             body: body,
@@ -95,7 +123,25 @@ enum ChatGPTOAuthTokenResponseParser {
         )
     }
 
-    #if DEBUG
+    // test-only。結び付いた応答を受け取り、ID token検証だけを合成のclosureに差し替える。
+    // closureへ渡る照合値が同じ試行のものであることを確かめるために使う
+    static func parseUsingSyntheticIDTokenVerifierForTesting(
+        _ exchanged: ChatGPTOAuthBoundUnverifiedTokenResponse,
+        jwks: Data,
+        now: Date,
+        verifyIDToken: IDTokenVerification
+    ) throws -> ChatGPTOAuthAuthorizedTokenCandidate {
+        try parse(
+            statusCode: exchanged.response.statusCode,
+            body: exchanged.response.body,
+            expectedClientID: exchanged.expectedClientID,
+            expectedNonce: exchanged.expectedNonce,
+            jwks: jwks,
+            now: now,
+            verifyIDToken: verifyIDToken
+        )
+    }
+
     // test-only。ID token検証を合成のclosureに差し替える。Releaseビルドには存在しない。
     // 実署名の検証は `ChatGPTOpenAIIDTokenVerifierTests` 側で扱い、ここでは接続と結果の扱いだけを確かめる
     static func parseUsingSyntheticIDTokenVerifierForTesting(
@@ -175,6 +221,7 @@ enum ChatGPTOAuthTokenResponseParser {
             accessToken: accessToken,
             refreshToken: refreshToken,
             subject: verification.subject,
+            clientID: expectedClientID,
             expiresAt: now.addingTimeInterval(TimeInterval(expiresIn)),
             grantedScopes: scopes
         )
