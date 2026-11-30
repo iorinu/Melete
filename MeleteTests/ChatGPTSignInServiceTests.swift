@@ -613,7 +613,9 @@ final class ChatGPTSignInServiceTests: XCTestCase {
             ("direct scopeなし", .init(body: refreshJSON(scope: "openid offline_access")),
              .refreshRejected(.directUseNotGranted)),
             ("refresh_tokenなし", .init(body: refreshJSON(includeRefreshToken: false)), .refreshRejected(.invalidField)),
-            ("HTTP 400", .init(statusCode: 400, body: Data("{}".utf8)), .refreshFailed(.unexpectedStatus)),
+            ("HTTP 400", .init(statusCode: 400, body: Data("{}".utf8)), .refreshRequiresSignIn),
+            ("HTTP 401", .init(statusCode: 401, body: Data("{}".utf8)), .refreshRequiresSignIn),
+            ("HTTP 503", .init(statusCode: 503, body: Data("{}".utf8)), .refreshFailed(.unexpectedStatus)),
         ]
         for (label, reply, expected) in cases {
             let (harness, _) = try await signedInNearExpiry()

@@ -94,6 +94,23 @@ enum AIWorkoutChatLimits {
 //   send がいつまでも戻らなければ、coordinatorはずっとキャンセル中（busy）のままになる
 //   （時間切れで停止済みとはみなさない。止まっていない通信と次の依頼が同時に走らないようにするため）
 // - エラーに応答内容・送信内容を含めない（coordinatorは内容を表示しないが、ログ等へ流さないため）
+// 接続先での失敗のうち、利用者が次の行動を選べる種類。値・応答本文・エラーメッセージは含めない。
+// providerが投げたときだけcoordinatorが区別し、それ以外はすべてproviderFailedにまとめる
+enum AIWorkoutChatServiceFailure: Error, Equatable {
+    // ログインしていない
+    case notSignedIn
+    // 接続が無効になった（ログインし直しが必要）
+    case signInRequired
+    // 接続先の利用上限に達した
+    case usageLimitReached
+    // 接続先が一時的に使えない
+    case temporarilyUnavailable
+    // このアカウント・地域・設定では使えない
+    case notAvailableForAccount
+    // 選んだモデルや依頼の内容がこの接続では使えない
+    case unsupportedRequest
+}
+
 @MainActor protocol AIWorkoutChatProvider {
     func send(_ request: AIWorkoutChatRequest) async throws -> AIWorkoutChatResponse
 }
@@ -333,6 +350,8 @@ enum AIWorkoutChatLimits {
             finish(request.id)
             // providerのエラーは内容（応答や送信内容を含みうる）を表示しないよう、種類だけにまとめる
             if error is CancellationError { throw AIWorkoutChatError.cancelled }
+            // 利用者が対処できる種類だけは区別して伝える（値・本文は含まない固定の種類）
+            if let failure = error as? AIWorkoutChatServiceFailure { throw AIWorkoutChatError.service(failure) }
             throw AIWorkoutChatError.providerFailed
         }
         // 応答待ちの間は busy なので会話は変わらないはずだが、念のため答えていた会話のままかを確かめる。
@@ -520,6 +539,8 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
     case cancelled
     // 接続先でのエラー（通信エラーなど）。内容は含めない
     case providerFailed
+    // 接続先での失敗のうち、利用者が対処できる種類
+    case service(AIWorkoutChatServiceFailure)
     // カタログ作成・候補の読み込み・検証で拒否された
     case proposal(AIWorkoutProposalError)
     // 依頼の管理（保存先の不一致など）で拒否された
@@ -544,6 +565,18 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
         case .busy: "進行中の依頼があります。保存またはキャンセルしてから、もう一度依頼してください。"
         case .cancelled: "依頼を取り消しました。何も保存していません。"
         case .providerFailed: "AIとの通信に失敗しました。何も保存していません。もう一度依頼してください。"
+        case .service(.notSignedIn):
+            "ChatGPTにログインしていません。設定（⌘,）の「AI接続」からログインしてください。何も保存していません。"
+        case .service(.signInRequired):
+            "ChatGPTへの接続が無効になっています。設定（⌘,）の「AI接続」でログアウトしてから、ログインし直してください。何も保存していません。"
+        case .service(.usageLimitReached):
+            "ChatGPTの利用上限に達しました。ChatGPTの設定の「使用状況」（chatgpt.com/settings/usage）で確認してください。何も保存していません。"
+        case .service(.temporarilyUnavailable):
+            "ChatGPTが一時的に利用できません。時間をおいてから、もう一度依頼してください。何も保存していません。"
+        case .service(.notAvailableForAccount):
+            "このChatGPTアカウントでは、このアプリからChatGPTプランを利用できません。何も保存していません。"
+        case .service(.unsupportedRequest):
+            "選んだモデルまたは依頼の内容は、この接続では使えません。設定（⌘,）の「AI接続」で別のモデルを選んでください。何も保存していません。"
         case let .proposal(error): error.errorDescription
         case let .request(error): error.errorDescription
         case .unexpected: "依頼を処理できませんでした。何も保存していません。"

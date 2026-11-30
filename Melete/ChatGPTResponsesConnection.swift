@@ -14,6 +14,9 @@ import SwiftData
     private let makeTransport: TransportFactory
     // 直近の送信の失敗の種類。成功・送信開始時はnil。トークン・本文・ヘッダーは含めない
     @Published private(set) var lastFailureDiagnostic: String?
+    // 直近の送信の失敗のうち、利用者向けの分類に使う事実（認証のエラー・HTTPの原因）
+    private(set) var lastCredentialError: ChatGPTSignInError?
+    private(set) var lastHTTPDiagnostic: AIResponsesHTTPDiagnostic?
 
     init(credentialSource: @escaping CredentialSource,
          makeTransport: @escaping TransportFactory = { AIResponsesHTTPTransport(credential: $0) }) {
@@ -23,10 +26,13 @@ import SwiftData
 
     func receive(body: Data, onChunk: @MainActor (Data) throws -> Void) async throws {
         lastFailureDiagnostic = nil
+        lastCredentialError = nil
+        lastHTTPDiagnostic = nil
         let credential: ChatGPTAccessCredential
         do {
             credential = try await credentialSource()
         } catch {
+            lastCredentialError = error as? ChatGPTSignInError
             lastFailureDiagnostic = "認証: " + Self.caseName(of: error)
             throw error
         }
@@ -39,6 +45,7 @@ import SwiftData
             throw CancellationError()
         } catch {
             if let http = transport as? AIResponsesHTTPTransport, let diagnostic = http.lastDiagnostic {
+                lastHTTPDiagnostic = diagnostic
                 lastFailureDiagnostic = "通信: " + diagnostic.code
             } else {
                 // onChunk（ストリームの解析）が止めた場合など。enumのcase名だけを使う
@@ -48,11 +55,100 @@ import SwiftData
         }
     }
 
+    // response.failedのエラーコード（識別子の文字だけ）を診断表示に添える
+    func noteResponseErrorCode(_ code: String) {
+        lastFailureDiagnostic = "応答: response.failed(\(code))"
+    }
+
     // エラーの型とcase名だけを返す（関連値は捨てる）。ここで扱うエラーは秘密値を持たない固定のenum
     private static func caseName(of error: Error) -> String {
         let described = String(describing: error)
         let name = described.split(separator: "(", maxSplits: 1).first.map(String.init) ?? described
         return "\(type(of: error)).\(name)"
+    }
+}
+
+// Responses providerの失敗を、公式資料（Errors and recovery）の状態コード・エラーコードに従って
+// 利用者が対処できる種類（AIWorkoutChatServiceFailure）に分類するprovider。
+// 分類できない失敗は元のエラーのまま投げ、coordinatorが「通信に失敗」にまとめる。値・本文は読まない
+@MainActor final class ChatGPTWorkoutChatProvider: AIWorkoutChatProvider {
+    private let base: any AIWorkoutChatProvider
+    private let transport: ChatGPTCredentialedResponsesTransport
+
+    init(base: any AIWorkoutChatProvider, transport: ChatGPTCredentialedResponsesTransport) {
+        self.base = base
+        self.transport = transport
+    }
+
+    func send(_ request: AIWorkoutChatRequest) async throws -> AIWorkoutChatResponse {
+        do {
+            return try await base.send(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if let failed = error as? AIResponsesFailedWithCode {
+                transport.noteResponseErrorCode(failed.code)
+            }
+            if let failure = Self.classify(error: error, credentialError: transport.lastCredentialError,
+                                           httpDiagnostic: transport.lastHTTPDiagnostic) {
+                throw failure
+            }
+            throw error
+        }
+    }
+
+    static func classify(
+        error: Error,
+        credentialError: ChatGPTSignInError?,
+        httpDiagnostic: AIResponsesHTTPDiagnostic?
+    ) -> AIWorkoutChatServiceFailure? {
+        if let credentialError {
+            switch credentialError {
+            case .notSignedIn:
+                return .notSignedIn
+            case .refreshRequiresSignIn:
+                return .signInRequired
+            case .refreshRejected(.directUseNotGranted):
+                return .notAvailableForAccount
+            case .refreshFailed:
+                // 通信エラー・5xx・期限切れなど。公式資料に従い認証情報は残し、時間をおいた再試行を案内する
+                return .temporarilyUnavailable
+            default:
+                return nil
+            }
+        }
+        if case .httpStatus(let status)? = httpDiagnostic {
+            switch status {
+            case 400: return .unsupportedRequest
+            case 401: return .signInRequired
+            case 403: return .notAvailableForAccount
+            case 429: return .usageLimitReached
+            case 500...599: return .temporarilyUnavailable
+            default: return nil
+            }
+        }
+        if let failed = error as? AIResponsesFailedWithCode {
+            return classify(code: failed.code)
+        }
+        return nil
+    }
+
+    // 公式資料の「Structured Responses errors」の表にあるコードだけを分類する
+    static func classify(code: String) -> AIWorkoutChatServiceFailure? {
+        switch code {
+        case "subscription_sharing_usage_limit_exceeded":
+            return .usageLimitReached
+        case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
+            return .temporarilyUnavailable
+        case "subscription_sharing_user_not_eligible":
+            return .notAvailableForAccount
+        case "subscription_sharing_unsupported_capability":
+            return .unsupportedRequest
+        case "subscription_sharing_invalid_user":
+            return .signInRequired
+        default:
+            return nil
+        }
     }
 }
 
@@ -68,7 +164,8 @@ enum ChatGPTWorkoutChatSession {
         let transport = ChatGPTCredentialedResponsesTransport(credentialSource: {
             try await service.currentAccessCredential()
         })
-        let provider = AIResponsesChatProvider(model: model, transport: transport)
+        let provider = ChatGPTWorkoutChatProvider(
+            base: AIResponsesChatProvider(model: model, transport: transport), transport: transport)
         let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider),
                                                      context: context)
         return (presentation, transport)

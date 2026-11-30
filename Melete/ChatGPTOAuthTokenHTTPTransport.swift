@@ -840,6 +840,10 @@ extension ChatGPTOAuthRefreshUnverifiedResponse: CustomStringConvertible, Custom
     var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
+// refresh grantをtoken endpointが400・401で拒否した（invalid_grant・invalid_client等。本文は読まない）。
+// 一時的な失敗（5xx・通信エラー）と区別し、ログインし直しの案内に使う
+struct ChatGPTOAuthRefreshRejectedByServer: Error, Equatable {}
+
 extension ChatGPTOAuthTokenHTTPTransport {
     // 公式手順（Profiles and sessions）: grant_type=refresh_token, 発行済みのclient_id, refresh_token,
     // resource=https://api.openai.com/v1。scopeは送らない（付与済みの範囲を保つ）
@@ -863,11 +867,26 @@ extension ChatGPTOAuthTokenHTTPTransport {
         #else
         let hooks: ChatGPTOAuthHTTPExchangeHooks? = nil
         #endif
-        let body = try await ChatGPTOAuthHTTPExchange.perform(
-            urlRequest, expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength,
-            deadline: deadline, urlLoadingTimeout: urlLoadingTimeout, protocolClasses: protocolClasses, hooks: hooks)
+        let status = RefreshStatusBox()
+        let body: Data
+        do {
+            body = try await ChatGPTOAuthHTTPExchange.perform(
+                urlRequest, expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength,
+                deadline: deadline, urlLoadingTimeout: urlLoadingTimeout, protocolClasses: protocolClasses, hooks: hooks,
+                statusObserver: { status.set($0) })
+        } catch ChatGPTOAuthTokenHTTPTransportError.unexpectedStatus where [400, 401].contains(status.value) {
+            throw ChatGPTOAuthRefreshRejectedByServer()
+        }
         return ChatGPTOAuthRefreshUnverifiedResponse(
             response: ChatGPTOAuthUnverifiedTokenHTTPResponse(statusCode: 200, body: body), previous: session)
+    }
+
+    // URLSessionのdelegate queueから書かれるので、lockで守る
+    private final class RefreshStatusBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var status: Int?
+        func set(_ value: Int) { lock.withLock { status = value } }
+        var value: Int? { lock.withLock { status } }
     }
 
     private static func refreshBody(for session: ChatGPTStoredSession) throws -> Data {

@@ -352,6 +352,26 @@ final class AIResponsesStreamTests: XCTestCase {
         XCTAssertEqual(parser.finish(), .failure(.responseFailed))
     }
 
+    // response.failedのerror.codeは、識別子の文字だけのときに限って取り出す（メッセージ本文は読まない）
+    func testResponseFailedKeepsOnlyIdentifierErrorCode() {
+        let cases: [(Any?, String?)] = [
+            ("subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_limit_exceeded"),
+            ("Upper_Case", nil),
+            ("has space", nil),
+            (String(repeating: "a", count: 101), nil),
+            (42, nil),
+            (nil, nil),
+        ]
+        for (code, expected) in cases {
+            var parser = AIResponsesStreamParser(limits: roomy)
+            var error: [String: Any] = ["message": marker]
+            if let code { error["code"] = code }
+            parser.consume(bytes(event("response.failed", ["response": ["status": "failed", "error": error]])))
+            XCTAssertEqual(parser.state, .failed(.responseFailed))
+            XCTAssertEqual(parser.failedErrorCode, expected, "\(String(describing: code))")
+        }
+    }
+
     func testResponseIncompleteDiscardsPartialOutput() {
         let incomplete = event("response.incomplete", ["response": ["status": "incomplete", "incomplete_details": ["reason": marker]]])
         XCTAssertEqual(run(delta("途中") + incomplete), .failure(.responseIncomplete))

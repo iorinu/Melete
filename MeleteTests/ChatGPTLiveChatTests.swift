@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import Melete
 
@@ -131,5 +132,103 @@ final class ChatGPTLiveChatTests: XCTestCase {
         try? await unauthenticated.receive(body: Data("{}".utf8)) { _ in }
         XCTAssertEqual(unauthenticated.lastFailureDiagnostic, "認証: ChatGPTSignInError.notSignedIn")
         XCTAssertFalse(unauthenticated.lastFailureDiagnostic?.contains(syntheticAccessToken) ?? true)
+    }
+
+    // MARK: - 失敗の分類（公式資料 Errors and recovery に基づく）
+
+    func testHTTPStatusesAreClassifiedForUsers() {
+        struct Other: Error {}
+        let cases: [(Int, AIWorkoutChatServiceFailure?)] = [
+            (400, .unsupportedRequest), (401, .signInRequired), (403, .notAvailableForAccount),
+            (429, .usageLimitReached), (500, .temporarilyUnavailable), (503, .temporarilyUnavailable), (404, nil),
+        ]
+        for (status, expected) in cases {
+            XCTAssertEqual(ChatGPTWorkoutChatProvider.classify(
+                error: Other(), credentialError: nil, httpDiagnostic: .httpStatus(status)), expected, "HTTP \(status)")
+        }
+        XCTAssertNil(ChatGPTWorkoutChatProvider.classify(
+            error: Other(), credentialError: nil, httpDiagnostic: .unexpectedContentType(nil)))
+    }
+
+    func testCredentialErrorsAreClassifiedForUsers() {
+        struct Other: Error {}
+        let cases: [(ChatGPTSignInError, AIWorkoutChatServiceFailure?)] = [
+            (.notSignedIn, .notSignedIn),
+            (.refreshRequiresSignIn, .signInRequired),
+            (.refreshFailed(.timedOut), .temporarilyUnavailable),
+            (.refreshRejected(.directUseNotGranted), .notAvailableForAccount),
+            (.storage(.operationFailed), nil),
+        ]
+        for (credentialError, expected) in cases {
+            XCTAssertEqual(ChatGPTWorkoutChatProvider.classify(
+                error: Other(), credentialError: credentialError, httpDiagnostic: nil), expected, "\(credentialError)")
+        }
+    }
+
+    func testResponseFailedCodesFromOfficialTableAreClassified() {
+        let cases: [(String, AIWorkoutChatServiceFailure?)] = [
+            ("subscription_sharing_usage_limit_exceeded", .usageLimitReached),
+            ("subscription_sharing_usage_unavailable", .temporarilyUnavailable),
+            ("subscription_sharing_user_unavailable", .temporarilyUnavailable),
+            ("subscription_sharing_user_not_eligible", .notAvailableForAccount),
+            ("subscription_sharing_unsupported_capability", .unsupportedRequest),
+            ("subscription_sharing_invalid_user", .signInRequired),
+            ("subscription_sharing_route_not_supported", nil),
+            ("unknown_code", nil),
+        ]
+        for (code, expected) in cases {
+            XCTAssertEqual(ChatGPTWorkoutChatProvider.classify(
+                error: AIResponsesFailedWithCode(code: code), credentialError: nil, httpDiagnostic: nil),
+                expected, code)
+        }
+    }
+
+    // response.failedのコードがproviderから分類まで届き、画面用の種類になる
+    func testResponseFailedEventCodeReachesServiceFailure() async throws {
+        final class ScriptedTransport: AIResponsesChunkTransport {
+            let chunks: [Data]
+            init(_ chunks: [Data]) { self.chunks = chunks }
+            func receive(body: Data, onChunk: @MainActor (Data) throws -> Void) async throws {
+                for chunk in chunks { try onChunk(chunk) }
+            }
+        }
+        let failed = Data(("event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":"
+            + "{\"status\":\"failed\",\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\","
+            + "\"message\":\"synthetic message\"}}}\n\n").utf8)
+        let transport = ChatGPTCredentialedResponsesTransport(
+            credentialSource: {
+                ChatGPTAccessCredential(accessToken: self.syntheticAccessToken,
+                                        expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
+            },
+            makeTransport: { _ in ScriptedTransport([failed]) })
+        let provider = ChatGPTWorkoutChatProvider(
+            base: AIResponsesChatProvider(model: "synthetic-model", transport: transport), transport: transport)
+        // memory-onlyの合成storeで実coordinatorを通し、画面用のエラーになることまで確かめる
+        let schema = Schema(versionedSchema: MeleteSchemaV1.self)
+        let configuration = ModelConfiguration("ChatGPTLiveChatTest-\(UUID())", schema: schema,
+                                               isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let context = ModelContext(try ModelContainer(for: schema, configurations: [configuration]))
+        let coordinator = AIWorkoutChatCoordinator(provider: provider)
+        do {
+            _ = try await coordinator.send("合成依頼", in: context, calendar: Calendar(identifier: .gregorian))
+            XCTFail("失敗するべき")
+        } catch {
+            XCTAssertEqual(error as? AIWorkoutChatError, .service(.usageLimitReached))
+        }
+        XCTAssertEqual(transport.lastFailureDiagnostic,
+                       "応答: response.failed(subscription_sharing_usage_limit_exceeded)")
+        XCTAssertFalse(transport.lastFailureDiagnostic?.contains("synthetic message") ?? true, "本文は表示しない")
+    }
+
+    func testServiceFailureMessagesTellUsersWhatToDoWithoutSaving() {
+        let failures: [AIWorkoutChatServiceFailure] = [
+            .notSignedIn, .signInRequired, .usageLimitReached, .temporarilyUnavailable,
+            .notAvailableForAccount, .unsupportedRequest,
+        ]
+        let messages = failures.map { AIWorkoutChatError.service($0).errorDescription ?? "" }
+        XCTAssertEqual(Set(messages).count, failures.count, "種類ごとに違う文言にする")
+        for message in messages {
+            XCTAssertTrue(message.contains("何も保存していません"), message)
+        }
     }
 }

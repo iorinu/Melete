@@ -99,6 +99,9 @@ struct AIResponsesStreamParser: Sendable {
 
     // 現在の状態
     private(set) var state: AIResponsesStreamState = .receiving
+    // response.failed の response.error.code（公式のSDK例にある形）。英小文字・数字・"_.-" の100文字以内だけを残す。
+    // 失敗の種類の判定にだけ使い、エラーメッセージ本文は読まない
+    private(set) var failedErrorCode: String?
 
     // 受信した生バイトの累計
     private var inputByteCount = 0
@@ -339,6 +342,7 @@ struct AIResponsesStreamParser: Sendable {
             state = .completed
 
         case "response.failed":
+            failedErrorCode = Self.errorCode(in: object)
             fail(.responseFailed)
         case "response.incomplete":
             fail(.responseIncomplete)
@@ -354,6 +358,19 @@ struct AIResponsesStreamParser: Sendable {
             // output_text.done の全文を足すと delta と二重になるため使わない
             break
         }
+    }
+
+    // response.error.code を、識別子として使える文字だけのときに限って取り出す
+    private static func errorCode(in object: [String: Any]) -> String? {
+        guard let response = object["response"] as? [String: Any],
+              let error = response["error"] as? [String: Any],
+              let code = error["code"] as? String,
+              (1...100).contains(code.utf8.count),
+              code.utf8.allSatisfy({ (0x61...0x7A).contains($0) || (0x30...0x39).contains($0)
+                  || $0 == 0x5F || $0 == 0x2E || $0 == 0x2D }) else {
+            return nil
+        }
+        return code
     }
 
     // 失敗状態へ移り、途中までの出力やバッファを捨てる

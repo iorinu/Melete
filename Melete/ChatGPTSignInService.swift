@@ -68,6 +68,9 @@ enum ChatGPTSignInError: LocalizedError, Equatable {
     case notSignedIn
     // access tokenの更新の通信で失敗した。保存済みのsessionは変えていない
     case refreshFailed(ChatGPTOAuthTokenHTTPTransportError)
+    // access tokenの更新をサーバーが拒否した（refresh tokenが使えない等）。ログインし直しが必要。
+    // 公式資料に従い、一時的な失敗と区別する。保存済みのsessionは自動では消さない
+    case refreshRequiresSignIn
     // access tokenの更新の応答が検証に合格しなかった。保存済みのsessionは変えていない
     case refreshRejected(ChatGPTOAuthTokenResponseError)
     // 想定外のエラー（詳細は捨てる）
@@ -97,6 +100,8 @@ enum ChatGPTSignInError: LocalizedError, Equatable {
             return "保存済みのアカウントと異なるアカウントです。先にログアウトしてください。"
         case .notSignedIn:
             return "ChatGPTにログインしていません。設定の「AI接続」からログインしてください。"
+        case .refreshRequiresSignIn:
+            return "ChatGPTへの接続が無効になっています。ログアウトしてから、ログインし直してください。"
         case .refreshFailed, .refreshRejected:
             return "ChatGPTの接続を更新できませんでした。時間をおいて再度お試しください。続く場合はログインし直してください。"
         case .unexpectedFailure:
@@ -308,6 +313,8 @@ final class ChatGPTSignInService {
             candidate = try ChatGPTOAuthTokenResponseParser.parseRefresh(refreshed, now: now())
         } catch is CancellationError {
             throw ChatGPTSignInError.cancelled
+        } catch is ChatGPTOAuthRefreshRejectedByServer {
+            throw ChatGPTSignInError.refreshRequiresSignIn
         } catch let error as ChatGPTOAuthTokenHTTPTransportError {
             throw ChatGPTSignInError.refreshFailed(error)
         } catch let error as ChatGPTOAuthTokenResponseError {

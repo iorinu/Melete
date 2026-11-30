@@ -46,6 +46,10 @@ import Foundation
             }
             // 取消がなければparserの失敗理由だけを保持し、transport由来の内容は外へ出さない。
             if case .failed(let failure) = parser.state {
+                // response.failedにエラーコードがあれば、接続先ごとの分類に使えるようコードだけを渡す
+                if failure == .responseFailed, let code = parser.failedErrorCode {
+                    throw AIResponsesFailedWithCode(code: code)
+                }
                 throw failure
             }
             throw AIResponsesChatProviderError.transportFailed
@@ -67,6 +71,11 @@ import Foundation
             throw failure
         }
     }
+}
+
+// response.failedで届いたエラーコード（識別子の文字だけ）。メッセージ本文は含めない
+struct AIResponsesFailedWithCode: Error, Equatable {
+    let code: String
 }
 
 enum AIResponsesChatProviderError: Error, Equatable {
