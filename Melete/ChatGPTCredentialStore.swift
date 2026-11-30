@@ -13,7 +13,7 @@ import Security
 // 値はログ・エラー・表示に出さない。アプリ本体からはまだ呼び出さない
 
 // 保存するsession。access_token・refresh_tokenは秘密値。
-// 検証済みcandidateか、保存済みの値の読み戻しからだけ作れる
+// 検証済みcandidate（初回登録・refresh）か、保存済みの値の読み戻しからだけ作れる
 struct ChatGPTStoredSession: Equatable {
     let accessToken: String
     let refreshToken: String
@@ -29,6 +29,13 @@ struct ChatGPTStoredSession: Equatable {
         self.init(accessToken: candidate.accessToken, refreshToken: candidate.refreshToken,
                   subject: candidate.subject, clientID: candidate.clientID,
                   expiresAt: candidate.expiresAt, grantedScopes: candidate.grantedScopes)
+    }
+
+    /// refresh grantの検証に合格したcandidateから作る。sub・client_idは更新元のsessionのまま
+    init(refreshed: ChatGPTOAuthRefreshedTokenCandidate) {
+        self.init(accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken,
+                  subject: refreshed.subject, clientID: refreshed.clientID,
+                  expiresAt: refreshed.expiresAt, grantedScopes: refreshed.grantedScopes)
     }
 
     fileprivate init(accessToken: String, refreshToken: String, subject: String, clientID: String,

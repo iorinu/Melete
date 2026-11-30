@@ -38,24 +38,40 @@ final class ChatGPTSignInServiceTests: XCTestCase {
             private var token = Reply()
             private var jwks = Reply()
             private var revoke = Reply(contentType: nil)
+            private var models = Reply()
+            private var modelAuthorizations: [String] = []
             private var tokenRequests = 0
             private var jwksRequests = 0
             private var revokeBodies: [Data] = []
+            private var tokenBodies: [Data] = []
 
             func reset() {
                 lock.withLock {
                     token = Reply()
                     jwks = Reply()
                     revoke = Reply(contentType: nil)
+                    models = Reply()
+                    modelAuthorizations = []
                     tokenRequests = 0
                     jwksRequests = 0
                     revokeBodies = []
+                    tokenBodies = []
                 }
             }
 
             func setToken(_ reply: Reply) { lock.withLock { token = reply } }
             func setJWKS(_ reply: Reply) { lock.withLock { jwks = reply } }
             func setRevoke(_ reply: Reply) { lock.withLock { revoke = reply } }
+            func setModels(_ reply: Reply) { lock.withLock { models = reply } }
+
+            func beginModels(authorization: String) -> Reply {
+                lock.withLock {
+                    modelAuthorizations.append(authorization)
+                    return models
+                }
+            }
+
+            var observedModelAuthorizations: [String] { lock.withLock { modelAuthorizations } }
 
             func begin(host: String, body: Data) -> Reply {
                 lock.withLock {
@@ -65,6 +81,7 @@ final class ChatGPTSignInServiceTests: XCTestCase {
                     }
                     if host == "token" {
                         tokenRequests += 1
+                        tokenBodies.append(body)
                         return token
                     }
                     jwksRequests += 1
@@ -75,6 +92,7 @@ final class ChatGPTSignInServiceTests: XCTestCase {
             var tokenRequestCount: Int { lock.withLock { tokenRequests } }
             var jwksRequestCount: Int { lock.withLock { jwksRequests } }
             var observedRevokeBodies: [Data] { lock.withLock { revokeBodies } }
+            var observedTokenBodies: [Data] { lock.withLock { tokenBodies } }
         }
 
         static let controller = Controller()
@@ -86,11 +104,13 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         override func startLoading() {
             guard let url = request.url,
                   url.scheme == ChatGPTOAuthTokenHTTPTransport.syntheticScheme,
-                  let host = url.host, ["token", "jwks", "revoke"].contains(host) else {
+                  let host = url.host, ["token", "jwks", "revoke", "models"].contains(host) else {
                 client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
                 return
             }
-            let reply = Self.controller.begin(host: host, body: Self.readBody(of: request))
+            let reply = host == "models"
+                ? Self.controller.beginModels(authorization: request.value(forHTTPHeaderField: "Authorization") ?? "")
+                : Self.controller.begin(host: host, body: Self.readBody(of: request))
             let headers = reply.contentType.map { ["Content-Type": $0] } ?? [:]
             let response = HTTPURLResponse(url: url, statusCode: reply.statusCode, httpVersion: "HTTP/1.1",
                                            headerFields: headers)!
@@ -165,6 +185,13 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         case ignore
     }
 
+    // テスト中に手で進めるだけの時計（実時刻は使わない）
+    private final class TestClock {
+        var now: Date
+        init(_ now: Date) { self.now = now }
+        func advance(by seconds: TimeInterval) { now = now.addingTimeInterval(seconds) }
+    }
+
     private struct Harness {
         let service: ChatGPTSignInService
         let store: ChatGPTInMemoryCredentialStore
@@ -179,8 +206,10 @@ final class ChatGPTSignInServiceTests: XCTestCase {
     private func makeHarness(
         browser: BrowserBehavior,
         store: ChatGPTInMemoryCredentialStore = ChatGPTInMemoryCredentialStore(),
+        clock: TestClock? = nil,
         fixture: SyntheticRS256Fixture
     ) throws -> Harness {
+        let clock = clock ?? TestClock(fixedNow)
         let listener = SignInFakeListener(port: syntheticPort)
         let browserCount = Counter()
         let tokenTransport = try ChatGPTOAuthTokenHTTPTransport(
@@ -191,6 +220,9 @@ final class ChatGPTSignInServiceTests: XCTestCase {
             protocolClasses: [SignInSyntheticURLProtocol.self], deadlineForTesting: 3)
         let revocationTransport = try ChatGPTOAuthRevocationHTTPTransport(
             testingSyntheticEndpoint: ChatGPTOAuthRevocationHTTPTransport.syntheticEndpoint,
+            protocolClasses: [SignInSyntheticURLProtocol.self], deadlineForTesting: 3)
+        let modelListTransport = try ChatGPTModelListHTTPTransport(
+            testingSyntheticEndpoint: ChatGPTModelListHTTPTransport.syntheticEndpoint,
             protocolClasses: [SignInSyntheticURLProtocol.self], deadlineForTesting: 3)
         SignInSyntheticURLProtocol.controller.setJWKS(.init(body: fixture.jwks))
         let fixedNow = self.fixedNow
@@ -219,7 +251,8 @@ final class ChatGPTSignInServiceTests: XCTestCase {
             tokenTransport: tokenTransport,
             jwksTransport: jwksTransport,
             revocationTransport: revocationTransport,
-            now: { fixedNow }
+            modelListTransport: modelListTransport,
+            now: { clock.now }
         )
         return Harness(service: service, store: store, listener: listener, browserCalls: { browserCount.value })
     }
@@ -492,7 +525,209 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         XCTAssertFalse(request.httpShouldHandleCookies)
     }
 
+    // MARK: - access tokenの更新
+
+    private let refreshedAccessToken = "synthetic-refreshed-access-token-0123456789"
+    private let refreshedRefreshToken = "synthetic-refreshed-refresh-token-0123456789"
+
+    private func refreshJSON(
+        scope: String? = nil,
+        includeRefreshToken: Bool = true,
+        extra: [String: Any] = [:]
+    ) -> Data {
+        var object: [String: Any] = [
+            "access_token": refreshedAccessToken, "token_type": "Bearer", "expires_in": 3600,
+            "scope": scope ?? directScope,
+        ]
+        if includeRefreshToken { object["refresh_token"] = refreshedRefreshToken }
+        for (key, value) in extra { object[key] = value }
+        return try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    // ログイン済みで、access tokenの期限まで残り200秒（更新の閾値より短い）の状態を作る
+    private func signedInNearExpiry() async throws -> (Harness, TestClock) {
+        let clock = TestClock(fixedNow)
+        let harness = try makeHarness(browser: .approve(), clock: clock, fixture: try SyntheticRS256Fixture())
+        try await harness.service.signIn()
+        clock.advance(by: 3600 - 200)
+        return (harness, clock)
+    }
+
+    func testFreshAccessTokenIsReturnedWithoutNetwork() async throws {
+        let clock = TestClock(fixedNow)
+        let harness = try makeHarness(browser: .approve(), clock: clock, fixture: try SyntheticRS256Fixture())
+        try await harness.service.signIn()
+        clock.advance(by: 3600 - ChatGPTSignInService.refreshMargin - 1)
+
+        let credential = try await harness.service.currentAccessCredential()
+
+        XCTAssertTrue(credential.accessToken == syntheticAccessToken)
+        XCTAssertEqual(SignInSyntheticURLProtocol.controller.tokenRequestCount, 1, "ログイン時の1回だけ")
+    }
+
+    func testNearExpiryRefreshesOnceAndStoresRotatedTokens() async throws {
+        let (harness, clock) = try await signedInNearExpiry()
+        SignInSyntheticURLProtocol.controller.setToken(.init(body: refreshJSON()))
+
+        let credential = try await harness.service.currentAccessCredential()
+
+        XCTAssertTrue(credential.accessToken == refreshedAccessToken)
+        XCTAssertEqual(credential.expiresAt, clock.now.addingTimeInterval(3600))
+        let bodies = SignInSyntheticURLProtocol.controller.observedTokenBodies
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertTrue(bodies.last == Data(("grant_type=refresh_token&client_id=\(syntheticClientID)"
+            + "&refresh_token=\(syntheticRefreshToken)&resource=https%3A%2F%2Fapi.openai.com%2Fv1").utf8),
+            "公式手順の4項目だけを送り、scopeは送らない")
+        let stored = try XCTUnwrap(try harness.store.loadSession())
+        XCTAssertTrue(stored.refreshToken == refreshedRefreshToken, "置き換え後のrefresh tokenを保存する")
+        XCTAssertEqual(stored.subject, syntheticSubject, "アカウントは更新元のまま")
+        XCTAssertEqual(stored.clientID, syntheticClientID)
+
+        // 更新後は期限まで十分あるので、再び送らない
+        _ = try await harness.service.currentAccessCredential()
+        XCTAssertEqual(SignInSyntheticURLProtocol.controller.tokenRequestCount, 2)
+    }
+
+    func testConcurrentCallsShareOneRefresh() async throws {
+        let (harness, _) = try await signedInNearExpiry()
+        SignInSyntheticURLProtocol.controller.setToken(.init(body: refreshJSON()))
+
+        async let first = harness.service.currentAccessCredential()
+        async let second = harness.service.currentAccessCredential()
+        let results = try await [first, second]
+
+        XCTAssertTrue(results.allSatisfy { $0.accessToken == refreshedAccessToken })
+        XCTAssertEqual(SignInSyntheticURLProtocol.controller.tokenRequestCount, 2, "更新の送信は1回だけ")
+    }
+
+    func testRefreshResponseIDTokenIsIgnored() async throws {
+        let (harness, _) = try await signedInNearExpiry()
+        SignInSyntheticURLProtocol.controller.setToken(.init(body: refreshJSON(extra: ["id_token": "not-a-jwt"])))
+        let credential = try await harness.service.currentAccessCredential()
+        XCTAssertTrue(credential.accessToken == refreshedAccessToken)
+        XCTAssertEqual(try harness.store.loadSession()?.subject, syntheticSubject)
+    }
+
+    func testRefreshFailuresKeepStoredSession() async throws {
+        let cases: [(String, SignInSyntheticURLProtocol.Reply, ChatGPTSignInError)] = [
+            ("direct scopeなし", .init(body: refreshJSON(scope: "openid offline_access")),
+             .refreshRejected(.directUseNotGranted)),
+            ("refresh_tokenなし", .init(body: refreshJSON(includeRefreshToken: false)), .refreshRejected(.invalidField)),
+            ("HTTP 400", .init(statusCode: 400, body: Data("{}".utf8)), .refreshFailed(.unexpectedStatus)),
+        ]
+        for (label, reply, expected) in cases {
+            let (harness, _) = try await signedInNearExpiry()
+            let before = harness.store.sessionData
+            SignInSyntheticURLProtocol.controller.setToken(reply)
+            do {
+                _ = try await harness.service.currentAccessCredential()
+                XCTFail("\(label): 更新に成功してはいけない")
+            } catch {
+                XCTAssertEqual(error as? ChatGPTSignInError, expected, label)
+            }
+            XCTAssertEqual(harness.store.sessionData, before, "\(label): 保存済みのsessionを変えない")
+        }
+    }
+
+    func testAccessCredentialRequiresSignIn() async throws {
+        let harness = try makeHarness(browser: .ignore, fixture: try SyntheticRS256Fixture())
+        do {
+            _ = try await harness.service.currentAccessCredential()
+            XCTFail("ログインしていなければ返さない")
+        } catch {
+            XCTAssertEqual(error as? ChatGPTSignInError, .notSignedIn)
+        }
+    }
+
+    func testRefreshProductionRequestIsFixedFormPost() throws {
+        let request = try ChatGPTOAuthTokenHTTPTransport.makeProductionRefreshURLRequest(
+            for: try storedSession(subject: syntheticSubject))
+        XCTAssertEqual(request.url?.absoluteString, "https://auth.openai.com/api/accounts/oauth/token")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertFalse(request.httpShouldHandleCookies)
+    }
+
+    // MARK: - モデル一覧
+
+    private func modelsJSON(_ models: [[String: Any]]) -> Data {
+        try! JSONSerialization.data(withJSONObject: ["models": models], options: [.sortedKeys])
+    }
+
+    private let listedModels: [[String: Any]] = [
+        ["slug": "synthetic-model-a", "display_name": "Synthetic A", "visibility": "list"],
+        ["slug": "synthetic-model-hidden", "display_name": "Hidden", "visibility": "hide"],
+        ["slug": "synthetic-model-b", "visibility": "list"],
+    ]
+
+    func testAvailableModelsSendsOnlyAccessTokenAndListsVisibleModels() async throws {
+        let harness = try makeHarness(browser: .approve(), fixture: try SyntheticRS256Fixture())
+        try await harness.service.signIn()
+        SignInSyntheticURLProtocol.controller.setModels(.init(body: modelsJSON(listedModels)))
+
+        let options = try await harness.service.availableModels()
+
+        XCTAssertEqual(options, [ChatGPTModelOption(slug: "synthetic-model-a", displayName: "Synthetic A"),
+                                 ChatGPTModelOption(slug: "synthetic-model-b", displayName: "synthetic-model-b")])
+        XCTAssertTrue(SignInSyntheticURLProtocol.controller.observedModelAuthorizations
+            == ["Bearer \(syntheticAccessToken)"], "保存済みのaccess tokenだけを送る")
+    }
+
+    func testAvailableModelsRequiresSignIn() async throws {
+        let harness = try makeHarness(browser: .ignore, fixture: try SyntheticRS256Fixture())
+        do {
+            _ = try await harness.service.availableModels()
+            XCTFail("ログインしていなければ取得しない")
+        } catch {
+            XCTAssertEqual(error as? ChatGPTSignInError, .notSignedIn)
+        }
+        XCTAssertTrue(SignInSyntheticURLProtocol.controller.observedModelAuthorizations.isEmpty)
+    }
+
     // MARK: - 設定画面のmodel
+
+    private func waitUntilIdle(_ model: ChatGPTConnectionSettingsModel) async throws {
+        for _ in 0..<500 where model.activity != .idle || model.isLoadingModels {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testSettingsModelSelectsModelAndExposesChatConfigurationOnlyWhenReady() async throws {
+        let harness = try makeHarness(browser: .approve(), fixture: try SyntheticRS256Fixture())
+        SignInSyntheticURLProtocol.controller.setModels(.init(body: modelsJSON(listedModels)))
+        let suiteName = "MeleteTests.ChatGPTSettings.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let model = ChatGPTConnectionSettingsModel(service: harness.service, defaults: defaults)
+        model.refresh()
+        XCTAssertNil(model.chatConfiguration, "未接続ならデモ")
+
+        model.signIn()
+        try await waitUntilIdle(model)
+        XCTAssertEqual(model.modelOptions.map(\.slug), ["synthetic-model-a", "synthetic-model-b"],
+                       "ログイン後に一覧を取得する")
+        XCTAssertNil(model.chatConfiguration, "モデルを選ぶまでは実際のAIを使わない")
+
+        model.selectedModelSlug = "synthetic-model-b"
+        XCTAssertEqual(defaults.string(forKey: ChatGPTConnectionSettingsModel.selectedModelDefaultsKey),
+                       "synthetic-model-b")
+        XCTAssertEqual(model.chatConfiguration?.model, "synthetic-model-b")
+
+        // 一覧から消えたモデルの選択は外す
+        SignInSyntheticURLProtocol.controller.setModels(.init(body: modelsJSON([listedModels[0]])))
+        model.loadModels()
+        try await waitUntilIdle(model)
+        XCTAssertNil(model.selectedModelSlug)
+        XCTAssertNil(defaults.string(forKey: ChatGPTConnectionSettingsModel.selectedModelDefaultsKey))
+        XCTAssertNil(model.chatConfiguration)
+
+        // ログアウトしたら実際のAIは使わない
+        model.selectedModelSlug = "synthetic-model-a"
+        model.signOut()
+        try await waitUntilIdle(model)
+        XCTAssertNil(model.chatConfiguration)
+    }
 
     func testSettingsModelIsDisabledForIsolatedStoreWithoutTouchingStorage() {
         let model = ChatGPTConnectionSettingsModel.makeProduction(isolatedStoreActive: true, startupFailed: false)
@@ -506,7 +741,10 @@ final class ChatGPTSignInServiceTests: XCTestCase {
 
     func testSettingsModelSignsInAndOutThroughService() async throws {
         let harness = try makeHarness(browser: .approve(), fixture: try SyntheticRS256Fixture())
-        let model = ChatGPTConnectionSettingsModel(service: harness.service)
+        let suiteName = "MeleteTests.ChatGPTSettings.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let model = ChatGPTConnectionSettingsModel(service: harness.service, defaults: defaults)
         model.refresh()
         XCTAssertEqual(model.status, .signedOut)
 

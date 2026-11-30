@@ -167,7 +167,7 @@ struct MeleteApp: App {
                         }
 #endif
 #endif
-                        MainView(storeMode: storeMode).modelContainer(container)
+                        MainView(storeMode: storeMode, aiConnection: aiConnectionSettings).modelContainer(container)
                     }
                 } else {
                     ContentUnavailableView("データを開けませんでした", systemImage: "externaldrive.badge.exclamationmark", description: Text("データは初期化されていません。アプリを終了して再度起動してください。\n\(startupError ?? "")"))

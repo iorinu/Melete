@@ -119,8 +119,21 @@ struct MainView: View {
     // チャットのデモ一式。画面の切り替え・再描画・送信中や確認中の再表示で失わないよう、ここに1度だけ作って持つ。
     // 中身はデモ専用のmemory storeで、このViewの context（通常・V2検証用ストア）とは無関係
     @State private var chatDemo: AIWorkoutChatDemoSession.Preparation?
+    // 実際のAI（ChatGPT）を使うチャット。接続済みでモデルを選んでいるときだけ作り、モデルが変わったら作り直す
+    @State private var liveChat: LiveChat?
+    // 設定画面「AI接続」の状態。接続済み・モデル選択済みなら実際のAI、そうでなければデモを開く
+    @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
 
-    init(storeMode: StoreMode = .v1) { self.storeMode = storeMode }
+    private struct LiveChat {
+        let model: String
+        let presentation: AIWorkoutChatPresentation
+        let transport: ChatGPTCredentialedResponsesTransport
+    }
+
+    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel) {
+        self.storeMode = storeMode
+        self.aiConnection = aiConnection
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -159,7 +172,7 @@ struct MainView: View {
             .padding(.horizontal, 12)
             Group {
                 if selection == "ホーム" { home }
-                else if selection == "チャットで記録" { chatDemoPane }
+                else if selection == "チャットで記録" { chatPane }
                 else if selection == "種目" { exerciseList }
                 else { history }
             }
@@ -297,12 +310,68 @@ struct MainView: View {
         }
     }
 
+    // 実際のAIは通常V1ストアで、接続済み・モデル選択済みのときだけ使う。それ以外はデモ
+    @ViewBuilder
+    private var chatPane: some View {
+        Group {
+            if storeMode == .v1, let configuration = aiConnection.chatConfiguration {
+                liveChatPane(service: configuration.service, model: configuration.model)
+            } else {
+                chatDemoPane
+            }
+        }
+        .onAppear { aiConnection.refresh() }
+    }
+
+    private func liveChatPane(service: ChatGPTSignInService, model: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("チャットで記録")
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                Text("ChatGPTに送信します（モデル: \(model)）")
+                    .font(.subheadline)
+                    .accessibilityIdentifier("melete-live-chat-banner")
+                Text("送る内容: 入力文・種目と項目の定義・今日の日付・タイムゾーン・同じ会話の履歴。過去の記録は送りません。提案は承認するまで保存しません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 28)
+            if let liveChat, liveChat.model == model {
+                LiveChatDiagnosticView(transport: liveChat.transport)
+                    .padding(.horizontal, 28)
+                // 通常ストアのcontextを使う。承認したときだけ通常の記録へ保存する
+                AIWorkoutChatView(presentation: liveChat.presentation, context: context, mode: .standard)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { prepareLiveChat(service: service, model: model) }
+        .onChange(of: model) { _, newModel in prepareLiveChat(service: service, model: newModel) }
+    }
+
+    private func prepareLiveChat(service: ChatGPTSignInService, model: String) {
+        // モデルが同じなら会話を保つ。変わったときだけ新しい会話にする
+        guard liveChat?.model != model else { return }
+        let made = ChatGPTWorkoutChatSession.make(service: service, model: model, context: context)
+        liveChat = LiveChat(model: model, presentation: made.presentation, transport: made.transport)
+    }
+
     private var chatDemoPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("チャットで記録（デモ）")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .padding(.horizontal, 28)
-                .padding(.top, 28)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("チャットで記録（デモ）")
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                if aiConnection.isEnabled && storeMode == .v1 {
+                    Text("実際のAIは、設定（⌘,）の「AI接続」でログインしてモデルを選ぶと使えます。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 28)
             switch chatDemo {
             case let .ready(demo)?:
                 // modelContainer環境もデモのcontainerに差し替え、確認画面を含めて通常の context に触れないようにする
@@ -745,6 +814,21 @@ struct MainView: View {
             else { try WorkoutDeletion.delete(workout, in: context) }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// 実際のAIへの直近の送信が失敗したときだけ、原因の種類を小さく表示する（値・本文は含まない）
+private struct LiveChatDiagnosticView: View {
+    @ObservedObject var transport: ChatGPTCredentialedResponsesTransport
+
+    var body: some View {
+        if let diagnostic = transport.lastFailureDiagnostic {
+            Text("直近の通信の失敗の種類: \(diagnostic)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("melete-live-chat-diagnostic")
         }
     }
 }

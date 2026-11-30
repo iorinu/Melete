@@ -4,6 +4,7 @@ import Foundation
 // ChatGPTOAuthTokenRequestBuilderの出力だけを受け付け、固定のtoken endpointへ1回だけPOSTする。
 // 同じファイルに、ID token検証用のJWKSを固定のjwks_uriからGETするtransportと、
 // ログアウト時にrefresh tokenを固定のrevocation endpointで失効させるtransportも置き、交換処理を共有する。
+// access tokenの更新（refresh grant）も同じtoken endpointへ同じ規則で送る。
 // 受け取ったbodyは「HTTPで受け取れた」だけの未検証データで、検証はChatGPTOAuthTokenResponseParserが行う。
 // アプリ本体からはまだ呼び出さない。Keychain・保存・ログは扱わない。
 // エラーには関連値を持たせず、URL・ヘッダー・本文・URLSession由来の詳細を外へ出さない。
@@ -298,10 +299,11 @@ struct ChatGPTOAuthHTTPExchangeHooks: Sendable {
 // token exchange（POST）とJWKS取得（GET）で共有する1回のHTTP交換。
 // 期限・取消・redirect拒否・応答の形式とサイズの検査・cache無効化を同じ規則で行い、200のbodyだけを返す。
 // 失敗は ChatGPTOAuthTokenHTTPTransportError の固定値で投げ、JWKS側は自分のエラー型へ置き換える
-fileprivate enum ChatGPTOAuthHTTPExchange {
+// モデル一覧の取得（ChatGPTModelList.swift）も同じ規則で使うため、internalにする
+enum ChatGPTOAuthHTTPExchange {
     // 契約: return/throwは、URLSessionのtask完了とsession無効化（=URLProtocolの停止）を待ってから行う。
     // 取消は他の結果より優先してCancellationErrorにする。取消済みならどこにも接続しない
-    fileprivate static func perform(
+    static func perform(
         _ urlRequest: URLRequest,
         expectedURL: URL,
         maxBodyLength: Int,
@@ -309,7 +311,9 @@ fileprivate enum ChatGPTOAuthHTTPExchange {
         deadline: TimeInterval,
         urlLoadingTimeout: TimeInterval,
         protocolClasses: [AnyClass]?,
-        hooks: ChatGPTOAuthHTTPExchangeHooks?
+        hooks: ChatGPTOAuthHTTPExchangeHooks?,
+        // 受け取ったHTTP status codeを知らせる（診断表示用。本文・ヘッダーは渡さない）
+        statusObserver: (@Sendable (Int) -> Void)? = nil
     ) async throws -> Data {
         let configuration = ChatGPTOAuthTokenHTTPTransport.makeSessionConfiguration(timeout: urlLoadingTimeout)
         if let protocolClasses {
@@ -319,7 +323,8 @@ fileprivate enum ChatGPTOAuthHTTPExchange {
         // 成否は監視taskの処理順ではなく、stateが成功を確定した時点の実際の時刻とこの値を比べて決める
         let deadlineInstant = ContinuousClock.now.advanced(by: .seconds(deadline))
         let state = ChatGPTOAuthTokenHTTPExchangeState(expectedURL: expectedURL, maxBodyLength: maxBodyLength,
-                                                       requiresJSON: requiresJSON, deadline: deadlineInstant)
+                                                       requiresJSON: requiresJSON, deadline: deadlineInstant,
+                                                       statusObserver: statusObserver)
         // delegateの呼び出しを直列にするため、同時実行数1の専用queueを使う
         let delegateQueue = OperationQueue()
         delegateQueue.maxConcurrentOperationCount = 1
@@ -399,7 +404,11 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
     private var sessionInvalidated = false
     private var waiter: CheckedContinuation<Void, Never>?
 
-    init(expectedURL: URL, maxBodyLength: Int, requiresJSON: Bool, deadline: ContinuousClock.Instant) {
+    private let statusObserver: (@Sendable (Int) -> Void)?
+
+    init(expectedURL: URL, maxBodyLength: Int, requiresJSON: Bool, deadline: ContinuousClock.Instant,
+         statusObserver: (@Sendable (Int) -> Void)? = nil) {
+        self.statusObserver = statusObserver
         self.expectedURL = expectedURL
         self.maxBodyLength = maxBodyLength
         self.requiresJSON = requiresJSON
@@ -438,6 +447,9 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
 
     // HTTP 200・application/json・非圧縮・想定URL・宣言サイズが上限以内のときだけ受け入れる
     func acceptResponse(_ response: URLResponse) -> Bool {
+        if let http = response as? HTTPURLResponse {
+            statusObserver?(http.statusCode)
+        }
         let rejection = Self.rejection(for: response, expectedURL: expectedURL, maxBodyLength: maxBodyLength,
                                        requiresJSON: requiresJSON)
         return lock.withLock {
@@ -808,6 +820,68 @@ struct ChatGPTOAuthJWKSHTTPTransport {
     }
 }
 
+// MARK: - refresh
+
+// refresh grantで受け取った未検証の応答と、更新元のsession。`refresh(_:)` だけが作れるので、
+// 応答と更新元（sub・client_id）が別のsessionのものに入れ替わることはない
+struct ChatGPTOAuthRefreshUnverifiedResponse {
+    let response: ChatGPTOAuthUnverifiedTokenHTTPResponse
+    let previous: ChatGPTStoredSession
+
+    fileprivate init(response: ChatGPTOAuthUnverifiedTokenHTTPResponse, previous: ChatGPTStoredSession) {
+        self.response = response
+        self.previous = previous
+    }
+}
+
+extension ChatGPTOAuthRefreshUnverifiedResponse: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "ChatGPTOAuthRefreshUnverifiedResponse(<redacted>)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
+}
+
+extension ChatGPTOAuthTokenHTTPTransport {
+    // 公式手順（Profiles and sessions）: grant_type=refresh_token, 発行済みのclient_id, refresh_token,
+    // resource=https://api.openai.com/v1。scopeは送らない（付与済みの範囲を保つ）
+    private static let refreshResource = "https://api.openai.com/v1"
+
+    // URLSessionを使わない純粋なrequest生成。送信先は固定のtoken endpoint
+    static func makeProductionRefreshURLRequest(for session: ChatGPTStoredSession) throws -> URLRequest {
+        makeURLRequest(url: productionTokenEndpoint, body: try refreshBody(for: session), timeout: productionDeadline)
+    }
+
+    /// 保存済みsessionのrefresh tokenで、新しいaccess token・refresh tokenを1回だけ要求する。
+    /// 送信・取消・エラーの扱いは `send(_:)` と同じ。応答は未検証で、検証はparserが行う
+    func refresh(_ session: ChatGPTStoredSession) async throws -> ChatGPTOAuthRefreshUnverifiedResponse {
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+        let urlRequest = Self.makeURLRequest(url: endpoint, body: try Self.refreshBody(for: session),
+                                             timeout: urlLoadingTimeout)
+        #if DEBUG
+        let hooks = testingHooks
+        #else
+        let hooks: ChatGPTOAuthHTTPExchangeHooks? = nil
+        #endif
+        let body = try await ChatGPTOAuthHTTPExchange.perform(
+            urlRequest, expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength,
+            deadline: deadline, urlLoadingTimeout: urlLoadingTimeout, protocolClasses: protocolClasses, hooks: hooks)
+        return ChatGPTOAuthRefreshUnverifiedResponse(
+            response: ChatGPTOAuthUnverifiedTokenHTTPResponse(statusCode: 200, body: body), previous: session)
+    }
+
+    private static func refreshBody(for session: ChatGPTStoredSession) throws -> Data {
+        guard let clientID = chatGPTOAuthFormEncoded(session.clientID),
+              let refreshToken = chatGPTOAuthFormEncoded(session.refreshToken),
+              let resource = chatGPTOAuthFormEncoded(refreshResource) else {
+            throw ChatGPTOAuthTokenHTTPTransportError.invalidRequest
+        }
+        let body = Data("grant_type=refresh_token&client_id=\(clientID)&refresh_token=\(refreshToken)&resource=\(resource)".utf8)
+        guard body.count <= maxRequestBodyLength else { throw ChatGPTOAuthTokenHTTPTransportError.invalidRequest }
+        return body
+    }
+}
+
 // MARK: - revoke
 
 // エラーには関連値を持たせず、URL・ヘッダー・本文・URLSession由来の詳細を外へ出さない
@@ -839,6 +913,25 @@ enum ChatGPTOAuthRevocationError: LocalizedError, Equatable {
     }
 }
 
+// 可視ASCII（0x21-0x7E）だけの値を、unreserved文字以外を "%XX" にしてform encodeする。
+// それ以外の値（空・上限超過・空白や非ASCIIを含む）はnil。refresh・revokeのbodyで共有する
+private func chatGPTOAuthFormEncoded(_ value: String) -> String? {
+    guard (1...(16 * 1024)).contains(value.utf8.count),
+          value.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else {
+        return nil
+    }
+    var result = ""
+    for byte in value.utf8 {
+        switch byte {
+        case 0x41...0x5A, 0x61...0x7A, 0x30...0x39, 0x2D, 0x2E, 0x5F, 0x7E:  // A-Z a-z 0-9 - . _ ~
+            result.unicodeScalars.append(Unicode.Scalar(byte))
+        default:
+            result += String(format: "%%%02X", byte)
+        }
+    }
+    return result
+}
+
 // ログアウト時に、保存済みsessionのrefresh tokenを固定のrevocation endpointで失効させるtransport。
 // 公式手順（token=<refresh_token>, token_type_hint=refresh_token, client_id）どおりにform encodeして1回だけPOSTし、
 // 空のHTTP 200を成功とする。bodyは使わない。再試行はせず、失敗は呼び出し側が表示する
@@ -848,7 +941,6 @@ struct ChatGPTOAuthRevocationHTTPTransport {
     static let productionDeadline: TimeInterval = 30
     // 成功応答は空のはずなので、小さい上限で受信を打ち切る
     static let maxResponseBodyLength = 4 * 1024
-    private static let maxValueLength = 16 * 1024
 
     private let endpoint: URL
     private let deadline: TimeInterval
@@ -904,7 +996,8 @@ struct ChatGPTOAuthRevocationHTTPTransport {
 
     private static func makeURLRequest(url: URL, session: ChatGPTStoredSession,
                                        timeout: TimeInterval) throws -> URLRequest {
-        guard let token = formEncoded(session.refreshToken), let clientID = formEncoded(session.clientID) else {
+        guard let token = chatGPTOAuthFormEncoded(session.refreshToken),
+              let clientID = chatGPTOAuthFormEncoded(session.clientID) else {
             throw ChatGPTOAuthRevocationError.invalidRequest
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
@@ -915,25 +1008,6 @@ struct ChatGPTOAuthRevocationHTTPTransport {
         request.httpShouldHandleCookies = false
         request.httpBody = Data("token=\(token)&token_type_hint=refresh_token&client_id=\(clientID)".utf8)
         return request
-    }
-
-    // 可視ASCII（0x21-0x7E）だけの値を、unreserved文字以外を "%XX" にしてform encodeする。
-    // それ以外の値（空・上限超過・空白や非ASCIIを含む）はnil
-    private static func formEncoded(_ value: String) -> String? {
-        guard (1...maxValueLength).contains(value.utf8.count),
-              value.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else {
-            return nil
-        }
-        var result = ""
-        for byte in value.utf8 {
-            switch byte {
-            case 0x41...0x5A, 0x61...0x7A, 0x30...0x39, 0x2D, 0x2E, 0x5F, 0x7E:  // A-Z a-z 0-9 - . _ ~
-                result.unicodeScalars.append(Unicode.Scalar(byte))
-            default:
-                result += String(format: "%%%02X", byte)
-            }
-        }
-        return result
     }
 
     private static func revocationError(for error: ChatGPTOAuthTokenHTTPTransportError) -> ChatGPTOAuthRevocationError {

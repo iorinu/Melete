@@ -10,7 +10,9 @@ import Foundation
 // - 呼び出し側（UI）へはtokenを渡さず、秘密値を含まない状態だけを返す
 // ログアウトは公式手順どおりrefresh tokenの失効（revoke）を先に試し、成否にかかわらずこのMacの認証情報を削除する。
 // 失効に失敗した場合はその旨を結果で返し、利用者がChatGPTの設定から接続を解除できるようにする。
-// AIへの送信・refreshはここでは扱わない
+// access tokenは期限が近いときだけrefresh grantで更新し、置き換え後のrefresh tokenと一緒に保存する。
+// 同時に呼ばれても更新は1回にまとめ、更新中にログアウト・別アカウントへの切り替えがあれば結果を保存しない。
+// AIへの送信はここでは扱わない
 
 // UIへ出してよい接続状態。tokenや識別子は含めない
 enum ChatGPTConnectionStatus: Equatable {
@@ -20,6 +22,18 @@ enum ChatGPTConnectionStatus: Equatable {
     case signedIn(accessTokenExpiresAt: Date)
     // 保存先を使えない、または保存された値を読めない
     case unavailable(ChatGPTCredentialStoreError)
+}
+
+// AIへの送信に使うaccess token。秘密値なので表示では伏せ字にする
+struct ChatGPTAccessCredential {
+    let accessToken: String
+    let expiresAt: Date
+}
+
+extension ChatGPTAccessCredential: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "ChatGPTAccessCredential(<redacted>)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
 // ログアウトの結果。どちらの場合もこのMacの認証情報は削除済み
@@ -50,6 +64,12 @@ enum ChatGPTSignInError: LocalizedError, Equatable {
     case accountMismatch
     // 取り消された
     case cancelled
+    // ログインしていない
+    case notSignedIn
+    // access tokenの更新の通信で失敗した。保存済みのsessionは変えていない
+    case refreshFailed(ChatGPTOAuthTokenHTTPTransportError)
+    // access tokenの更新の応答が検証に合格しなかった。保存済みのsessionは変えていない
+    case refreshRejected(ChatGPTOAuthTokenResponseError)
     // 想定外のエラー（詳細は捨てる）
     case unexpectedFailure
 
@@ -75,6 +95,10 @@ enum ChatGPTSignInError: LocalizedError, Equatable {
             return error.errorDescription
         case .accountMismatch:
             return "保存済みのアカウントと異なるアカウントです。先にログアウトしてください。"
+        case .notSignedIn:
+            return "ChatGPTにログインしていません。設定の「AI接続」からログインしてください。"
+        case .refreshFailed, .refreshRejected:
+            return "ChatGPTの接続を更新できませんでした。時間をおいて再度お試しください。続く場合はログインし直してください。"
         case .unexpectedFailure:
             return "ログイン中に想定外のエラーが発生しました。"
         }
@@ -93,16 +117,23 @@ final class ChatGPTSignInService {
     private let tokenTransport: ChatGPTOAuthTokenHTTPTransport
     private let jwksTransport: ChatGPTOAuthJWKSHTTPTransport
     private let revocationTransport: ChatGPTOAuthRevocationHTTPTransport
+    private let modelListTransport: ChatGPTModelListHTTPTransport
     private let now: @MainActor () -> Date
     // 進行中のflow。同時に1つだけ
     private var currentFlow: ChatGPTOAuthLoginFlow?
     private var inProgress = false
+    // 進行中のaccess token更新。同時に呼ばれたら同じ更新の完了を待つ
+    private var refreshTask: Task<ChatGPTAccessCredential, Error>?
+
+    // 期限までの残りがこれ以下なら、使う前に更新する（秒）
+    static let refreshMargin: TimeInterval = 300
 
     /// - Parameters:
     ///   - store: 認証情報の保存先。本番はKeychain、テストはメモリ上の合成store
     ///   - makeFlow: host IDからflowを作る。テストではfake listenerを使うflowを注入する
     ///   - openBrowser: 認可URLを既定のブラウザで開く。テストでは合成のcallbackを返す処理を注入する
-    ///   - tokenTransport・jwksTransport・revocationTransport: 本番は固定endpoint。テストは合成endpointの初期化だけを渡す
+    ///   - tokenTransport・jwksTransport・revocationTransport・modelListTransport:
+    ///     本番は固定endpoint。テストは合成endpointの初期化だけを渡す
     init(
         store: any ChatGPTCredentialStoring,
         makeFlow: @escaping FlowFactory,
@@ -110,6 +141,7 @@ final class ChatGPTSignInService {
         tokenTransport: ChatGPTOAuthTokenHTTPTransport,
         jwksTransport: ChatGPTOAuthJWKSHTTPTransport,
         revocationTransport: ChatGPTOAuthRevocationHTTPTransport,
+        modelListTransport: ChatGPTModelListHTTPTransport,
         now: @escaping @MainActor () -> Date
     ) {
         self.store = store
@@ -118,6 +150,7 @@ final class ChatGPTSignInService {
         self.tokenTransport = tokenTransport
         self.jwksTransport = jwksTransport
         self.revocationTransport = revocationTransport
+        self.modelListTransport = modelListTransport
         self.now = now
     }
 
@@ -131,6 +164,7 @@ final class ChatGPTSignInService {
             tokenTransport: ChatGPTOAuthTokenHTTPTransport(),
             jwksTransport: ChatGPTOAuthJWKSHTTPTransport(),
             revocationTransport: ChatGPTOAuthRevocationHTTPTransport(),
+            modelListTransport: ChatGPTModelListHTTPTransport(),
             now: { Date() }
         )
     }
@@ -169,7 +203,7 @@ final class ChatGPTSignInService {
     /// 失敗・取消のときは何も保存しない
     @discardableResult
     func signIn() async throws -> ChatGPTConnectionStatus {
-        guard !inProgress else { throw ChatGPTSignInError.alreadyInProgress }
+        guard !inProgress, refreshTask == nil else { throw ChatGPTSignInError.alreadyInProgress }
         inProgress = true
         defer { inProgress = false }
 
@@ -218,7 +252,7 @@ final class ChatGPTSignInService {
     /// refresh tokenの失効を試してから、このMacの認証情報を削除する。
     /// 失効の成否にかかわらず削除し、削除できなかったときだけ投げる。host IDは消さない
     func signOut() async throws -> ChatGPTSignOutResult {
-        guard !inProgress else { throw ChatGPTSignInError.alreadyInProgress }
+        guard !inProgress, refreshTask == nil else { throw ChatGPTSignInError.alreadyInProgress }
         inProgress = true
         defer { inProgress = false }
 
@@ -240,6 +274,54 @@ final class ChatGPTSignInService {
         }
         try storageStep { try store.deleteSession() }
         return result
+    }
+
+    /// AIへの送信に使えるaccess tokenを返す。期限が近ければ先に更新して保存する。
+    /// 更新に失敗したときは保存済みのsessionを変えずに投げる
+    func currentAccessCredential() async throws -> ChatGPTAccessCredential {
+        guard !inProgress else { throw ChatGPTSignInError.alreadyInProgress }
+        if let refreshTask {
+            return try await refreshTask.value
+        }
+        guard let session = try storageStep({ try store.loadSession() }) else {
+            throw ChatGPTSignInError.notSignedIn
+        }
+        if session.expiresAt.timeIntervalSince(now()) > Self.refreshMargin {
+            return ChatGPTAccessCredential(accessToken: session.accessToken, expiresAt: session.expiresAt)
+        }
+        let task = Task { @MainActor in try await self.refresh(session) }
+        refreshTask = task
+        defer { refreshTask = nil }
+        return try await task.value
+    }
+
+    /// ChatGPTプランで使えるモデルの一覧を取得する。送るのはaccess tokenだけ
+    func availableModels() async throws -> [ChatGPTModelOption] {
+        let credential = try await currentAccessCredential()
+        return try await modelListTransport.fetch(accessToken: credential.accessToken)
+    }
+
+    private func refresh(_ session: ChatGPTStoredSession) async throws -> ChatGPTAccessCredential {
+        let candidate: ChatGPTOAuthRefreshedTokenCandidate
+        do {
+            let refreshed = try await tokenTransport.refresh(session)
+            candidate = try ChatGPTOAuthTokenResponseParser.parseRefresh(refreshed, now: now())
+        } catch is CancellationError {
+            throw ChatGPTSignInError.cancelled
+        } catch let error as ChatGPTOAuthTokenHTTPTransportError {
+            throw ChatGPTSignInError.refreshFailed(error)
+        } catch let error as ChatGPTOAuthTokenResponseError {
+            throw ChatGPTSignInError.refreshRejected(error)
+        } catch {
+            throw ChatGPTSignInError.unexpectedFailure
+        }
+        // 更新中にログアウト・別アカウントへの切り替えがあれば、その状態を尊重して保存しない
+        guard let stored = try storageStep({ try store.loadSession() }), stored.subject == session.subject else {
+            throw ChatGPTSignInError.notSignedIn
+        }
+        let updated = ChatGPTStoredSession(refreshed: candidate)
+        try storageStep { try store.saveSession(updated) }
+        return ChatGPTAccessCredential(accessToken: updated.accessToken, expiresAt: updated.expiresAt)
     }
 
     /// 進行中のsign-inを取り消す。flowを止め、待っているsignIn()はcancelledで終わる

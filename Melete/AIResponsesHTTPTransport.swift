@@ -4,6 +4,33 @@ import Foundation
 // receiveはURLSessionのdelegateでSSEを逐次受け取り、onChunkへ順に渡す。
 // エラーには関連値を持たせず、ヘッダー・認証情報・URL・本文を外へ出さない。ログも出力しない。
 // notImplementedは現在使っていないが、既存テストが列挙しているため残している。
+// 失敗の原因の種類（診断表示用）。URL・ヘッダー・本文・認証情報は含めない。
+// 利用者向けの判定や保存の挙動には使わない
+enum AIResponsesHTTPDiagnostic: Equatable, Sendable {
+    case httpStatus(Int)
+    // 受け取ったmedia type（英小文字・数字・"/+.-" だけに絞り、64文字まで）。無ければnil
+    case unexpectedContentType(String?)
+    case compressedResponse
+    case unexpectedResponseURL
+    case redirect
+    case responseHeaderTimeout
+    case inputLimitExceeded
+    case network
+
+    var code: String {
+        switch self {
+        case .httpStatus(let status): return "HTTP \(status)"
+        case .unexpectedContentType(let mediaType): return "unexpectedContentType(\(mediaType ?? "なし"))"
+        case .compressedResponse: return "compressedResponse"
+        case .unexpectedResponseURL: return "unexpectedResponseURL"
+        case .redirect: return "redirect"
+        case .responseHeaderTimeout: return "responseHeaderTimeout"
+        case .inputLimitExceeded: return "inputLimitExceeded"
+        case .network: return "network"
+        }
+    }
+}
+
 enum AIResponsesHTTPTransportError: Error, Equatable {
     case notImplemented
     case invalidCredential
@@ -61,6 +88,8 @@ enum AIResponsesHTTPRequestFactory {
 
 @MainActor final class AIResponsesHTTPTransport: AIResponsesChunkTransport {
     private let credential: String
+    // 直近のreceiveがtransportFailedで終わったときの原因の種類（診断表示用）。成功・取消ではnil
+    private(set) var lastDiagnostic: AIResponsesHTTPDiagnostic?
     // productionではendpointを持たず、常にAIResponsesHTTPRequestFactory.productionEndpointを使う。
     // test-only初期化のときだけ合成endpointとtest専用URLProtocolを保持する。
     private let syntheticTesting: SyntheticTesting?
@@ -138,6 +167,7 @@ enum AIResponsesHTTPRequestFactory {
 
     // AIResponsesChunkTransportの契約: return/throwは、URLSessionのtask完了とsession無効化を待ってから行う。
     func receive(body: Data, onChunk: @MainActor (Data) throws -> Void) async throws {
+        lastDiagnostic = nil
         let configuration = Self.makeSessionConfiguration()
         let request: URLRequest
         #if DEBUG
@@ -262,7 +292,8 @@ enum AIResponsesHTTPRequestFactory {
             throw chunkError
         }
         guard outcome.succeeded else {
-            // HTTP・URLSession由来の詳細は捨て、固定エラーだけを返す。
+            // HTTP・URLSession由来の詳細は捨て、固定エラーだけを返す。原因の種類だけを診断用に残す
+            lastDiagnostic = outcome.diagnostic ?? .network
             throw AIResponsesHTTPTransportError.transportFailed
         }
     }
@@ -306,6 +337,8 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
     struct Outcome {
         let cancellationRequested: Bool
         let succeeded: Bool
+        // 失敗したときの最初の原因（診断表示用）
+        let diagnostic: AIResponsesHTTPDiagnostic?
     }
 
     private let lock = NSLock()
@@ -320,6 +353,8 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
     private var cancellationRequested = false
     // 応答の拒否・redirect・上限超過・通信エラー
     private var failed = false
+    // 最初に確定した失敗の原因（診断表示用）
+    private var diagnostic: AIResponsesHTTPDiagnostic?
     private var responseAccepted = false
     private var responseHeaderDeadline: ContinuousClock.Instant?
     private var completedWithoutError = false
@@ -364,23 +399,26 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
             guard !responseAccepted, !sessionInvalidated, !stopRequested, !failed else {
                 return
             }
+            recordLocked(.responseHeaderTimeout)
             failLocked()
         }
     }
 
-    // URLSessionからの応答を検査する。HTTP 200・text/event-stream・非圧縮・想定URLのときだけ受け入れる。
+    // URLSessionからの応答を検査する。HTTP 200・text/event-stream（またはContent-Type無し）・非圧縮・想定URLのときだけ受け入れる。
     func acceptResponse(_ response: URLResponse) -> Bool {
-        let isValid = Self.isAcceptable(response, expectedURL: expectedURL)
+        let rejection = Self.rejection(for: response, expectedURL: expectedURL)
         return lock.withLock {
             // 取消・停止は期限切れより優先し、期限判定とresponseAcceptedを同じlockで直列化する。
             guard !stopRequested, !failed, !sessionInvalidated else {
                 return false
             }
             if let deadline = responseHeaderDeadline, ContinuousClock.now >= deadline {
+                recordLocked(.responseHeaderTimeout)
                 failLocked()
                 return false
             }
-            guard isValid else {
+            if let rejection {
+                recordLocked(rejection)
                 failLocked()
                 return false
             }
@@ -391,6 +429,7 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
 
     func rejectRedirect() {
         lock.withLock {
+            recordLocked(.redirect)
             failLocked()
         }
     }
@@ -407,6 +446,7 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
             totalBytes += data.count
             guard totalBytes <= AIResponsesHTTPTransportLimits.maxTotalBytes,
                   pending.count + data.count <= AIResponsesHTTPTransportLimits.maxPendingBytes else {
+                recordLocked(.inputLimitExceeded)
                 failLocked()
                 return nil
             }
@@ -431,6 +471,7 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
     func complete(withError hasError: Bool) {
         lock.withLock {
             if hasError || !responseAccepted {
+                recordLocked(.network)
                 failed = true
                 pending = Data()
             } else {
@@ -484,7 +525,8 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
         lock.withLock {
             Outcome(cancellationRequested: cancellationRequested,
                     succeeded: sessionInvalidated && completedWithoutError && responseAccepted
-                        && !failed && !stopRequested)
+                        && !failed && !stopRequested,
+                    diagnostic: diagnostic)
         }
     }
 
@@ -493,6 +535,13 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
         pending = Data()
         // suspend中のtaskもcancelでき、didCompleteWithErrorが届く
         task?.cancel()
+    }
+
+    // 最初の原因だけを残す（後から届く取消由来の失敗などで上書きしない）
+    private func recordLocked(_ reason: AIResponsesHTTPDiagnostic) {
+        if diagnostic == nil {
+            diagnostic = reason
+        }
     }
 
     private func failLocked() {
@@ -511,26 +560,42 @@ private final class AIResponsesHTTPStreamState: @unchecked Sendable {
         return data
     }
 
-    private static func isAcceptable(_ response: URLResponse, expectedURL: URL) -> Bool {
-        guard let http = response as? HTTPURLResponse,
-              http.statusCode == 200,
-              http.url == expectedURL else {
-            return false
+    // 診断表示用に、media typeとして普通に使われる文字だけを残す
+    private static func sanitizedMediaType(_ value: String) -> String? {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789/+.-")
+        let filtered = String(value.filter { allowed.contains($0) }.prefix(64))
+        return filtered.isEmpty ? nil : filtered
+    }
+
+    // 受け入れられない理由を返す。受け入れられるならnil
+    private static func rejection(for response: URLResponse, expectedURL: URL) -> AIResponsesHTTPDiagnostic? {
+        guard let http = response as? HTTPURLResponse else {
+            return .network
         }
-        // charset等のパラメータは許し、media typeだけを比べる
-        let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
-        let mediaType = contentType.split(separator: ";", maxSplits: 1).first
-            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        guard mediaType == "text/event-stream" else {
-            return false
+        guard http.statusCode == 200 else {
+            return .httpStatus(http.statusCode)
+        }
+        guard http.url == expectedURL else {
+            return .unexpectedResponseURL
+        }
+        // charset等のパラメータは許し、media typeだけを比べる。
+        // Content-Typeが無い200応答は受け入れる（実サービスで観測。2026-12-01、利用者と合意）。
+        // 中身は厳格なSSE解析（AIResponsesStreamParser）で検証し、形式が違えば失敗にする。
+        // 別のmedia typeが明示された応答は引き続き拒否する
+        if let contentType = http.value(forHTTPHeaderField: "Content-Type") {
+            let mediaType = contentType.split(separator: ";", maxSplits: 1).first
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard mediaType == "text/event-stream" else {
+                return .unexpectedContentType(mediaType.flatMap(sanitizedMediaType))
+            }
         }
         // Accept-Encoding: identity を送っているので、圧縮された応答は想定外として拒否する
         if let encoding = http.value(forHTTPHeaderField: "Content-Encoding") {
             guard encoding.trimmingCharacters(in: .whitespaces).lowercased() == "identity" else {
-                return false
+                return .compressedResponse
             }
         }
-        return true
+        return nil
     }
 }
 

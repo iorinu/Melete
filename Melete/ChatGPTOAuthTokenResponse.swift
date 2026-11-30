@@ -52,6 +52,34 @@ extension ChatGPTOAuthAuthorizedTokenCandidate: CustomStringConvertible, CustomD
     var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
+// refresh grantの応答が検証に合格したもの。sub・client_idは更新元の検証済みsessionから引き継ぐ。
+// refreshの応答にID tokenが含まれても、検証方法を公式資料で確認できていないため使わない
+struct ChatGPTOAuthRefreshedTokenCandidate {
+    let accessToken: String
+    let refreshToken: String
+    let subject: String
+    let clientID: String
+    let expiresAt: Date
+    let grantedScopes: [String]
+
+    // このファイルの外からは作れないようにし、検証を経ずに「使える型」が出来ることを防ぐ
+    fileprivate init(accessToken: String, refreshToken: String, subject: String, clientID: String,
+                     expiresAt: Date, grantedScopes: [String]) {
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.subject = subject
+        self.clientID = clientID
+        self.expiresAt = expiresAt
+        self.grantedScopes = grantedScopes
+    }
+}
+
+extension ChatGPTOAuthRefreshedTokenCandidate: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "ChatGPTOAuthRefreshedTokenCandidate(<redacted>)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
+}
+
 enum ChatGPTOAuthTokenResponseParser {
     // response body（UTF-8バイト数）の上限。これを超える入力はJSON解析の前に拒否する
     static let maxBodyLength = 64 * 1024
@@ -222,6 +250,42 @@ enum ChatGPTOAuthTokenResponseParser {
             refreshToken: refreshToken,
             subject: verification.subject,
             clientID: expectedClientID,
+            expiresAt: now.addingTimeInterval(TimeInterval(expiresIn)),
+            grantedScopes: scopes
+        )
+    }
+
+    /// refresh grantの応答を検証する。access_token・refresh_token（置き換え後の値）・Bearer・expires_in・
+    /// direct scopeが揃ったときだけ返す。sub・client_idは更新元のsessionから引き継ぎ、id_tokenは読まない
+    static func parseRefresh(
+        _ refreshed: ChatGPTOAuthRefreshUnverifiedResponse,
+        now: Date
+    ) throws -> ChatGPTOAuthRefreshedTokenCandidate {
+        guard refreshed.response.statusCode == 200 else { throw ChatGPTOAuthTokenResponseError.unexpectedStatus }
+        let body = refreshed.response.body
+        guard body.count <= maxBodyLength else { throw ChatGPTOAuthTokenResponseError.bodyTooLarge }
+        let members: [String: StrictJSONValue]
+        do {
+            members = try StrictJSONParser.parseTopLevelObject(body)
+        } catch StrictJSONParser.Failure.duplicateKey {
+            throw ChatGPTOAuthTokenResponseError.duplicateField
+        } catch {
+            throw ChatGPTOAuthTokenResponseError.malformedBody
+        }
+        let accessToken = try validatedCredential(members["access_token"])
+        // 公式資料では更新のたびに置き換え後のrefresh tokenが返る。無い応答は想定外として拒否する
+        let refreshToken = try validatedCredential(members["refresh_token"])
+        try validateTokenType(members["token_type"])
+        let expiresIn = try validatedExpiresIn(members["expires_in"])
+        let scopes = try validatedScopes(members["scope"])
+        guard scopes.contains(directUseScope) else {
+            throw ChatGPTOAuthTokenResponseError.directUseNotGranted
+        }
+        return ChatGPTOAuthRefreshedTokenCandidate(
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+            subject: refreshed.previous.subject,
+            clientID: refreshed.previous.clientID,
             expiresAt: now.addingTimeInterval(TimeInterval(expiresIn)),
             grantedScopes: scopes
         )

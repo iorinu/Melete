@@ -835,6 +835,27 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         XCTAssertNil(error as? SyntheticChunkError, "取消済みなのにcallback errorがそのまま投げられた")
     }
 
+    // Content-Typeが無い200応答は受け入れ、本文をそのまま渡す（中身の検証はSSE parserが行う）。
+    // 実サービスでContent-Typeの無い応答を観測したため（2026-12-01）、利用者と合意して許可した
+    func testMissingContentTypeIsAcceptedAndBodyIsDelivered() async throws {
+        let controller = ControlledResponsesURLProtocol.controller
+        guard !controller.hasLeakedRun else {
+            return XCTFail("以前のtimeoutで回収できなかったreceiveが残っており、共有状態の隔離を保証できない")
+        }
+        let body = Data("event: synthetic.first\ndata: {\"n\":1}\n\n".utf8)
+        controller.reset(script: .init(statusCode: 200, headerFields: [:], chunks: [body]))
+        let transport = try makeControlledTransport()
+        var received = Data()
+
+        let outcome = await runReceive(transport) { chunk in received.append(chunk) }
+
+        guard case .returned = outcome else {
+            return XCTFail("Content-Type無しの200は受け入れるべき: \(outcome)")
+        }
+        XCTAssertEqual(received, body)
+        XCTAssertNil(transport.lastDiagnostic)
+    }
+
     // (d) 非200やContent-Type不正の応答では、本文をonChunkへ渡さず固定エラーで終わる。
     func testRejectedResponsesNeverDeliverBody() async throws {
         let controller = ControlledResponsesURLProtocol.controller
@@ -845,8 +866,8 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
             ("status 201", .init(statusCode: 201, headerFields: ["Content-Type": "text/event-stream"],
                                  chunks: [rejectedBody])),
             ("application/json", .init(statusCode: 200, headerFields: ["Content-Type": "application/json"],
-                                       chunks: [rejectedBody])),
-            ("Content-Typeなし", .init(statusCode: 200, headerFields: [:], chunks: [rejectedBody]))
+                                       chunks: [rejectedBody]))
+            // Content-Type無しの200は受け入れる（下のtestMissingContentTypeIsAcceptedAndBodyIsDelivered）
         ]
         for (label, script) in scripts {
             guard !controller.hasLeakedRun else {
@@ -1039,6 +1060,42 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
                 continue
             }
             XCTAssertEqual(error as? AIResponsesHTTPTransportError, .transportFailed, "\(label): \(error)")
+        }
+    }
+
+    // 拒否した応答の原因の種類（診断表示用）を確かめる。応答ヘッダー待ちの期限は本番値にし、
+    // 期限より先に拒否の理由が確定するようにする（上のテストの0.2秒では期限が先に来ることがある）
+    func testRejectedResponseRecordsDiagnosticKindWithoutValues() async throws {
+        let controller = ScriptedIsolatedResponsesURLProtocol.controller
+        let rejectedBody = Data("data: {\"synthetic\":\"rejected\"}\n\n".utf8)
+        let scripts: [(script: ScriptedIsolatedResponsesURLProtocol.Script, expected: AIResponsesHTTPDiagnostic)] = [
+            (.init(statusCode: 400, headerFields: ["Content-Type": "application/json"], chunks: [rejectedBody]),
+             .httpStatus(400)),
+            // text/plainはURLSessionが内容判定のため応答の通知を遅らせることがあり、終わらない合成応答では
+            // 期限まで待つため、ここでは扱わない（application/jsonの200で分類を確かめる）
+            (.init(statusCode: 200, headerFields: ["Content-Type": "application/json"], chunks: [rejectedBody]),
+             .unexpectedContentType("application/json")),
+            (.init(statusCode: 200, headerFields: ["Content-Type": "text/event-stream", "Content-Encoding": "gzip"],
+                   chunks: [rejectedBody]),
+             .compressedResponse),
+        ]
+        for (script, expected) in scripts {
+            guard !controller.hasLeakedRun else {
+                return XCTFail("以前のtimeoutで回収できなかったreceiveが残っており、共有状態の隔離を保証できない")
+            }
+            controller.beginRun(script: script)
+            defer { controller.endRun() }
+            let transport = try AIResponsesHTTPTransport(
+                testingSyntheticEndpoint: AIResponsesHTTPTransport.syntheticEndpoint,
+                credential: Self.dummyCredential, protocolClasses: [ScriptedIsolatedResponsesURLProtocol.self])
+            let outcome = await runIsolatedReceive(transport, markLeaked: { controller.markLeakedRun() },
+                                                   onChunk: { _ in }, onFinish: {})
+            guard case .threw(let error) = outcome else {
+                XCTFail("\(expected): transportFailedで終わるべき: \(outcome)")
+                continue
+            }
+            XCTAssertEqual(error as? AIResponsesHTTPTransportError, .transportFailed)
+            XCTAssertEqual(transport.lastDiagnostic, expected)
         }
     }
 
