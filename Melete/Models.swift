@@ -1601,8 +1601,46 @@ enum MetricValueRevisionLinkingError: LocalizedError {
 }
 
 // V1の新規Workout保存境界。検証後は同じcontextから取得した参照だけで記録を構築する。
+// 承認前の新しい種目の定義（値型）。AIの提案で、記録と一緒に作る種目を表す。
+// 確認中はどのcontextにも挿入せず、保存するたびにこの定義から新しいモデルを組み立てる
+// （rollbackされたモデルを再挿入しないため）。IDは作成時に決めて固定し、確認用draftと保存後のモデルで同じにする
+struct NewExerciseDefinition: Equatable {
+    struct Metric: Equatable {
+        let id: UUID
+        let name: String
+        let unit: String
+        let allowsDecimal: Bool
+        let isRequired: Bool
+        let sortOrder: Int
+    }
+
+    let id: UUID
+    let name: String
+    let metrics: [Metric]
+
+    // 定義から、どのcontextにも挿入していないモデルを作る。呼ぶたびに別のインスタンスになる
+    @MainActor func makeModel() -> Exercise {
+        let definitions = metrics.map { metric -> MetricDefinition in
+            let definition = MetricDefinition(name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal,
+                                              isRequired: metric.isRequired, sortOrder: metric.sortOrder)
+            definition.id = metric.id
+            return definition
+        }
+        let exercise = Exercise(name: name, metrics: definitions)
+        exercise.id = id
+        return exercise
+    }
+
+    // 種目名の重複判定に使う比較用の値。前後の空白を除き、英字の大文字・小文字を区別しない
+    static func nameKey(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
 @MainActor enum WorkoutCreationV1 {
-    static func save(day: Date, entries: [WorkoutEntryDraft], in context: ModelContext, calendar: Calendar = .current, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
+    /// - Parameter newExercises: 記録と一緒に作る、まだ保存していない種目（AIの提案の承認時だけ使う）。
+    ///   種目と運動記録は1回の保存でまとめて確定し、失敗したらどちらも残さない。既定は空で、通常のフォームの動作は変わらない
+    static func save(day: Date, entries: [WorkoutEntryDraft], in context: ModelContext, calendar: Calendar = .current, newExercises: [NewExerciseDefinition] = [], persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
         guard !context.hasChanges else { throw WorkoutCreationV1Error.unsavedContext }
         guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now), !entries.isEmpty,
               Set(entries.map(\.exerciseID)).count == entries.count,
@@ -1611,13 +1649,43 @@ enum MetricValueRevisionLinkingError: LocalizedError {
         }
 
         let readContext = ModelContext(context.container)
+        // 新しい種目は、どの記録からも使われ、IDが重複せず、保存済みの種目（アーカイブ済みを含む）と
+        // IDも名前も重ならないことを、保存直前に保存済みの状態と呼び出し元contextの両方で確かめる
+        let newExercisesByID = Dictionary(newExercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard newExercisesByID.count == newExercises.count,
+              Set(newExercises.map(\.id)).isSubset(of: Set(entries.map(\.exerciseID))) else {
+            throw WorkoutCreationV1Error.invalidEntries
+        }
+        if !newExercises.isEmpty {
+            let existing = try readContext.fetch(FetchDescriptor<Exercise>()) + context.fetch(FetchDescriptor<Exercise>())
+            let existingIDs = Set(existing.map(\.id))
+            let existingNames = Set(existing.map { NewExerciseDefinition.nameKey($0.name) })
+            for definition in newExercises {
+                guard !existingIDs.contains(definition.id) else { throw WorkoutCreationV1Error.staleDefinition }
+                guard !existingNames.contains(NewExerciseDefinition.nameKey(definition.name)) else {
+                    throw WorkoutCreationV1Error.duplicateExerciseName
+                }
+            }
+        }
         var liveExercises: [UUID: Exercise] = [:]
+        var insertedExercises: [Exercise] = []
         for entry in validated {
             guard !entry.sets.isEmpty,
                   Set(entry.metricSnapshots.map(\.id)).count == entry.metricSnapshots.count else {
                 throw WorkoutCreationV1Error.invalidEntries
             }
             let exerciseID = entry.exerciseID
+            if let definition = newExercisesByID[exerciseID] {
+                // 確認画面に出した定義のまま保存する。定義から作り直したモデルの項目が、確認時のdraftと一致すること
+                let model = definition.makeModel()
+                guard model.name == entry.exerciseName,
+                      Self.sortedSnapshots(model.metrics.filter(\.isActive)) == entry.metricSnapshots else {
+                    throw WorkoutCreationV1Error.staleDefinition
+                }
+                liveExercises[exerciseID] = model
+                insertedExercises.append(model)
+                continue
+            }
             let matches = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
             guard matches.count == 1, let live = matches.first, !live.isArchived,
                   live.name == entry.exerciseName else { throw WorkoutCreationV1Error.staleDefinition }
@@ -1658,10 +1726,13 @@ enum MetricValueRevisionLinkingError: LocalizedError {
         }
         workout.records = records
         do {
+            // 新しい種目と運動記録を同じ1回の保存で確定する
+            for exercise in insertedExercises { context.insert(exercise) }
             context.insert(workout)
             try persist(context)
             return workout
         } catch {
+            // cleanから開始しているので、rollbackで取り消されるのは今回挿入した種目・運動記録だけ
             context.rollback()
             throw error
         }
@@ -1680,12 +1751,15 @@ enum WorkoutCreationV1Error: LocalizedError {
     case unsavedContext
     case invalidEntries
     case staleDefinition
+    // 記録と一緒に作る種目と同じ名前の種目（アーカイブ済みを含む）がすでにある
+    case duplicateExerciseName
 
     var errorDescription: String? {
         switch self {
         case .unsavedContext: "未保存の変更があります。先に保存してから新しい運動記録を作成してください。"
         case .invalidEntries: "入力内容を確認してください。"
         case .staleDefinition: "種目または記録項目が変更されています。画面を開き直してください。"
+        case .duplicateExerciseName: "同じ名前の種目がすでにあります（アーカイブ済みを含む）。種目の画面で確認してください。"
         }
     }
 }

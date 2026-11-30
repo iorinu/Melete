@@ -37,6 +37,7 @@ The AI connection uses [Sign in with ChatGPT](https://developers.openai.com/cook
 
 - Sent to OpenAI (`api.openai.com`) for each message: your message, the names, units, and IDs of your exercises and metrics, today's date, your time zone, and the earlier turns of the same conversation. Past workout values are not sent. Requests set `store: false`.
 - The AI cannot write to your data, run commands, or access files. A suggestion is saved only after you review and approve it, and it is validated again against your current data when you approve.
+- If you mention an exercise that is not registered yet, the AI may suggest creating one new exercise (name, metrics, and units) together with the workout. The review screen shows the new exercise's definition; approving creates the exercise and the workout in a single save, and cancelling creates neither. A suggestion with the same name as an existing or archived exercise is rejected.
 - Failures are shown with a short message about what to do next (for example, sign in again or check usage limits) and a value-free failure kind. Nothing is saved on failure.
 
 ### Credentials

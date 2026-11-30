@@ -94,6 +94,15 @@ final class AIResponsesRequestBuilderTests: XCTestCase {
         XCTAssertEqual(proposal.entries.first?.exerciseID, UUID(uuidString: "11111111-2222-4333-8444-555555555555"))
         XCTAssertEqual(proposal.entries.first?.sets.first?.values.first?.metricID, UUID(uuidString: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"))
         XCTAssertEqual(proposal.entries.first?.sets.first?.values.first?.value, "40")
+
+        // 新しい種目の例も、実際の読み込み処理で受け付けられる形であること
+        let newMarker = "3. カタログにない種目を新しく作って記録する場合: "
+        let newLine = try XCTUnwrap(instructions.components(separatedBy: newMarker).dropFirst().first)
+        let newExample = try XCTUnwrap(String(newLine.prefix { !$0.isNewline }).data(using: .utf8))
+        let newProposal = try AIWorkoutProposal.decode(from: newExample)
+        XCTAssertEqual(newProposal.newExercise?.metrics.count, 2)
+        XCTAssertEqual(newProposal.entries.first?.usesNewExercise, true)
+        XCTAssertEqual(newProposal.entries.first?.sets.first?.values.map(\.newMetricIndex), [0, 1])
     }
 
     func testInstructionsDistinguishRecordCorrectionsFromInstructionOverrides() async throws {

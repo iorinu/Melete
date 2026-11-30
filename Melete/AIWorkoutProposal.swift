@@ -2,10 +2,12 @@ import Foundation
 import Observation
 import SwiftData
 
-// AI会話から運動記録を作る第1段階の基礎部分。
+// AI会話から運動記録を作る基礎部分。
 // ここにあるのは「送信用の定義カタログ」「AIの構造化候補の厳格な検証」「確認用draftと承認後の保存」
-// 「リクエストIDごとのreviewの一元管理（同一アプリセッション内の二重登録防止）」だけで、
-// AIへの接続・画面への配線・未登録種目の同時作成は含まない（docs/ai-conversation-recording.md の設計メモ参照）。
+// 「リクエストIDごとのreviewの一元管理（同一アプリセッション内の二重登録防止）」。
+// 未登録の種目は、候補に新しい種目の定義（1つまで）を含めて、記録と一緒に承認・保存できる。
+// 新しい種目は確認中どこにも保存せず、承認時に通常V1の保存境界で記録と同じ1回の保存で確定する
+// （docs/ai-conversation-recording.md の設計メモ参照）。
 
 // MARK: - AIへ送る定義カタログ
 
@@ -129,6 +131,8 @@ enum AIWorkoutProposalLimits {
         case totalValues
         case valueLength
         case unitLength
+        case nameLength
+        case newExerciseMetrics
 
         var label: String {
             switch self {
@@ -139,6 +143,8 @@ enum AIWorkoutProposalLimits {
             case .totalValues: "値の総数"
             case .valueLength: "値の長さ"
             case .unitLength: "単位の長さ"
+            case .nameLength: "名前の長さ"
+            case .newExerciseMetrics: "新しい種目の記録項目の数"
             }
         }
     }
@@ -150,6 +156,10 @@ enum AIWorkoutProposalLimits {
     static let maxTotalValues = 2_000
     static let maxValueBytes = 20
     static let maxUnitBytes = 64
+    // 新しい種目の名前・項目名の長さ（UTF-8バイト数）。実装上の安全上限
+    static let maxNameBytes = 100
+    // 新しい種目の項目数。1セットあたりの値の数の上限と同じにする（超えると記録できないため）
+    static let maxNewExerciseMetrics = maxValuesPerSet
 }
 
 // MARK: - AIの構造化候補
@@ -159,19 +169,67 @@ enum AIWorkoutProposalLimits {
 struct AIWorkoutProposal: Decodable, Equatable {
     static let createWorkoutKind = "createWorkout"
 
+    // 候補に含める新しい種目の定義（1つまで）。名前・項目は表示と保存にそのまま使うので、ここでは形と長さだけを確かめ、
+    // 内容（空欄・重複・既存の種目との重なり）は検証(makeReview)で確かめる
+    struct NewExercise: Decodable, Equatable {
+        struct Metric: Decodable, Equatable {
+            let name: String
+            let unit: String
+            let allowsDecimal: Bool
+            let isRequired: Bool
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(allowed: ["name", "unit", "allowsDecimal", "isRequired"])
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                name = try container.decode(String.self, forKey: .name)
+                unit = try container.decode(String.self, forKey: .unit)
+                allowsDecimal = try container.decode(Bool.self, forKey: .allowsDecimal)
+                isRequired = try container.decode(Bool.self, forKey: .isRequired)
+                guard name.utf8.count <= AIWorkoutProposalLimits.maxNameBytes else { throw AIWorkoutProposalError.limitExceeded(.nameLength) }
+                guard unit.utf8.count <= AIWorkoutProposalLimits.maxUnitBytes else { throw AIWorkoutProposalError.limitExceeded(.unitLength) }
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case name, unit, allowsDecimal, isRequired
+            }
+        }
+
+        let name: String
+        let metrics: [Metric]
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(allowed: ["name", "metrics"])
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            guard name.utf8.count <= AIWorkoutProposalLimits.maxNameBytes else { throw AIWorkoutProposalError.limitExceeded(.nameLength) }
+            metrics = try container.decodeArray(Metric.self, forKey: .metrics, limit: AIWorkoutProposalLimits.maxNewExerciseMetrics, item: .newExerciseMetrics)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, metrics
+        }
+    }
+
+    // 記録する種目は、登録済みの種目のID（exerciseID）か、候補の新しい種目（useNewExercise: true）のどちらか一方で指定する
     struct Entry: Decodable, Equatable {
-        let exerciseID: UUID
+        let exerciseID: UUID?
+        let usesNewExercise: Bool
         let sets: [SetProposal]
 
         init(from decoder: Decoder) throws {
-            try decoder.rejectUnknownKeys(allowed: ["exerciseID", "sets"])
+            try decoder.rejectUnknownKeys(allowed: ["exerciseID", "useNewExercise", "sets"])
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            exerciseID = try container.decode(UUID.self, forKey: .exerciseID)
+            exerciseID = try container.decodeIfPresent(UUID.self, forKey: .exerciseID)
+            // falseを明示した場合も「新しい種目を使わない」指定として扱わず、曖昧な形として拒否する
+            let useNewExercise = try container.decodeIfPresent(Bool.self, forKey: .useNewExercise)
+            guard useNewExercise != false else { throw AIWorkoutProposalError.malformed }
+            usesNewExercise = useNewExercise == true
+            guard (exerciseID != nil) != usesNewExercise else { throw AIWorkoutProposalError.malformed }
             sets = try container.decodeArray(SetProposal.self, forKey: .sets, limit: AIWorkoutProposalLimits.maxSetsPerEntry, item: .setsPerEntry)
         }
 
         private enum CodingKeys: String, CodingKey {
-            case exerciseID, sets
+            case exerciseID, useNewExercise, sets
         }
     }
 
@@ -190,16 +248,20 @@ struct AIWorkoutProposal: Decodable, Equatable {
     }
 
     // 値は現行フォームと同じく文字列で受け取り、MetricInputで検証する。
-    // 単位はAIが発言から読み取ったものを返してもらい、項目の単位と一致するか確かめる（自動換算はしない）
+    // 単位はAIが発言から読み取ったものを返してもらい、項目の単位と一致するか確かめる（自動換算はしない）。
+    // 項目は、登録済みの種目なら項目のID（metricID）、新しい種目なら定義の何番目か（newMetricIndex、0から）のどちらか一方で指定する
     struct Value: Decodable, Equatable {
-        let metricID: UUID
+        let metricID: UUID?
+        let newMetricIndex: Int?
         let value: String
         let unit: String
 
         init(from decoder: Decoder) throws {
-            try decoder.rejectUnknownKeys(allowed: ["metricID", "value", "unit"])
+            try decoder.rejectUnknownKeys(allowed: ["metricID", "newMetricIndex", "value", "unit"])
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            metricID = try container.decode(UUID.self, forKey: .metricID)
+            metricID = try container.decodeIfPresent(UUID.self, forKey: .metricID)
+            newMetricIndex = try container.decodeIfPresent(Int.self, forKey: .newMetricIndex)
+            guard (metricID != nil) != (newMetricIndex != nil) else { throw AIWorkoutProposalError.malformed }
             value = try container.decode(String.self, forKey: .value)
             unit = try container.decode(String.self, forKey: .unit)
             // 長さはUTF-8のバイト数で数える（文字数より実際のメモリ量に近く、エスケープの有無にも左右されない）
@@ -208,19 +270,21 @@ struct AIWorkoutProposal: Decodable, Equatable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case metricID, value, unit
+            case metricID, newMetricIndex, value, unit
         }
     }
 
     let kind: String
     let day: String
+    let newExercise: NewExercise?
     let entries: [Entry]
 
     init(from decoder: Decoder) throws {
-        try decoder.rejectUnknownKeys(allowed: ["kind", "day", "entries"])
+        try decoder.rejectUnknownKeys(allowed: ["kind", "day", "newExercise", "entries"])
         let container = try decoder.container(keyedBy: CodingKeys.self)
         kind = try container.decode(String.self, forKey: .kind)
         day = try container.decode(String.self, forKey: .day)
+        newExercise = try container.decodeIfPresent(NewExercise.self, forKey: .newExercise)
         entries = try container.decodeArray(Entry.self, forKey: .entries, limit: AIWorkoutProposalLimits.maxEntries, item: .entries)
         // 各配列の上限内でも、掛け合わせると大きくなるので値の総数を別に確かめる
         let totalValues = entries.reduce(0) { total, entry in entry.sets.reduce(total) { $0 + $1.values.count } }
@@ -228,7 +292,7 @@ struct AIWorkoutProposal: Decodable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, day, entries
+        case kind, day, newExercise, entries
     }
 
     // 型の不一致・必須キーの欠落・未知のキーはすべて malformed にまとめる。
@@ -327,41 +391,69 @@ private struct AIWorkoutDefinitionState: Equatable {
         guard let day = date(from: proposal.day, calendar: calendar) else { throw AIWorkoutProposalError.invalidDay }
         guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) else { throw AIWorkoutProposalError.futureDay }
         guard !proposal.entries.isEmpty else { throw AIWorkoutProposalError.emptyEntries }
-        guard Set(proposal.entries.map(\.exerciseID)).count == proposal.entries.count else { throw AIWorkoutProposalError.duplicateExercise }
+        let existingIDs = proposal.entries.compactMap(\.exerciseID)
+        guard Set(existingIDs).count == existingIDs.count else { throw AIWorkoutProposalError.duplicateExercise }
+        // 新しい種目は、定義があるときにちょうど1つの記録から使われる（定義だけ・指定だけは対応が取れない）
+        let newExerciseUses = proposal.entries.filter(\.usesNewExercise).count
+        guard (proposal.newExercise == nil && newExerciseUses == 0) || (proposal.newExercise != nil && newExerciseUses == 1) else {
+            throw AIWorkoutProposalError.newExerciseMismatch
+        }
 
         // 呼び出し元contextの登録済みモデルは、別contextで保存された変更（アーカイブ・名前・項目定義・削除）を
         // 反映していないことがある。保存済みの定義は新しいcontextから読み、呼び出し元contextの定義とも突き合わせる
         // （V1保存境界と同じ二重確認。どちらか一方だけでは古い定義を見逃す）
         let storeContext = ModelContext(context.container)
+        let newExercise = try proposal.newExercise.map { try newExerciseDefinition(from: $0, storeContext: storeContext, context: context) }
         var drafts: [WorkoutEntryDraft] = []
         for entry in proposal.entries {
-            guard let sent = catalog.exercise(id: entry.exerciseID) else { throw AIWorkoutProposalError.unknownExercise }
-            guard let storedExercise = try AIWorkoutDefinitionState.uniqueExercise(id: entry.exerciseID, in: storeContext),
-                  let stored = AIWorkoutDefinitionState(storedExercise),
-                  let live = try AIWorkoutDefinitionState.uniqueExercise(id: entry.exerciseID, in: context),
-                  AIWorkoutDefinitionState(live) == stored,
-                  !stored.isArchived, stored.name == sent.name, stored.metricSnapshots == sent.metricSnapshots else {
-                throw AIWorkoutProposalError.staleDefinition
+            var draft: WorkoutEntryDraft
+            if entry.usesNewExercise, let newExercise {
+                // 確認用draftは、どのcontextにも挿入しないモデルから作る（保存は承認時に定義から作り直す）
+                draft = WorkoutEntryDraft(exercise: newExercise.makeModel())
+            } else if let exerciseID = entry.exerciseID {
+                guard let sent = catalog.exercise(id: exerciseID) else { throw AIWorkoutProposalError.unknownExercise }
+                guard let storedExercise = try AIWorkoutDefinitionState.uniqueExercise(id: exerciseID, in: storeContext),
+                      let stored = AIWorkoutDefinitionState(storedExercise),
+                      let live = try AIWorkoutDefinitionState.uniqueExercise(id: exerciseID, in: context),
+                      AIWorkoutDefinitionState(live) == stored,
+                      !stored.isArchived, stored.name == sent.name, stored.metricSnapshots == sent.metricSnapshots else {
+                    throw AIWorkoutProposalError.staleDefinition
+                }
+                // draftは保存時に使う呼び出し元contextのモデルから作る（定義は上で保存済みの定義と一致を確認済み）
+                draft = WorkoutEntryDraft(exercise: live)
+            } else {
+                throw AIWorkoutProposalError.newExerciseMismatch
             }
-            // draftは保存時に使う呼び出し元contextのモデルから作る（定義は上で保存済みの定義と一致を確認済み）
-            var draft = WorkoutEntryDraft(exercise: live)
             guard !entry.sets.isEmpty else { throw AIWorkoutProposalError.emptySets }
 
-            // 項目IDの重複はAIWorkoutDefinitionStateで除外済みなので、uniqueKeysWithValuesでも落ちない
+            // 項目IDの重複はAIWorkoutDefinitionStateで除外済み（新しい種目はIDを新しく発行する）ので、uniqueKeysWithValuesでも落ちない
             let metricsByID = Dictionary(uniqueKeysWithValues: draft.metricSnapshots.map { ($0.id, $0) })
+            // 新しい種目の項目は、定義の順番（newMetricIndex）で指す。draftの項目は定義の順番どおりに並ぶ
+            let newMetricIDs = entry.usesNewExercise ? (newExercise?.metrics.map(\.id) ?? []) : []
             var sets: [WorkoutSetDraft] = []
             for set in entry.sets {
                 var values: [UUID: String] = [:]
                 for value in set.values {
-                    guard let metric = metricsByID[value.metricID] else { throw AIWorkoutProposalError.unknownMetric }
-                    guard values[value.metricID] == nil else { throw AIWorkoutProposalError.duplicateMetric }
+                    // 登録済みの種目ではmetricIDだけ、新しい種目ではnewMetricIndexだけを受け付ける
+                    let metricID: UUID
+                    if entry.usesNewExercise {
+                        guard value.metricID == nil, let index = value.newMetricIndex, newMetricIDs.indices.contains(index) else {
+                            throw AIWorkoutProposalError.unknownMetric
+                        }
+                        metricID = newMetricIDs[index]
+                    } else {
+                        guard value.newMetricIndex == nil, let id = value.metricID else { throw AIWorkoutProposalError.unknownMetric }
+                        metricID = id
+                    }
+                    guard let metric = metricsByID[metricID] else { throw AIWorkoutProposalError.unknownMetric }
+                    guard values[metricID] == nil else { throw AIWorkoutProposalError.duplicateMetric }
                     guard value.unit == metric.unit else { throw AIWorkoutProposalError.unitMismatch }
                     // 前後の空白も含めて受け付けない。MetricInputは空白を取り除いてから解釈するため、ここで先に弾く
                     guard value.value == value.value.trimmingCharacters(in: .whitespacesAndNewlines),
                           MetricInput.parse(value.value, allowsDecimal: metric.allowsDecimal) != nil else {
                         throw AIWorkoutProposalError.invalidValue
                     }
-                    values[value.metricID] = value.value
+                    values[metricID] = value.value
                 }
                 // 任意項目は省略を許し、nilのまま保存する（0とは区別する）
                 guard draft.metricSnapshots.allSatisfy({ !$0.isRequired || values[$0.id] != nil }) else {
@@ -376,7 +468,35 @@ private struct AIWorkoutDefinitionState: Equatable {
         // 通常フォームと同じ検証にも通しておく（ここで失敗するなら上の検証との食い違いなので保存させない）
         guard case .success = WorkoutSetDraftEditing.validatedEntries(drafts) else { throw AIWorkoutProposalError.invalidValue }
         // 検証に使ったcontextのcontainerをreviewに結び付け、承認はそのcontainerのcontextでだけ受け付ける
-        return AIWorkoutProposalReview(day: day, entries: drafts, calendar: calendar, container: context.container)
+        return AIWorkoutProposalReview(day: day, entries: drafts, calendar: calendar, container: context.container,
+                                       newExercise: newExercise)
+    }
+
+    // 新しい種目の定義を、手動の種目作成（ExerciseForm）と同じ規則で確かめ、IDを発行した値型の定義にする。
+    // 名前は、保存済み・呼び出し元contextのどちらかに同じ名前の種目（アーカイブ済みを含む）があれば拒否する
+    private static func newExerciseDefinition(from proposed: AIWorkoutProposal.NewExercise, storeContext: ModelContext,
+                                              context: ModelContext) throws -> NewExerciseDefinition {
+        guard isCleanText(proposed.name), !proposed.metrics.isEmpty,
+              proposed.metrics.allSatisfy({ isCleanText($0.name) && isCleanText($0.unit) }),
+              Set(proposed.metrics.map { $0.name.lowercased() }).count == proposed.metrics.count else {
+            throw AIWorkoutProposalError.invalidNewExercise
+        }
+        let existing = try storeContext.fetch(FetchDescriptor<Exercise>()) + context.fetch(FetchDescriptor<Exercise>())
+        let key = NewExerciseDefinition.nameKey(proposed.name)
+        guard !existing.contains(where: { NewExerciseDefinition.nameKey($0.name) == key }) else {
+            throw AIWorkoutProposalError.newExerciseNameExists
+        }
+        let metrics = proposed.metrics.enumerated().map { index, metric in
+            NewExerciseDefinition.Metric(id: UUID(), name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal,
+                                         isRequired: metric.isRequired, sortOrder: index)
+        }
+        return NewExerciseDefinition(id: UUID(), name: proposed.name, metrics: metrics)
+    }
+
+    // 空でなく、前後に空白がなく、改行などの制御文字を含まない文字列だけを受け付ける
+    private static func isCleanText(_ text: String) -> Bool {
+        !text.isEmpty && text == text.trimmingCharacters(in: .whitespacesAndNewlines)
+            && !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
 
     // 入力calendarのタイムゾーンを保ったまま、既存画面と同じ組み立てのグレゴリオ暦を返す
@@ -411,6 +531,12 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     case unitMismatch
     case invalidValue
     case missingRequiredValue
+    // 新しい種目の定義と、記録での指定が対応していない（定義だけ・指定だけ・複数の記録から使う）
+    case newExerciseMismatch
+    // 新しい種目の名前・記録項目・単位が空・前後に空白がある・項目名が重複している・項目がない
+    case invalidNewExercise
+    // 新しい種目と同じ名前の種目（アーカイブ済みを含む）がすでにある
+    case newExerciseNameExists
     case limitExceeded(AIWorkoutProposalLimits.Item)
     // カタログ作成時に、安全上限を超える種目があった。画面で該当種目を示せるようIDを持つが、
     // 種目名は記録内容に近い情報なのでメッセージには入れない
@@ -440,6 +566,9 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
         case .unitMismatch: "単位が記録項目と一致しません。換算せずに保存を中止しました。"
         case .invalidValue: "0以上の有効な数値ではない値が含まれています。"
         case .missingRequiredValue: "必須の記録項目の値が足りません。"
+        case .newExerciseMismatch: "新しい種目の指定が記録と対応していません。もう一度依頼してください。"
+        case .invalidNewExercise: "新しい種目の名前・記録項目・単位を読み取れませんでした（空欄や項目名の重複など）。もう一度依頼してください。"
+        case .newExerciseNameExists: "同じ名前の種目がすでにあります（アーカイブ済みを含む）。登録済みの種目を使うか、種目の画面で確認してください。"
         }
     }
 
@@ -480,6 +609,8 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     let calendar: Calendar
     private(set) var entries: [WorkoutEntryDraft]
     private(set) var state: State = .pending
+    // 記録と一緒に作る新しい種目の定義（無ければnil）。確認画面では表示だけで編集はできない
+    let newExercise: NewExerciseDefinition?
     // 検証に使ったcontextのcontainer。承認時に、これと同じインスタンス（===）のcontainerのcontextだけを受け付ける。
     // coordinator側の照合（storeMismatch）に加えた二重の防御で、coordinatorの外からは参照できない。
     // 強参照で持つのは、解放後に別のcontainerが同じメモリ番地を再利用して一致と誤判定されるのを防ぐため
@@ -490,11 +621,13 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     }
 
     // 生成は検証(AIWorkoutProposalValidation.makeReview)からだけ行う
-    fileprivate init(day: Date, entries: [WorkoutEntryDraft], calendar: Calendar, container: ModelContainer) {
+    fileprivate init(day: Date, entries: [WorkoutEntryDraft], calendar: Calendar, container: ModelContainer,
+                     newExercise: NewExerciseDefinition? = nil) {
         self.day = day
         self.entries = entries
         self.calendar = calendar
         self.container = container
+        self.newExercise = newExercise
     }
 
     // 確認中の値の修正。既存のセット・項目の値だけを書き換えられ、項目やセットの追加はできない
@@ -537,7 +670,9 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
         }
         state = .saving
         do {
-            let workout = try WorkoutCreationV1.save(day: day, entries: entries, in: context, calendar: calendar, persist: persist)
+            // 新しい種目があれば、記録と同じ1回の保存で一緒に確定する（失敗すればどちらも残らない）
+            let workout = try WorkoutCreationV1.save(day: day, entries: entries, in: context, calendar: calendar,
+                                                     newExercises: newExercise.map { [$0] } ?? [], persist: persist)
             state = .saved(workoutID: workout.id)
             return workout
         } catch {

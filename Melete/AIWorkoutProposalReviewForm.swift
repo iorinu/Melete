@@ -83,7 +83,7 @@ private enum AIReviewFormStyle {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("AIの記録候補を確認").font(.system(.title, design: .rounded).weight(.bold))
-                Text("内容を確認し、必要なら数値を直してください。「承認して保存」を押したときだけ記録します。日付・種目・セット数はこの画面では変更できません。")
+                Text("内容を確認し、必要なら数値を直してください。「承認して保存」を押したときだけ記録します。日付・種目・セット数と、新しく作る種目の定義はこの画面では変更できません。")
                     .font(.subheadline).foregroundStyle(.secondary)
                 if let notice {
                     Label(notice, systemImage: "theatermasks")
@@ -96,8 +96,11 @@ private enum AIReviewFormStyle {
                 LabeledContent("運動日") {
                     Text(dayText).accessibilityIdentifier("aiProposalReviewDay")
                 }
+                if let newExercise = review.newExercise {
+                    newExerciseSection(newExercise)
+                }
                 ForEach(review.entries) { entry in
-                    Section(entry.exerciseName) {
+                    Section(sectionTitle(for: entry)) {
                         ForEach(Array(entry.sets.enumerated()), id: \.element.id) { setIndex, set in
                             setEditor(entry: entry, set: set, setIndex: setIndex)
                         }
@@ -147,6 +150,30 @@ private enum AIReviewFormStyle {
         case .pending, .saving:
             break
         }
+    }
+
+    // 記録と一緒に作る新しい種目の定義。表示だけで編集はできない
+    @ViewBuilder private func newExerciseSection(_ newExercise: NewExerciseDefinition) -> some View {
+        Section("新しく作る種目") {
+            LabeledContent("種目名") {
+                Text(newExercise.name).accessibilityIdentifier("aiProposalNewExerciseName")
+            }
+            ForEach(newExercise.metrics, id: \.id) { metric in
+                LabeledContent("\(metric.name)（\(metric.unit)）") {
+                    Text("\(metric.allowsDecimal ? "小数第3位まで" : "整数")・\(metric.isRequired ? "必須" : "任意")")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text("承認すると、この種目も記録と一緒に作成します。キャンセルすると種目も記録も作成しません。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("aiProposalNewExerciseNotice")
+        }
+    }
+
+    private func sectionTitle(for entry: WorkoutEntryDraft) -> String {
+        entry.exerciseID == review.newExercise?.id ? "\(entry.exerciseName)（新規）" : entry.exerciseName
     }
 
     @ViewBuilder private func setEditor(entry: WorkoutEntryDraft, set: WorkoutSetDraft, setIndex: Int) -> some View {

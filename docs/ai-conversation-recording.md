@@ -21,7 +21,7 @@
 | チャット画面 | **実装済み。通常画面からはデモとしてだけ開く**。実際のAIのproviderで構築する経路はない | `AIWorkoutChatView.swift`、`MainView.swift` |
 | 通常サイドバーのチャット操作 | **接続状態で切り替え**。通常V1ストアで、ChatGPTに接続済みかつモデル選択済みなら実際のAIへ送るチャット（通常ストアのcontext、承認時だけ通常の記録へ保存）、それ以外は外部通信なしの固定台本デモ（1.2節）を開く。実際のAIでの動作は未検証 | `MainView.swift` の `chatPane`・`liveChatPane`・`chatDemoPane`、`ChatGPTResponsesConnection.swift`、`AIWorkoutChatView.swift` の `AIWorkoutChatDemoSession` |
 | 実画面と実サービスを組み合わせた動作 | **未検証**。合成テストの結果を本番providerや通常画面からの操作の検証とは扱わない | 上記各テスト、`MainView.swift` |
-| 種目の新規作成と運動記録の同時保存（原子性） | **未実装**。2つの保存境界はそれぞれ独立して `save` を行う | `ExerciseCreationInContext` と `WorkoutCreationV1` |
+| 種目の新規作成と運動記録の同時保存（原子性） | **AIの候補の承認に限り実装**（5章）。候補に新しい種目の定義を1つまで含められ、承認時に `WorkoutCreationV1.save(newExercises:)` で種目と記録を1回の保存でまとめて確定する。通常フォームの種目作成（`ExerciseCreationInContext`）と記録の保存は従来どおり別々。合成テストのみで、実サービスでは未検証 | `WorkoutCreationV1`、`AIWorkoutProposal.swift`、`MeleteTests/AIWorkoutProposalNewExerciseTests.swift` |
 
 ### 1.1 通常V1の保存境界 `WorkoutCreationV1.save` が既に行っていること
 
@@ -165,7 +165,7 @@ sequenceDiagram
 
 ## 5. 将来案: 未登録の種目と記録を一緒に承認する
 
-design-doc の FR-09 と 7.2節の例にある構想です。**未実装です。**
+design-doc の FR-09 と 7.2節の例にある構想です。**AIの候補の承認に限り実装しました（2026-12-01、合成テストのみ。実サービスでは未検証）。** 利用者と合意した範囲: 1回の候補で新しく作れる種目は1つまで、確認画面では新しい種目の定義（名前・項目・単位・整数/小数・必須/任意）を表示するだけで編集できない、既存の種目（アーカイブ済みを含む）と同じ名前なら拒否する（前後の空白を除き、英字の大文字・小文字を区別しない）。
 
 「ベンチプレス」が未登録の場合、AIは種目（名前、重量/kg・回数/回などの項目）の作成と運動記録を、1つの候補として提案します。確認画面には種目の定義と記録の両方を表示し、利用者はまとめて承認またはキャンセルします。キャンセルした場合は、種目も記録も作りません。
 
@@ -182,7 +182,7 @@ flowchart TD
     F -->|成功| S[保存完了]
 ```
 
-現行コードでは、`ExerciseCreationInContext.save` と `WorkoutCreationV1.save` がそれぞれ未保存の変更がない context を前提にし、別々に `save` します。そのため、順番に呼ぶだけでは「種目だけ保存されて記録が失敗する」状態が起こり得ます。この案を実現するには、両方を1回の保存でまとめて確定する新しい保存境界を設計し、テスト専用の一時ストアで失敗時の動作を検証する必要があります。
+実装では、新しい種目は確認中どのcontextにも挿入せず、IDを固定した値型の定義（`NewExerciseDefinition`）として持ちます。承認時に `WorkoutCreationV1.save` が、登録済みの種目の再検証に加えて、新しい種目のIDと名前が保存済みの種目と重ならないことを確かめ、定義から作ったモデルと運動記録を1回の `save` で確定します。失敗したら rollback し、どちらも残しません（定義から作り直すので、同じ確認画面で再試行できます）。候補の形式は、トップレベルの `newExercise` と、記録の `useNewExercise: true`、値の `newMetricIndex` です。memory-only の合成ストアで、承認・キャンセル・保存失敗・確認中の同名作成・各種の拒否をテストしています。
 
 ## 6. AIの接続方式について
 
