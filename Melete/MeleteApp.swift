@@ -10,6 +10,8 @@ struct MeleteApp: App {
     private let isolatedStoreActive: Bool
     private let storeMode: MainView.StoreMode
     private let scratchProcessMarker: String?
+    // 設定画面「AI接続」の状態。UIテスト用の隔離ストアでは保存先に触れない無効な状態で作る
+    @StateObject private var aiConnectionSettings: ChatGPTConnectionSettingsModel
 
     init() {
         do {
@@ -101,6 +103,10 @@ struct MeleteApp: App {
             scratchProcessMarker = nil
             startupError = error.localizedDescription
         }
+        // StateObjectの初期値はautoclosureで遅れて評価されるため、selfを捕まえないよう先に値を取り出す
+        let settingsModel = ChatGPTConnectionSettingsModel.makeProduction(
+            isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
+        _aiConnectionSettings = StateObject(wrappedValue: settingsModel)
     }
 
 #if DEBUG
@@ -178,6 +184,10 @@ struct MeleteApp: App {
             .background(WindowTransparencyConfigurator())
         }
         .windowResizability(.contentSize)
+
+        Settings {
+            MeleteSettingsView(aiConnection: aiConnectionSettings)
+        }
     }
 }
 

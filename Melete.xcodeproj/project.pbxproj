@@ -17,6 +17,7 @@
 		174FE542B850EE842A77EADD /* ChatGPTOAuthCallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A5E0405F9C6C4D26FBD604 /* ChatGPTOAuthCallbackTests.swift */; };
 		1B2D9B260F7B64EE334FE9FE /* MeleteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABFF83F943F9BC5657E18FF /* MeleteTests.swift */; };
 		2182D981A87B640BAEA764A5 /* ChatGPTOAuthNIORuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82ECDF5FAEE8A83F3F484FC4 /* ChatGPTOAuthNIORuntimeTests.swift */; };
+		26C6F9F296CB577546C5F163 /* ChatGPTSignInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0912927FD589A527D400AE1 /* ChatGPTSignInService.swift */; };
 		26F353C283684E6A04257305 /* AIResponsesStreamTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4F611B71D52033933D188D7 /* AIResponsesStreamTests.swift */; };
 		2844E012A420F7DADA0CDF2C /* ChatGPTOAuthNIORuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EBD8F7094B118E741F59AB5 /* ChatGPTOAuthNIORuntime.swift */; };
 		28BF949D1677D17F3CAE9E56 /* WorkoutSetAdditionV2RoundTripStaleDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E0148A2D561EB54BF4E63C /* WorkoutSetAdditionV2RoundTripStaleDraftTests.swift */; };
@@ -26,6 +27,7 @@
 		3536A2B7C09E6379CF6F7C67 /* ChatGPTOAuthLoopbackListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB740F996BCC9E7DB76FC573 /* ChatGPTOAuthLoopbackListener.swift */; };
 		389429AF91C67B2C58B48433 /* AIWorkoutChatPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC2965F5949A51EE04F250E /* AIWorkoutChatPresentationTests.swift */; };
 		3C6FBC99C783EA47F35887F9 /* ScratchEvidencePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA33783CC164E616DF7AA67C /* ScratchEvidencePolicyTests.swift */; };
+		42171F39E17A269D08A1B2FB /* ChatGPTCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A8ADC2E422026909659102 /* ChatGPTCredentialStore.swift */; };
 		4261AAD9FD8EEC790CD8C01D /* WorkoutCreationV1StaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B746F260EB3958DAD3DD3837 /* WorkoutCreationV1StaleTests.swift */; };
 		44B90AB44BC3CE9FB74D12B6 /* ChatGPTOAuthLoginFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81998890910931D2BACA8A77 /* ChatGPTOAuthLoginFlow.swift */; };
 		47410A4C81C03CC79E482417 /* MeleteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CE6F7CE1B96CFC73101F34A /* MeleteApp.swift */; };
@@ -42,6 +44,7 @@
 		64E94E92FE64F6771CF39630 /* V1V2MigrationScratchCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7317DD9B5B164C0D2A5C42D1 /* V1V2MigrationScratchCoverageTests.swift */; };
 		68033C0AF5E93C4C62A53916 /* WorkoutFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50DC90FD8B6B2A3473447A69 /* WorkoutFlowUITests.swift */; };
 		68837136085EBDDE3A8E8CF0 /* ChatGPTOAuthLoopbackListenerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 570D6B4CB2BE9BDD5DCCFCC6 /* ChatGPTOAuthLoopbackListenerTests.swift */; };
+		69A898E1BC7FBF9CF910F40B /* ChatGPTSignInServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8641EA6C0BDCC5EF715E6CCA /* ChatGPTSignInServiceTests.swift */; };
 		6EABD39946B18784434403C0 /* AIResponsesStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFBBB615C28F486CE62E3B9 /* AIResponsesStream.swift */; };
 		7117480C16A4AAA6C9984B5C /* ChatGPTOAuthTokenResponseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A93C6E22BEA820C4FCB836FE /* ChatGPTOAuthTokenResponseTests.swift */; };
 		732AA5093749C87EAB260E66 /* ChatGPTOAuthLoginFlowLoopbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 908F8023249A82F14FDE09A3 /* ChatGPTOAuthLoginFlowLoopbackTests.swift */; };
@@ -81,6 +84,8 @@
 		CB9ABAA69A918A30081D8C44 /* MetricDefinitionDraftCancellationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28305B2452610AFE9FDB7B4C /* MetricDefinitionDraftCancellationTests.swift */; };
 		CC89A076DF734B3E220154E7 /* WorkoutSetAdditionV1ScratchStaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83F16CC501E442AA3860B1BF /* WorkoutSetAdditionV1ScratchStaleTests.swift */; };
 		D8C4530B8C77B07CFB08E3F3 /* ChatGPTOAuthAttemptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2CC10AFE6486310DB81BDF /* ChatGPTOAuthAttemptTests.swift */; };
+		D959C67D884EC3534BEEB79B /* ChatGPTConnectionSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09A668B135A02E89C0038575 /* ChatGPTConnectionSettings.swift */; };
+		DABA6E3927E285C3A675A8DE /* ChatGPTCredentialStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19FB01DAE015DA1E7916A38 /* ChatGPTCredentialStoreTests.swift */; };
 		DC33B7EFF60C51528CEBF876 /* MetricDefinitionEditingV2RoundTripStaleDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C853E380DD66022E3E65B4D6 /* MetricDefinitionEditingV2RoundTripStaleDraftTests.swift */; };
 		DC4F51B939B8ABA7BA7DBAE4 /* WorkoutCreationV2BaselineSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82E64515C0C28160225902DD /* WorkoutCreationV2BaselineSafetyTests.swift */; };
 		DCB4EFF439A603DEBC2DF4D9 /* AIWorkoutProposal.swift in Sources */ = {isa = PBXBuildFile; fileRef = C549F8E3F9832AE74F75622B /* AIWorkoutProposal.swift */; };
@@ -118,6 +123,7 @@
 		02CF2836E0B70B22EFFA764A /* MetricDefinitionEditingV1ScratchSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDefinitionEditingV1ScratchSafetyTests.swift; sourceTree = "<group>"; };
 		060EE2CD5220532F134E4EEA /* MeleteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MeleteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		099BE77771820601CF811F1C /* AIWorkoutChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutChatView.swift; sourceTree = "<group>"; };
+		09A668B135A02E89C0038575 /* ChatGPTConnectionSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTConnectionSettings.swift; sourceTree = "<group>"; };
 		122988809C5FB80EB7A7F055 /* ChatGPTOAuthCallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthCallback.swift; sourceTree = "<group>"; };
 		125AE9CD302CEDDCED1F2D79 /* AIResponsesRequestBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesRequestBuilder.swift; sourceTree = "<group>"; };
 		149BD3D74C1455FD8FFA0000 /* ChatGPTOAuthAuthorizationRequestBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthAuthorizationRequestBuilderTests.swift; sourceTree = "<group>"; };
@@ -131,6 +137,7 @@
 		3EC2965F5949A51EE04F250E /* AIWorkoutChatPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutChatPresentationTests.swift; sourceTree = "<group>"; };
 		41512EDC0247A89F8F31F3E4 /* ScratchEvidencePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchEvidencePolicy.swift; sourceTree = "<group>"; };
 		44A5E0405F9C6C4D26FBD604 /* ChatGPTOAuthCallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthCallbackTests.swift; sourceTree = "<group>"; };
+		44A8ADC2E422026909659102 /* ChatGPTCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTCredentialStore.swift; sourceTree = "<group>"; };
 		45D9505953694C4931C727E0 /* MetricInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricInput.swift; sourceTree = "<group>"; };
 		4C74EB6DD89F689DED4C05C4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4CFBBB615C28F486CE62E3B9 /* AIResponsesStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesStream.swift; sourceTree = "<group>"; };
@@ -161,6 +168,7 @@
 		82ECDF5FAEE8A83F3F484FC4 /* ChatGPTOAuthNIORuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthNIORuntimeTests.swift; sourceTree = "<group>"; };
 		83F16CC501E442AA3860B1BF /* WorkoutSetAdditionV1ScratchStaleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSetAdditionV1ScratchStaleTests.swift; sourceTree = "<group>"; };
 		84B635B159B5B861F1996AE9 /* SyntheticRS256Fixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyntheticRS256Fixture.swift; sourceTree = "<group>"; };
+		8641EA6C0BDCC5EF715E6CCA /* ChatGPTSignInServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTSignInServiceTests.swift; sourceTree = "<group>"; };
 		87326F08CE3E82EC696E2EAB /* AIWorkoutProposalReviewFormTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutProposalReviewFormTests.swift; sourceTree = "<group>"; };
 		8ABFF83F943F9BC5657E18FF /* MeleteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeleteTests.swift; sourceTree = "<group>"; };
 		8FA3E0E4963C97A5DE9BE350 /* AIResponsesChatProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesChatProvider.swift; sourceTree = "<group>"; };
@@ -172,6 +180,7 @@
 		9AF01A7C57273F88BC55E22B /* ExerciseArchiveToggleSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseArchiveToggleSafetyTests.swift; sourceTree = "<group>"; };
 		9CE6F7CE1B96CFC73101F34A /* MeleteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeleteApp.swift; sourceTree = "<group>"; };
 		9F2CC10AFE6486310DB81BDF /* ChatGPTOAuthAttemptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthAttemptTests.swift; sourceTree = "<group>"; };
+		A19FB01DAE015DA1E7916A38 /* ChatGPTCredentialStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTCredentialStoreTests.swift; sourceTree = "<group>"; };
 		A5C997364BAAE4B0E0146A30 /* SwiftDataV1BackupSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftDataV1BackupSafetyTests.swift; sourceTree = "<group>"; };
 		A93C6E22BEA820C4FCB836FE /* ChatGPTOAuthTokenResponseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthTokenResponseTests.swift; sourceTree = "<group>"; };
 		AB6C4495CF259785AE3445BA /* AIResponsesRequestBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesRequestBuilderTests.swift; sourceTree = "<group>"; };
@@ -195,6 +204,7 @@
 		E3C02D0501C2E389367EE7EB /* ChatGPTOAuthLoopbackResponseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthLoopbackResponseTests.swift; sourceTree = "<group>"; };
 		E5C005BB2C161F00A480485E /* ScratchLaunchArgumentV1Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchLaunchArgumentV1Tests.swift; sourceTree = "<group>"; };
 		EB740F996BCC9E7DB76FC573 /* ChatGPTOAuthLoopbackListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthLoopbackListener.swift; sourceTree = "<group>"; };
+		F0912927FD589A527D400AE1 /* ChatGPTSignInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTSignInService.swift; sourceTree = "<group>"; };
 		F0EE1318494B1F2442CA6E62 /* ChatGPTOpenAIIDTokenVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOpenAIIDTokenVerifier.swift; sourceTree = "<group>"; };
 		F486381CBF1293E75A01EE9F /* ChatGPTOAuthTokenResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthTokenResponse.swift; sourceTree = "<group>"; };
 		F4F611B71D52033933D188D7 /* AIResponsesStreamTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesStreamTests.swift; sourceTree = "<group>"; };
@@ -236,6 +246,7 @@
 				3EC2965F5949A51EE04F250E /* AIWorkoutChatPresentationTests.swift */,
 				87326F08CE3E82EC696E2EAB /* AIWorkoutProposalReviewFormTests.swift */,
 				51D9F32548DCAEF17D80AEC2 /* AIWorkoutProposalTests.swift */,
+				A19FB01DAE015DA1E7916A38 /* ChatGPTCredentialStoreTests.swift */,
 				9F2CC10AFE6486310DB81BDF /* ChatGPTOAuthAttemptTests.swift */,
 				149BD3D74C1455FD8FFA0000 /* ChatGPTOAuthAuthorizationRequestBuilderTests.swift */,
 				50593D934479F44F58FC3447 /* ChatGPTOAuthBoundTokenExchangeTests.swift */,
@@ -250,6 +261,7 @@
 				9683A7E092098837B675F367 /* ChatGPTOAuthTokenRequestTests.swift */,
 				A93C6E22BEA820C4FCB836FE /* ChatGPTOAuthTokenResponseTests.swift */,
 				FC6F92A44F4E0895E41253E4 /* ChatGPTOpenAIIDTokenVerifierTests.swift */,
+				8641EA6C0BDCC5EF715E6CCA /* ChatGPTSignInServiceTests.swift */,
 				9AF01A7C57273F88BC55E22B /* ExerciseArchiveToggleSafetyTests.swift */,
 				7BD6E70EA373E05D06FEA54F /* ExerciseCreationSafetyTests.swift */,
 				6D83AC6E5281775F421E7F7E /* ExerciseNameEditingSafetyTests.swift */,
@@ -334,6 +346,8 @@
 				C549F8E3F9832AE74F75622B /* AIWorkoutProposal.swift */,
 				BA75BE3154B9A775CFCFBE14 /* AIWorkoutProposalReviewForm.swift */,
 				4C74EB6DD89F689DED4C05C4 /* Assets.xcassets */,
+				09A668B135A02E89C0038575 /* ChatGPTConnectionSettings.swift */,
+				44A8ADC2E422026909659102 /* ChatGPTCredentialStore.swift */,
 				B06D08857D277A936E5A405A /* ChatGPTOAuthAttempt.swift */,
 				6C134267169B31D63EF5ED95 /* ChatGPTOAuthAuthorizationRequestBuilder.swift */,
 				122988809C5FB80EB7A7F055 /* ChatGPTOAuthCallback.swift */,
@@ -346,6 +360,7 @@
 				7F867788B82DEEC45DEFE635 /* ChatGPTOAuthTokenRequest.swift */,
 				F486381CBF1293E75A01EE9F /* ChatGPTOAuthTokenResponse.swift */,
 				F0EE1318494B1F2442CA6E62 /* ChatGPTOpenAIIDTokenVerifier.swift */,
+				F0912927FD589A527D400AE1 /* ChatGPTSignInService.swift */,
 				1D01079DB1973F4AB20BAA97 /* Forms.swift */,
 				7F8B60E5F37F9AC5147FFDEB /* MainView.swift */,
 				9CE6F7CE1B96CFC73101F34A /* MeleteApp.swift */,
@@ -494,6 +509,7 @@
 				389429AF91C67B2C58B48433 /* AIWorkoutChatPresentationTests.swift in Sources */,
 				74A98FC8EBEA0ED7DADD2BA4 /* AIWorkoutProposalReviewFormTests.swift in Sources */,
 				A80F62C23D8E9CF62FE31539 /* AIWorkoutProposalTests.swift in Sources */,
+				DABA6E3927E285C3A675A8DE /* ChatGPTCredentialStoreTests.swift in Sources */,
 				D8C4530B8C77B07CFB08E3F3 /* ChatGPTOAuthAttemptTests.swift in Sources */,
 				E7CFB24F18FEB8EC09F534FF /* ChatGPTOAuthAuthorizationRequestBuilderTests.swift in Sources */,
 				5A0A7C3B921FEE013764C467 /* ChatGPTOAuthBoundTokenExchangeTests.swift in Sources */,
@@ -508,6 +524,7 @@
 				7CD5DA52F7169B709B6C863F /* ChatGPTOAuthTokenRequestTests.swift in Sources */,
 				7117480C16A4AAA6C9984B5C /* ChatGPTOAuthTokenResponseTests.swift in Sources */,
 				DF895E2C0BCBD9DB0ACDE02C /* ChatGPTOpenAIIDTokenVerifierTests.swift in Sources */,
+				69A898E1BC7FBF9CF910F40B /* ChatGPTSignInServiceTests.swift in Sources */,
 				EA8C26ECB01B60DC4448073D /* ExerciseArchiveToggleSafetyTests.swift in Sources */,
 				63599F07C66ACFCE9A455DD7 /* ExerciseCreationSafetyTests.swift in Sources */,
 				F2DF6AC49127AC6BEAF53B51 /* ExerciseNameEditingSafetyTests.swift in Sources */,
@@ -553,6 +570,8 @@
 				31F22D98F14D17AA41C267A8 /* AIWorkoutChatView.swift in Sources */,
 				DCB4EFF439A603DEBC2DF4D9 /* AIWorkoutProposal.swift in Sources */,
 				8A618A8C2829A2D951E78C41 /* AIWorkoutProposalReviewForm.swift in Sources */,
+				D959C67D884EC3534BEEB79B /* ChatGPTConnectionSettings.swift in Sources */,
+				42171F39E17A269D08A1B2FB /* ChatGPTCredentialStore.swift in Sources */,
 				615B5D36B1DFC68E52EFE024 /* ChatGPTOAuthAttempt.swift in Sources */,
 				B512D76E67121DEBA8B97FEC /* ChatGPTOAuthAuthorizationRequestBuilder.swift in Sources */,
 				FBCB611603F49C462A48FEB3 /* ChatGPTOAuthCallback.swift in Sources */,
@@ -565,6 +584,7 @@
 				0CAAD26CA9D4D22815FB993F /* ChatGPTOAuthTokenRequest.swift in Sources */,
 				ACF442A920E51E9C42CD7552 /* ChatGPTOAuthTokenResponse.swift in Sources */,
 				801D97E3CF567AC4F419394B /* ChatGPTOpenAIIDTokenVerifier.swift in Sources */,
+				26C6F9F296CB577546C5F163 /* ChatGPTSignInService.swift in Sources */,
 				7B220F4FE0B9311111D73B58 /* Forms.swift in Sources */,
 				611D7BB3B68B0014EE0AEFD2 /* MainView.swift in Sources */,
 				47410A4C81C03CC79E482417 /* MeleteApp.swift in Sources */,

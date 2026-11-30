@@ -2,7 +2,8 @@ import Foundation
 
 // ChatGPT OAuth token exchange（authorization_code grant）のHTTP transport。
 // ChatGPTOAuthTokenRequestBuilderの出力だけを受け付け、固定のtoken endpointへ1回だけPOSTする。
-// 同じファイルに、ID token検証用のJWKSを固定のjwks_uriからGETするtransportも置き、交換処理を共有する。
+// 同じファイルに、ID token検証用のJWKSを固定のjwks_uriからGETするtransportと、
+// ログアウト時にrefresh tokenを固定のrevocation endpointで失効させるtransportも置き、交換処理を共有する。
 // 受け取ったbodyは「HTTPで受け取れた」だけの未検証データで、検証はChatGPTOAuthTokenResponseParserが行う。
 // アプリ本体からはまだ呼び出さない。Keychain・保存・ログは扱わない。
 // エラーには関連値を持たせず、URL・ヘッダー・本文・URLSession由来の詳細を外へ出さない。
@@ -796,6 +797,146 @@ struct ChatGPTOAuthJWKSHTTPTransport {
 
     // 共有の交換処理が投げた固定エラーを、JWKS取得のエラーへ置き換える
     private static func jwksError(for error: ChatGPTOAuthTokenHTTPTransportError) -> ChatGPTOAuthJWKSHTTPTransportError {
+        switch error {
+        case .redirectRejected: return .redirectRejected
+        case .unexpectedStatus: return .unexpectedStatus
+        case .invalidResponse: return .invalidResponse
+        case .responseTooLarge: return .responseTooLarge
+        case .timedOut: return .timedOut
+        case .notImplemented, .invalidRequest, .invalidTestingConfiguration, .transportFailed: return .transportFailed
+        }
+    }
+}
+
+// MARK: - revoke
+
+// エラーには関連値を持たせず、URL・ヘッダー・本文・URLSession由来の詳細を外へ出さない
+enum ChatGPTOAuthRevocationError: LocalizedError, Equatable {
+    // 送る値が無効（空・上限超過・可視ASCII以外）
+    case invalidRequest
+    // test-only初期化の引数が不正
+    case invalidTestingConfiguration
+    case redirectRejected
+    case unexpectedStatus
+    case invalidResponse
+    case responseTooLarge
+    case timedOut
+    case transportFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidRequest:
+            return "失効させる認証情報が無効です。"
+        case .invalidTestingConfiguration:
+            return "テスト用の設定が無効です。"
+        case .redirectRejected, .unexpectedStatus, .invalidResponse, .responseTooLarge:
+            return "認証情報の失効の応答が想定外でした。"
+        case .timedOut:
+            return "認証情報の失効がタイムアウトしました。"
+        case .transportFailed:
+            return "認証情報の失効の通信に失敗しました。"
+        }
+    }
+}
+
+// ログアウト時に、保存済みsessionのrefresh tokenを固定のrevocation endpointで失効させるtransport。
+// 公式手順（token=<refresh_token>, token_type_hint=refresh_token, client_id）どおりにform encodeして1回だけPOSTし、
+// 空のHTTP 200を成功とする。bodyは使わない。再試行はせず、失敗は呼び出し側が表示する
+struct ChatGPTOAuthRevocationHTTPTransport {
+    // OpenAIのdiscoveryが示すrevocation_endpoint。引数や設定から置き換える経路を作らない
+    static let productionRevocationEndpoint = URL(string: "https://auth.openai.com/api/accounts/oauth/revoke")!
+    static let productionDeadline: TimeInterval = 30
+    // 成功応答は空のはずなので、小さい上限で受信を打ち切る
+    static let maxResponseBodyLength = 4 * 1024
+    private static let maxValueLength = 16 * 1024
+
+    private let endpoint: URL
+    private let deadline: TimeInterval
+    private let protocolClasses: [AnyClass]?
+
+    init() {
+        self.endpoint = Self.productionRevocationEndpoint
+        self.deadline = Self.productionDeadline
+        self.protocolClasses = nil
+    }
+
+    // URLSessionを使わない純粋なrequest生成。送信先は常に固定のrevocation endpoint
+    static func makeProductionURLRequest(for session: ChatGPTStoredSession) throws -> URLRequest {
+        try makeURLRequest(url: productionRevocationEndpoint, session: session, timeout: productionDeadline)
+    }
+
+    #if DEBUG
+    static let syntheticEndpoint = URL(string: "melete-synthetic-oauth://revoke")!
+
+    // テスト専用の初期化。独自スキームの合成endpoint以外は受け付けない
+    init(testingSyntheticEndpoint endpoint: URL, protocolClasses: [AnyClass],
+         deadlineForTesting: TimeInterval? = nil) throws {
+        guard endpoint == Self.syntheticEndpoint,
+              endpoint.scheme == ChatGPTOAuthTokenHTTPTransport.syntheticScheme,
+              !protocolClasses.isEmpty else {
+            throw ChatGPTOAuthRevocationError.invalidTestingConfiguration
+        }
+        if let deadline = deadlineForTesting {
+            guard deadline.isFinite, deadline > 0, deadline <= Self.productionDeadline else {
+                throw ChatGPTOAuthRevocationError.invalidTestingConfiguration
+            }
+        }
+        self.endpoint = Self.syntheticEndpoint
+        self.deadline = deadlineForTesting ?? Self.productionDeadline
+        self.protocolClasses = protocolClasses
+    }
+    #endif
+
+    /// 保存済みsessionのrefresh tokenを失効させる。取消は他の結果より優先してCancellationErrorにする
+    func revoke(_ session: ChatGPTStoredSession) async throws {
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+        let urlRequest = try Self.makeURLRequest(url: endpoint, session: session, timeout: deadline)
+        do {
+            _ = try await ChatGPTOAuthHTTPExchange.perform(
+                urlRequest, expectedURL: endpoint, maxBodyLength: Self.maxResponseBodyLength, requiresJSON: false,
+                deadline: deadline, urlLoadingTimeout: deadline, protocolClasses: protocolClasses, hooks: nil)
+        } catch let error as ChatGPTOAuthTokenHTTPTransportError {
+            throw Self.revocationError(for: error)
+        }
+    }
+
+    private static func makeURLRequest(url: URL, session: ChatGPTStoredSession,
+                                       timeout: TimeInterval) throws -> URLRequest {
+        guard let token = formEncoded(session.refreshToken), let clientID = formEncoded(session.clientID) else {
+            throw ChatGPTOAuthRevocationError.invalidRequest
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
+                                 timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.httpShouldHandleCookies = false
+        request.httpBody = Data("token=\(token)&token_type_hint=refresh_token&client_id=\(clientID)".utf8)
+        return request
+    }
+
+    // 可視ASCII（0x21-0x7E）だけの値を、unreserved文字以外を "%XX" にしてform encodeする。
+    // それ以外の値（空・上限超過・空白や非ASCIIを含む）はnil
+    private static func formEncoded(_ value: String) -> String? {
+        guard (1...maxValueLength).contains(value.utf8.count),
+              value.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else {
+            return nil
+        }
+        var result = ""
+        for byte in value.utf8 {
+            switch byte {
+            case 0x41...0x5A, 0x61...0x7A, 0x30...0x39, 0x2D, 0x2E, 0x5F, 0x7E:  // A-Z a-z 0-9 - . _ ~
+                result.unicodeScalars.append(Unicode.Scalar(byte))
+            default:
+                result += String(format: "%%%02X", byte)
+            }
+        }
+        return result
+    }
+
+    private static func revocationError(for error: ChatGPTOAuthTokenHTTPTransportError) -> ChatGPTOAuthRevocationError {
         switch error {
         case .redirectRejected: return .redirectRejected
         case .unexpectedStatus: return .unexpectedStatus

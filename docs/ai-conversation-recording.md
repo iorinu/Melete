@@ -4,7 +4,7 @@
 基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/design-doc.md` 第7章（ユーザー確認待ちの設計案）
 作成日: 2026-11-23
 
-このメモは、「今日ベンチプレス60kgで10回3セット」のような会話から運動記録を作る仕組みについて、設計案と現在の実装状況を区別して記録します。候補検証・確認フォーム・聞き返しcoordinator・presentation層は実装され、合成データと擬似providerを使うテストで検証されています。Responses API向けのproviderとHTTP transportの部品もありますが、テストから合成transport・合成endpointで使うだけで、認証情報の扱いは未実装です。実サービスへ接続する経路は通常画面に配線されていません。通常サイドバーの「チャットで記録」は、外部通信をしない固定台本のデモだけを開きます（1.2節）。実画面と実サービスを組み合わせた動作は未検証です。以下の全体フローや将来案は確定仕様ではありません。
+このメモは、「今日ベンチプレス60kgで10回3セット」のような会話から運動記録を作る仕組みについて、設計案と現在の実装状況を区別して記録します。候補検証・確認フォーム・聞き返しcoordinator・presentation層は実装され、合成データと擬似providerを使うテストで検証されています。Responses API向けのproviderとHTTP transportの部品もありますが、テストから合成transport・合成endpointで使うだけです。Sign in with ChatGPTのログイン・認証情報の保存・ログアウトは設定画面（⌘,）の「AI接続」から使える形で実装しました。2026-12-01に利用者のMac・アカウントで、Debugビルドから実サービスへのログイン、ログインkeychainへの保存、状態表示、ログアウト（revokeの成功と削除）が正常に動くことを利用者が確認しました（この1回・この環境に限る）。取得したtokenをチャットのAI送信へつなぐ経路は未実装で、通常画面のチャットは実サービスに配線されていません。通常サイドバーの「チャットで記録」は、外部通信をしない固定台本のデモだけを開きます（1.2節）。実画面と実サービスを組み合わせた動作は未検証です。以下の全体フローや将来案は確定仕様ではありません。
 
 ## 1. 現在の実装状況
 
@@ -15,7 +15,7 @@
 | 通常V1の新規運動記録の保存 | **実装済み**。通常画面の記録フォームから使われる | `MainView.saveWorkout` → `WorkoutCreationV1.save`（`Melete/Models.swift`） |
 | 通常V1の種目新規作成 | **実装済み**。運動記録とは別に、単独で保存する | `MainView.saveExercise` → `ExerciseCreationInContext.save` |
 | V2スキーマ | **実験段階**。`--melete-v2-experimental` を付けた隔離ストアの起動でだけ使う。通常ストアはV1のまま | `StartupRoute`、`MeleteApp`、`MainView.StoreMode.isolatedV2Experimental` |
-| AIへの本番接続・通信 | **通信部品のみ実装。接続は未実装**。Responses API向けのprovider（`AIResponsesChatProvider`）と、固定の本番endpointへ送るHTTP transport（`AIResponsesHTTPTransport`）はある。ただし認証情報の取得・保管と通常画面への配線は未実装で、テストは合成transport・合成endpointだけを使う。実サービスとの相互運用は未確認 | `AIWorkoutChatCoordinator.swift`、`AIResponsesChatProvider.swift`、`AIResponsesHTTPTransport.swift`、`MeleteTests/AIResponsesChatProviderTests.swift`、`MeleteTests/AIResponsesHTTPTransportTests.swift` |
+| AIへの本番接続・通信 | **通信部品と認証は実装。AI送信への接続は未実装**。Responses API向けのprovider（`AIResponsesChatProvider`）と、固定の本番endpointへ送るHTTP transport（`AIResponsesHTTPTransport`）がある。Sign in with ChatGPTの初回登録（同じ認可試行に結び付いたtoken exchange・固定jwks_uriのJWKSによるID token検証・`chatgpt.tokens.use.direct` scopeの確認）、macOSのログインkeychainへの保存（iCloud同期なし。署名不要の方式として利用者と合意）、revokeを先に試すログアウトは実装し、設定画面の「AI接続」から使える。access tokenのrefreshと、保存したtokenをチャットのAI送信へ渡す経路は未実装。自動テストは合成endpoint・合成鍵・メモリ上のstoreだけを使う。実サービス・ログインkeychainでのログイン〜ログアウトは2026-12-01に利用者の環境で1回だけ手動確認済み。refresh・AI送信との組み合わせは未確認 | `AIWorkoutChatCoordinator.swift`、`AIResponsesChatProvider.swift`、`AIResponsesHTTPTransport.swift`、`ChatGPTSignInService.swift`、`ChatGPTCredentialStore.swift`、`ChatGPTConnectionSettings.swift`、`MeleteTests/AIResponsesChatProviderTests.swift`、`MeleteTests/AIResponsesHTTPTransportTests.swift`、`MeleteTests/ChatGPTSignInServiceTests.swift` |
 | 聞き返しcoordinator・presentation層 | **実装済み**。質問・回答履歴・送信状態・候補への接続を管理する。合成providerとmemory-only storeを使う合成テストで検証済み | `AIWorkoutChatCoordinator.swift`、`AIWorkoutChatPresentation.swift`、`MeleteTests/AIWorkoutChatCoordinatorTests.swift`、`MeleteTests/AIWorkoutChatPresentationTests.swift` |
 | 構造化候補の検証・確認フォーム・承認 | **実装済み**。候補を検証してreviewを作り、数値を確認・修正して明示承認した場合だけ通常V1保存境界へ渡す。合成データのテストで検証済み | `AIWorkoutProposal.swift`、`AIWorkoutProposalReviewForm.swift`、`MeleteTests/AIWorkoutProposalTests.swift`、`MeleteTests/AIWorkoutProposalReviewFormTests.swift` |
 | チャット画面 | **実装済み。通常画面からはデモとしてだけ開く**。実際のAIのproviderで構築する経路はない | `AIWorkoutChatView.swift`、`MainView.swift` |
@@ -186,7 +186,7 @@ flowchart TD
 
 ## 6. AIの接続方式について
 
-Codex CLI経由とChatGPTへの直接接続は `docs/design-doc.md` 7.1節にある設計案のままで、どちらも接続方式としては実装されていません。現行コードにはResponses API向けのprovider・HTTP transportの部品がありますが、認証と通常画面への配線は未実装で、実サービスとの相互運用も未確認です。利用条件・認証・安全な権限制御を含め、実現方法は確定していません。このメモでは料金や利用条件を推測・判断しません。
+Codex CLI経由とChatGPTへの直接接続は `docs/design-doc.md` 7.1節にある設計案のままで、どちらも接続方式としては実装されていません。現行コードにはResponses API向けのprovider・HTTP transportの部品と、設定画面から使うSign in with ChatGPTのログイン・保存・ログアウトがありますが、tokenのrefreshとチャットのAI送信への配線は未実装で、実サービスとの相互運用も未確認です。利用条件・認証・安全な権限制御を含め、実現方法は確定していません。このメモでは料金や利用条件を推測・判断しません。
 
 構造化候補の検証・確認画面・保存は接続方式に依存させず、共通の仕組みにする方針です（design-doc 4章「AIアダプター」）。
 

@@ -168,7 +168,8 @@ struct ChatGPTOAuthAuthorizationRequestBuilder {
     }
 
     // 小文字の正規形 `urn:uuid:xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx` だけを受け付ける
-    private static func isValidAgentHostID(_ value: String) -> Bool {
+    // host IDの保存層（ChatGPTCredentialStore）も同じ規則で検査するため、internalにする
+    static func isValidAgentHostID(_ value: String) -> Bool {
         // "$"は末尾改行の直前にもマッチするため、入力全体の先頭・末尾を表す\A・\zを使う
         let pattern = #"\Aurn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z"#
         return value.range(of: pattern, options: .regularExpression) != nil
