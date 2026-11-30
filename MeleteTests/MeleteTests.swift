@@ -1778,10 +1778,15 @@ final class MeleteTests: XCTestCase {
         let workout = Workout(day: Date(timeIntervalSince1970: 1_794_686_400), records: [record])
 
         var drafts = WorkoutValueEditing.drafts(for: workout)
-        XCTAssertEqual(drafts.map(\.text), ["0", ""])
+        // 同じセット内の値はIDの順に並ぶので、生成されたUUIDによって順序が変わる。位置ではなく値のIDで探す
+        let zeroIndex = try XCTUnwrap(drafts.firstIndex { $0.valueID == zero.id })
+        let optionalIndex = try XCTUnwrap(drafts.firstIndex { $0.valueID == optional.id })
+        XCTAssertEqual(drafts.count, 2)
+        XCTAssertEqual(drafts[zeroIndex].text, "0")
+        XCTAssertEqual(drafts[optionalIndex].text, "")
         XCTAssertTrue(drafts.allSatisfy { $0.name == "旧重量" && $0.unit == "kg" && $0.allowsDecimal && !$0.isRequired })
-        drafts[0].text = "12.345"
-        drafts[1].text = "0"
+        drafts[zeroIndex].text = "12.345"
+        drafts[optionalIndex].text = "0"
         XCTAssertEqual(zero.scaledValue, 0)
         XCTAssertNil(optional.scaledValue)
 
