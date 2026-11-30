@@ -15,9 +15,37 @@ Melete is a macOS app for recording strength workouts and other exercise session
 - Record multiple exercises and sets on a date, with separate values per set; review, edit, and delete workouts, exercise records, or sets in the calendar-based history.
 - Store ordinary workout and exercise data locally with SwiftData. There is no app feature for cloud sync, backup, export, or import.
 
-The chat screen is a fixed scripted demo: it ignores the text you enter, performs no network requests or AI inference, and uses an in-memory store separate from your workout data. Real ChatGPT sign-in and AI inference are unavailable. OAuth and Responses API-related code is not integrated into the chat flow. V2 data handling is experimental and intended for isolated validation, not ordinary use with the app's real data.
+V2 data handling is experimental and intended for isolated validation, not ordinary use with the app's real data.
 
 Goals, analytics, notifications, and synchronization are not implemented.
+
+## AI chat (experimental)
+
+The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion. It is experimental and has only been checked manually in a limited setup.
+
+### Using it
+
+1. Open Settings (⌘,) → "AI接続" (AI connection) and choose "ChatGPTでログイン" (Sign in with ChatGPT). Your browser opens the ChatGPT sign-in page.
+2. After signing in, pick a model in the same settings tab. The list comes from your ChatGPT account.
+3. Open "チャットで記録" and send a message. The AI may ask a follow-up question or show a suggestion on a review screen.
+
+Until you sign in and select a model, the chat screen shows an offline scripted demo instead. The demo ignores your text, makes no network requests, and uses an in-memory store separate from your workout data.
+
+The AI connection uses [Sign in with ChatGPT](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) and your own ChatGPT plan usage. Check OpenAI's conditions and [policies](https://openai.com/policies/) before using it.
+
+### What is sent and saved
+
+- Sent to OpenAI (`api.openai.com`) for each message: your message, the names, units, and IDs of your exercises and metrics, today's date, your time zone, and the earlier turns of the same conversation. Past workout values are not sent. Requests set `store: false`.
+- The AI cannot write to your data, run commands, or access files. A suggestion is saved only after you review and approve it, and it is validated again against your current data when you approve.
+- Failures are shown with a short message about what to do next (for example, sign in again or check usage limits) and a value-free failure kind. Nothing is saved on failure.
+
+### Credentials
+
+- Tokens are stored in your macOS login keychain under `<bundle ID>.chatgpt-oauth` and are not synced to iCloud. Builds with a different bundle ID (such as UI test builds) use separate items.
+- Because the app is not signed with a developer team, macOS may ask for your login keychain password after you rebuild the app. Choose "Always Allow" to stop the prompt for that build.
+- The access token is refreshed only when the app sends a request. Nothing runs in the background.
+- Signing out first revokes the refresh token with OpenAI, then deletes the credentials from this Mac. If revocation fails, the local credentials are still deleted; disconnect the app in your ChatGPT settings in that case.
+- AI connection is disabled when the app runs with an isolated UI test store.
 
 ## Requirements and build
 
