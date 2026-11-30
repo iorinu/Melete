@@ -85,6 +85,7 @@ private enum AIReviewFormStyle {
                 Text("AIの記録候補を確認").font(.system(.title, design: .rounded).weight(.bold))
                 Text("内容を確認し、必要なら数値を直してください。「承認して保存」を押したときだけ記録します。日付・種目・セット数と、新しく作る種目の定義はこの画面では変更できません。")
                     .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let notice {
                     Label(notice, systemImage: "theatermasks")
                         .font(.subheadline.weight(.semibold))
@@ -92,22 +93,31 @@ private enum AIReviewFormStyle {
                         .accessibilityIdentifier("aiProposalReviewNotice")
                 }
             }
-            Form {
-                LabeledContent("運動日") {
-                    Text(dayText).accessibilityIdentifier("aiProposalReviewDay")
-                }
-                if let newExercise = review.newExercise {
-                    newExerciseSection(newExercise)
-                }
-                ForEach(review.entries) { entry in
-                    Section(sectionTitle(for: entry)) {
-                        ForEach(Array(entry.sets.enumerated()), id: \.element.id) { setIndex, set in
-                            setEditor(entry: entry, set: set, setIndex: setIndex)
+            // 候補の内容だけをスクロールさせ、見出しと承認・キャンセルのボタンは常に見えるようにする
+            // （セット数が多いと画面の高さに収まらず、ボタンを押せなくなるため）
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    // 新しく作る種目はFormの外に置く。macOSのFormの列配置に長い説明文を入れると、列が広がって画面からはみ出すため
+                    if let newExercise = review.newExercise {
+                        newExerciseSummary(newExercise)
+                    }
+                    Form {
+                        LabeledContent("運動日") {
+                            Text(dayText).accessibilityIdentifier("aiProposalReviewDay")
+                        }
+                        ForEach(review.entries) { entry in
+                            Section(sectionTitle(for: entry)) {
+                                ForEach(Array(entry.sets.enumerated()), id: \.element.id) { setIndex, set in
+                                    setEditor(entry: entry, set: set, setIndex: setIndex)
+                                }
+                            }
                         }
                     }
+                    .disabled(!isEditable)
                 }
+                // スクロールバーと入力欄が重ならないよう、右側に少し余白を取る
+                .padding(.trailing, 12)
             }
-            .disabled(!isEditable)
             if let actionError {
                 Text(actionError).foregroundStyle(.red).accessibilityIdentifier("aiProposalReviewActionError")
             }
@@ -128,7 +138,8 @@ private enum AIReviewFormStyle {
             }
         }
         .padding(26)
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 520, idealHeight: 640)
+        // 高さは画面に合わせて縮められるようにする（内容はスクロールで見る）
+        .frame(minWidth: 620, idealWidth: 680, minHeight: 360, idealHeight: 640)
         .tint(AIReviewFormStyle.accent)
         // 承認・キャンセル以外の方法で閉じないようにする（閉じても保存はしないが、確認中のまま画面だけ消えるのを避ける）
         .interactiveDismissDisabled()
@@ -153,16 +164,16 @@ private enum AIReviewFormStyle {
     }
 
     // 記録と一緒に作る新しい種目の定義。表示だけで編集はできない
-    @ViewBuilder private func newExerciseSection(_ newExercise: NewExerciseDefinition) -> some View {
-        Section("新しく作る種目") {
-            LabeledContent("種目名") {
-                Text(newExercise.name).accessibilityIdentifier("aiProposalNewExerciseName")
-            }
+    private func newExerciseSummary(_ newExercise: NewExerciseDefinition) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("新しく作る種目").font(.headline)
+            Text(newExercise.name)
+                .font(.title3.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("aiProposalNewExerciseName")
             ForEach(newExercise.metrics, id: \.id) { metric in
-                LabeledContent("\(metric.name)（\(metric.unit)）") {
-                    Text("\(metric.allowsDecimal ? "小数第3位まで" : "整数")・\(metric.isRequired ? "必須" : "任意")")
-                        .foregroundStyle(.secondary)
-                }
+                Text("・\(metric.name)（\(metric.unit)）　\(metric.allowsDecimal ? "小数第3位まで" : "整数")・\(metric.isRequired ? "必須" : "任意")")
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text("承認すると、この種目も記録と一緒に作成します。キャンセルすると種目も記録も作成しません。")
                 .font(.callout)
@@ -170,6 +181,9 @@ private enum AIReviewFormStyle {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("aiProposalNewExerciseNotice")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AIReviewFormStyle.accent.opacity(0.08)))
     }
 
     private func sectionTitle(for entry: WorkoutEntryDraft) -> String {
