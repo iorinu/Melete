@@ -16,6 +16,7 @@
 		138EB9F4E5B9F6A60006AFE8 /* AIResponsesChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA3E0E4963C97A5DE9BE350 /* AIResponsesChatProvider.swift */; };
 		174FE542B850EE842A77EADD /* ChatGPTOAuthCallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A5E0405F9C6C4D26FBD604 /* ChatGPTOAuthCallbackTests.swift */; };
 		1B2D9B260F7B64EE334FE9FE /* MeleteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABFF83F943F9BC5657E18FF /* MeleteTests.swift */; };
+		1C2F8C4A0C9683F4EB716F06 /* UITestRunnerTemporaryAreaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53D2C1107492D7ADF4E269DC /* UITestRunnerTemporaryAreaTests.swift */; };
 		2182D981A87B640BAEA764A5 /* ChatGPTOAuthNIORuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82ECDF5FAEE8A83F3F484FC4 /* ChatGPTOAuthNIORuntimeTests.swift */; };
 		26628C1D4CDE0B61586064E0 /* ChatGPTModelList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26124DB90A8FCAE51ECBEAA6 /* ChatGPTModelList.swift */; };
 		26C6F9F296CB577546C5F163 /* ChatGPTSignInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0912927FD589A527D400AE1 /* ChatGPTSignInService.swift */; };
@@ -152,6 +153,7 @@
 		50DC90FD8B6B2A3473447A69 /* WorkoutFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutFlowUITests.swift; sourceTree = "<group>"; };
 		51D9F32548DCAEF17D80AEC2 /* AIWorkoutProposalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutProposalTests.swift; sourceTree = "<group>"; };
 		525618D8B5D17960BA8A4BF2 /* Melete.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Melete.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		53D2C1107492D7ADF4E269DC /* UITestRunnerTemporaryAreaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestRunnerTemporaryAreaTests.swift; sourceTree = "<group>"; };
 		54122B29FF2530C13BFB9F84 /* WorkoutValueEditingV2ScratchSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutValueEditingV2ScratchSafetyTests.swift; sourceTree = "<group>"; };
 		570D6B4CB2BE9BDD5DCCFCC6 /* ChatGPTOAuthLoopbackListenerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthLoopbackListenerTests.swift; sourceTree = "<group>"; };
 		5744EF0E54881543913A57EE /* MetricDefinitionEditingV2SafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDefinitionEditingV2SafetyTests.swift; sourceTree = "<group>"; };
@@ -289,6 +291,7 @@
 				308D14CB80589606A1C4924A /* StartupRouteSelectionSafetyTests.swift */,
 				A5C997364BAAE4B0E0146A30 /* SwiftDataV1BackupSafetyTests.swift */,
 				84B635B159B5B861F1996AE9 /* SyntheticRS256Fixture.swift */,
+				53D2C1107492D7ADF4E269DC /* UITestRunnerTemporaryAreaTests.swift */,
 				DBD761191A98FDF684D8BBB7 /* V1V2MigrationFailureScratchTests.swift */,
 				7317DD9B5B164C0D2A5C42D1 /* V1V2MigrationScratchCoverageTests.swift */,
 				B746F260EB3958DAD3DD3837 /* WorkoutCreationV1StaleTests.swift */,
@@ -557,6 +560,7 @@
 				96B9A241D0F3EEB232A1AA72 /* StartupRouteSelectionSafetyTests.swift in Sources */,
 				2F17F3DA27F5CCCAF1DB79BD /* SwiftDataV1BackupSafetyTests.swift in Sources */,
 				87A827E4ABED0E651DB43332 /* SyntheticRS256Fixture.swift in Sources */,
+				1C2F8C4A0C9683F4EB716F06 /* UITestRunnerTemporaryAreaTests.swift in Sources */,
 				F264591D4B22E2B60CBF4C7A /* V1V2MigrationFailureScratchTests.swift in Sources */,
 				64E94E92FE64F6771CF39630 /* V1V2MigrationScratchCoverageTests.swift in Sources */,
 				4261AAD9FD8EEC790CD8C01D /* WorkoutCreationV1StaleTests.swift in Sources */,

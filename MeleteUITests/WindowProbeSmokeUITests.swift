@@ -35,7 +35,7 @@ final class WindowProbeSmokeUITests: XCTestCase {
 
     func testWindowAndIsolationMarkersAppearWithoutSaving() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path]
+        app.launchArguments = launchArguments
         app.launch()
 
         guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5) else {
@@ -62,7 +62,7 @@ final class WindowProbeSmokeUITests: XCTestCase {
 
     func testExerciseNavigationAfterIsolationCheck() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path]
+        app.launchArguments = launchArguments
         app.launch()
 
         guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5) else {
@@ -74,11 +74,20 @@ final class WindowProbeSmokeUITests: XCTestCase {
             return
         }
 
+        // 起動直後のアプリが前面に来ていないと、最初のクリックは前面に出すことだけに使われ、ボタンに届かない
+        app.activate()
         app.buttons["種目"].click()
         let createButtonAppeared = app.buttons["createExerciseButton"].waitForExistence(timeout: 5)
         XCTAssertTrue(createButtonAppeared)
         XCTAssertEqual(app.state, .runningForeground)
         app.terminate()
+    }
+
+    // テストはアプリを強制終了するため、macOSが「ウィンドウなし」の状態を保存し、次の起動で復元してしまう。
+    // そうなると最初のウィンドウが開かず隔離表示を確認できないので、ウィンドウ状態の復元を無効にして起動する
+    private var launchArguments: [String] {
+        ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
+         "-ApplePersistenceIgnoreState", "YES"]
     }
 
     private var validRoot: Bool {

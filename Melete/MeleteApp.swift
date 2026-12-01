@@ -299,12 +299,18 @@ enum UITestStoreIsolation {
         return directory.appendingPathComponent("Melete.store")
     }
 
-    /// rootを置いてよい場所か。通常DEBUGはシステム一時ディレクトリ配下のみ。
+    /// rootを置いてよい場所か。通常DEBUGはシステム一時ディレクトリ配下と、UIテスト実行役の一時ディレクトリの直下のみ。
     /// scratch検証ビルド（MELETE_SCRATCH_ISOLATION）だけ、安全条件を満たすscratch直下も許可する。
     /// 拒否理由が経路ガードであることを単体テストで確認できるよう、privateにしていない。
     static func rootIsInAllowedArea(_ root: URL, temporaryRoot: URL, manager: FileManager) -> Bool {
         let temporaryPrefix = temporaryRoot.path.hasSuffix("/") ? temporaryRoot.path : temporaryRoot.path + "/"
         if root != temporaryRoot, root.path.hasPrefix(temporaryPrefix) { return true }
+        // UIテストの実行役はサンドボックス内で動くため、テストが作るrootはそのコンテナの一時ディレクトリに置かれる。
+        // scratchと同じく「直下の子ディレクトリ」だけを許可し、より深い階層や一時ディレクトリ自体は拒否する
+        if let runnerBase = trustedUITestRunnerTemporaryBase(manager: manager),
+           root.deletingLastPathComponent().standardizedFileURL.path == runnerBase.path {
+            return true
+        }
 #if MELETE_SCRATCH_ISOLATION
         // scratchは「直下の子ディレクトリ」だけを許可し、より深い階層やscratch自体は拒否する
         if let scratchBase = trustedScratchBase(manager: manager),
@@ -318,15 +324,28 @@ enum UITestStoreIsolation {
     /// ホームからの相対位置。ユーザー名などの個人パスは埋め込まない
     static let scratchRelativeComponents = [".hermes", "cache", "scratch"]
 
+    /// UIテスト実行役（MeleteUITestsのbundle ID + ".xctrunner"）の一時ディレクトリの、ホームからの相対位置
+    static let uiTestRunnerTemporaryRelativeComponents = ["Library", "Containers", "jp.iorinu.MeleteUITests.xctrunner", "Data", "tmp"]
+
+    /// 安全条件を満たすUIテスト実行役の一時ディレクトリを返す。条件を満たさなければnil（fail closed）
+    static func trustedUITestRunnerTemporaryBase(manager: FileManager = .default) -> URL? {
+        trustedDirectory(underHome: uiTestRunnerTemporaryRelativeComponents, manager: manager)
+    }
+
     /// 安全条件を満たすscratchの場所を返す。条件を満たさなければnil（fail closed）。
     /// この関数自体は場所の計算だけで、許可するかどうかはrootIsInAllowedAreaのコンパイル条件で決まる。
     static func trustedScratchBase(manager: FileManager = .default) -> URL? {
+        trustedDirectory(underHome: scratchRelativeComponents, manager: manager)
+    }
+
+    /// ホームから相対位置をたどり、途中のすべての階層が信頼できるディレクトリのときだけ、その場所を返す
+    private static func trustedDirectory(underHome components: [String], manager: FileManager) -> URL? {
         // HOME環境変数は起動時に差し替えられるため使わず、パスワードDBのホームを使う
         guard let entry = getpwuid(getuid()), let homePointer = entry.pointee.pw_dir else { return nil }
         let home = URL(fileURLWithPath: String(cString: homePointer), isDirectory: true).standardizedFileURL
         guard home.path != "/", home.resolvingSymlinksInPath().standardizedFileURL == home else { return nil }
         var current = home
-        for component in scratchRelativeComponents {
+        for component in components {
             current = current.appendingPathComponent(component, isDirectory: true)
             guard isTrustedDirectory(current, manager: manager) else { return nil }
         }
