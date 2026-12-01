@@ -178,6 +178,12 @@ struct MetricDefinitionSnapshot: Equatable {
         isActive = metric.isActive
         sortOrder = metric.sortOrder
     }
+
+    /// 使用中の項目だけをID順に並べたsnapshot。V2の下書きの作成・保存では、表示も記録もしない非表示の項目を比べない。
+    /// 非表示→使用中の変更は、この集まりの違いとして検出される
+    static func activeSorted(_ metrics: [MetricDefinition]) -> [MetricDefinitionSnapshot] {
+        metrics.filter(\.isActive).map(MetricDefinitionSnapshot.init).sorted { $0.id.uuidString < $1.id.uuidString }
+    }
 }
 
 // 永続化候補の改定遷移を表す純粋な入力・出力型。V1モデルには追加情報を持たせない。
@@ -1283,7 +1289,7 @@ enum MetricValueRevisionLinking {
         let exerciseID = exercise.id
         let latestExercise = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
         guard latestExercise.count == 1, let currentExercise = latestExercise.first,
-              currentExercise.metrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == exercise.metrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else { throw WorkoutValueEditError.metricsChanged }
+              MetricDefinitionSnapshot.activeSorted(currentExercise.metrics) == MetricDefinitionSnapshot.activeSorted(exercise.metrics) else { throw WorkoutValueEditError.metricsChanged }
         var baselines: [UUID: MetricDefinitionHistoryBaseline] = [:]
         for metric in draft.metrics {
             let matches = revisions.filter { $0.metricID == metric.id }
@@ -1773,8 +1779,7 @@ enum WorkoutCreationV1Error: LocalizedError {
         let matches = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
         guard matches.count == 1, let latest = matches.first, !latest.isArchived,
               latest.name == exercise.name,
-              latest.metrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString })
-                == exercise.metrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else {
+              MetricDefinitionSnapshot.activeSorted(latest.metrics) == MetricDefinitionSnapshot.activeSorted(exercise.metrics) else {
             throw WorkoutCreationV2Error.missingReference
         }
         let revisions = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
@@ -1788,7 +1793,7 @@ enum WorkoutCreationV1Error: LocalizedError {
         }
         var draft = WorkoutEntryDraft(exercise: exercise)
         draft.historyBaseline = WorkoutEntryHistoryBaseline(
-            metrics: latest.metrics.map(MetricDefinitionSnapshot.init).sorted { $0.id.uuidString < $1.id.uuidString },
+            metrics: MetricDefinitionSnapshot.activeSorted(latest.metrics),
             history: baselines
         )
         return draft
@@ -1812,7 +1817,7 @@ enum WorkoutCreationV1Error: LocalizedError {
         let freshHistory = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
         for entry in validated {
             guard let baseline = entry.historyBaseline,
-                  baseline.metrics == entry.exercise.metrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else {
+                  baseline.metrics == MetricDefinitionSnapshot.activeSorted(entry.exercise.metrics) else {
                 throw WorkoutCreationV2Error.missingReference
             }
             let activeIDs = entry.exercise.metrics.filter(\.isActive).map(\.id)
