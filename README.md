@@ -33,6 +33,12 @@ Until you sign in and select a model, the chat screen shows an offline scripted 
 
 The AI connection uses [Sign in with ChatGPT](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) and your own ChatGPT plan usage. Check OpenAI's conditions and [policies](https://openai.com/policies/) before using it.
 
+### Voice input
+
+The microphone button next to the chat input starts macOS dictation in the input field, the same as "Start Dictation" in the Edit menu. Turn on dictation in System Settings → Keyboard → Dictation first. Speech is handled by macOS according to those settings; the app does not use the microphone itself. Dictated text is only placed in the input field and is sent when you send the message.
+
+When a MacBook is used with the lid closed (clamshell mode), its built-in microphone is unavailable, so dictation needs an external microphone such as AirPods, a webcam, a display with a microphone, or a USB microphone. If "Automatic" does not pick it, choose it under "Microphone source" in the Dictation settings. Dictation with an external microphone in clamshell mode has not been tested.
+
 ### What is sent and saved
 
 - Sent to OpenAI (`api.openai.com`) for each message: your message, the names, units, and IDs of your exercises and metrics, today's date, your time zone, and the earlier turns of the same conversation. Past workout values are not sent. Requests set `store: false`.
