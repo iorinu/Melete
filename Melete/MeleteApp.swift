@@ -363,7 +363,9 @@ enum UITestStoreIsolation {
     }
 
     private static func validStoreContents(_ contents: [String], in directory: URL, manager: FileManager) -> Bool {
-        let allowedNames: Set<String> = [storeMarker, "Melete.store", "Melete.store-wal", "Melete.store-shm"]
+        // 書き込みロックのファイル（StoreWriteLock）は、保存したことのある隔離ストアに残る
+        let allowedNames: Set<String> = [storeMarker, "Melete.store", "Melete.store-wal", "Melete.store-shm",
+                                         "Melete.store" + StoreWriteLock.lockFileSuffix]
         guard Set(contents).isSubset(of: allowedNames), contents.contains(storeMarker) else { return false }
         for name in contents where name != storeMarker {
             let url = directory.appendingPathComponent(name)

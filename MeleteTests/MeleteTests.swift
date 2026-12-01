@@ -2434,7 +2434,7 @@ final class MeleteTests: XCTestCase {
         XCTAssertEqual(orderedSets.compactMap { $0.values.first?.scaledValue }, [1_000, 2_500, 3_000])
     }
 
-    func testDeletingWorkoutRemovesOnlyTargetAndCascadesWithoutRemovingExercise() throws {
+    @MainActor func testDeletingWorkoutRemovesOnlyTargetAndCascadesWithoutRemovingExercise() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MeleteDeleteTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

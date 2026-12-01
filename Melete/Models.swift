@@ -30,15 +30,17 @@ enum ExerciseNameEditError: LocalizedError {
 // clean contextのみ許可し、無関係な未保存変更をcontext.saveに巻き込まない。
 @MainActor enum ExerciseNameEditingInContext {
     static func save(_ name: String, for exercise: Exercise, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        // 拒否時は既存の未保存変更を破棄しないよう、rollbackせずにそのまま返す。
-        guard !context.hasChanges else { throw ExerciseNameEditingInContextError.unsavedContext }
-        guard exercise.modelContext === context else { throw ExerciseNameEditingInContextError.wrongContext }
-        do {
-            try ExerciseNameEditing.save(name, for: exercise) { try persist(context) }
-        } catch {
-            // cleanから開始しているため、共通saveが名前を復元した後にrollbackしてもcontextの変更は失われない。
-            context.rollback()
-            throw error
+        try StoreWriteLock.withLock(for: context) {
+            // 拒否時は既存の未保存変更を破棄しないよう、rollbackせずにそのまま返す。
+            guard !context.hasChanges else { throw ExerciseNameEditingInContextError.unsavedContext }
+            guard exercise.modelContext === context else { throw ExerciseNameEditingInContextError.wrongContext }
+            do {
+                try ExerciseNameEditing.save(name, for: exercise) { try persist(context) }
+            } catch {
+                // cleanから開始しているため、共通saveが名前を復元した後にrollbackしてもcontextの変更は失われない。
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -59,18 +61,20 @@ enum ExerciseNameEditingInContextError: LocalizedError, Equatable {
 // clean contextのみ許可し、無関係な未保存変更をcontext.saveに巻き込まない。
 @MainActor enum ExerciseArchiveToggleInContext {
     static func toggle(_ exercise: Exercise, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        // 拒否時は既存の未保存変更を破棄しないよう、rollbackせずにそのまま返す。
-        guard !context.hasChanges else { throw ExerciseArchiveToggleInContextError.unsavedContext }
-        guard exercise.modelContext === context else { throw ExerciseArchiveToggleInContextError.wrongContext }
-        let original = exercise.isArchived
-        exercise.isArchived.toggle()
-        do {
-            try persist(context)
-        } catch {
-            // 元値を戻してからrollbackする。cleanから開始しているため、contextの他の変更は失われない。
-            exercise.isArchived = original
-            context.rollback()
-            throw error
+        try StoreWriteLock.withLock(for: context) {
+            // 拒否時は既存の未保存変更を破棄しないよう、rollbackせずにそのまま返す。
+            guard !context.hasChanges else { throw ExerciseArchiveToggleInContextError.unsavedContext }
+            guard exercise.modelContext === context else { throw ExerciseArchiveToggleInContextError.wrongContext }
+            let original = exercise.isArchived
+            exercise.isArchived.toggle()
+            do {
+                try persist(context)
+            } catch {
+                // 元値を戻してからrollbackする。cleanから開始しているため、contextの他の変更は失われない。
+                exercise.isArchived = original
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -92,21 +96,23 @@ enum ExerciseArchiveToggleInContextError: LocalizedError, Equatable {
 @MainActor enum ExerciseCreationInContext {
     @discardableResult
     static func save(name: String, metrics: [MetricDraft], in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Exercise {
-        // モデルを作成・挿入する前に判定する。拒否時は既存の未保存変更を破棄しないよう、rollbackせずにそのまま返す。
-        guard !context.hasChanges else { throw ExerciseCreationInContextError.unsavedContext }
-        // 入力順をsortOrderとして項目定義を作る。
-        let definitions = metrics.enumerated().map { index, metric in
-            MetricDefinition(name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired, sortOrder: index)
-        }
-        let exercise = Exercise(name: name, metrics: definitions)
-        context.insert(exercise)
-        do {
-            try persist(context)
-            return exercise
-        } catch {
-            // cleanから開始しているため、rollbackで取り消されるのは今回挿入した種目と項目定義だけになる。
-            context.rollback()
-            throw error
+        return try StoreWriteLock.withLock(for: context) {
+            // モデルを作成・挿入する前に判定する。拒否時は既存の未保存変更を破棄しないよう、rollbackせずにそのまま返す。
+            guard !context.hasChanges else { throw ExerciseCreationInContextError.unsavedContext }
+            // 入力順をsortOrderとして項目定義を作る。
+            let definitions = metrics.enumerated().map { index, metric in
+                MetricDefinition(name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired, sortOrder: index)
+            }
+            let exercise = Exercise(name: name, metrics: definitions)
+            context.insert(exercise)
+            do {
+                try persist(context)
+                return exercise
+            } catch {
+                // cleanから開始しているため、rollbackで取り消されるのは今回挿入した種目と項目定義だけになる。
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -326,19 +332,21 @@ enum MetricDefinitionEditingError: LocalizedError {
 // 通常V1のアプリ保存境界。clean contextのみ許可し、対象モデルの所有者も照合する。
 @MainActor enum MetricDefinitionEditingV1 {
     static func save(_ drafts: [MetricDefinitionDraft], for exercise: Exercise, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        guard !context.hasChanges else { throw MetricDefinitionEditingV1Error.unsavedContext }
-        guard exercise.modelContext === context else { throw MetricDefinitionEditingV1Error.wrongContext }
-        do {
-            try MetricDefinitionEditing.save(
-                drafts, for: exercise,
-                insert: { context.insert($0) },
-                discard: { context.delete($0) },
-                persist: { try persist(context) }
-            )
-        } catch {
-            // 共通saveがsnapshot復元と追加項目の破棄を終えた後にcontextをcleanに戻す。
-            context.rollback()
-            throw error
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw MetricDefinitionEditingV1Error.unsavedContext }
+            guard exercise.modelContext === context else { throw MetricDefinitionEditingV1Error.wrongContext }
+            do {
+                try MetricDefinitionEditing.save(
+                    drafts, for: exercise,
+                    insert: { context.insert($0) },
+                    discard: { context.delete($0) },
+                    persist: { try persist(context) }
+                )
+            } catch {
+                // 共通saveがsnapshot復元と追加項目の破棄を終えた後にcontextをcleanに戻す。
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -393,192 +401,194 @@ enum MetricDefinitionEditingV1Error: LocalizedError, Equatable {
     }
 
     static func save(_ drafts: [MetricDefinitionDraft], for exercise: Exercise, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        guard !context.hasChanges else { throw MetricDefinitionEditingV2Error.unsavedContext }
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw MetricDefinitionEditingV2Error.unsavedContext }
 
-        let exercises = try context.fetch(FetchDescriptor<Exercise>())
-        guard let storedExercise = exercises.first(where: { $0.id == exercise.id }),
-              storedExercise.persistentModelID == exercise.persistentModelID else {
-            throw MetricDefinitionEditingV2Error.changed
-        }
-        // 同じcontainerの新しいcontextから永続store上の現在値を読み、古いcontextのキャッシュを検査する。
-        let readContext = ModelContext(context.container)
-        let exerciseID = exercise.id
-        let latestExercises = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
-        guard let latestExercise = latestExercises.first,
-              latestExercises.count == 1 else {
-            throw MetricDefinitionEditingV2Error.changed
-        }
-        let contextMetrics = exercise.metrics
-        let latestMetrics = latestExercise.metrics
-        let contextMetricIDs = contextMetrics.map(\.id)
-        let latestMetricIDs = latestMetrics.map(\.id)
-        guard Set(contextMetricIDs).count == contextMetricIDs.count,
-              Set(latestMetricIDs).count == latestMetricIDs.count,
-              Set(contextMetricIDs) == Set(latestMetricIDs),
-              contextMetrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString })
-                == latestMetrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else {
-            throw MetricDefinitionEditingV2Error.changed
-        }
-        // 検証後からsaveまでのTOCTOU競合、および同時保存同士の直列化・排他は未解決。この確認だけでは防げない。
-        let metrics = storedExercise.metrics
-        let metricIDs = metrics.map(\.id)
-        guard Set(metricIDs).count == metricIDs.count else { throw MetricDefinitionEditingV2Error.changed }
-        let metricsByID = Dictionary(uniqueKeysWithValues: metrics.map { ($0.id, $0) })
-        let originalMetrics = metrics
-        let originalSnapshots = Dictionary(uniqueKeysWithValues: metrics.map { ($0.id, MetricDefinitionSnapshot($0)) })
-        let existingDrafts = drafts.filter { $0.original != nil }
-        let addedDrafts = drafts.filter { $0.original == nil }
-        guard Set(drafts.map(\.id)).count == drafts.count,
-              Set(existingDrafts.map(\.id)) == Set(metricIDs),
-              existingDrafts.allSatisfy({ draft in
-                  guard let original = draft.original, let metric = metricsByID[draft.id] else { return false }
-                  return MetricDefinitionSnapshot(metric) == original
-                      && original.sortOrder == metric.sortOrder
-              }),
-              addedDrafts.allSatisfy({ metricsByID[$0.id] == nil }) else {
-            throw MetricDefinitionEditingV2Error.changed
-        }
-
-        let cleaned = drafts.map { draft in
-            (draft, draft.name.trimmingCharacters(in: .whitespacesAndNewlines), draft.unit.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        guard !cleaned.isEmpty, cleaned.allSatisfy({ !$0.1.isEmpty && !$0.2.isEmpty }),
-              Set(cleaned.map { $0.1.lowercased() }).count == cleaned.count else {
-            throw MetricDefinitionEditingError.invalid
-        }
-
-        let allDefinitions = try context.fetch(FetchDescriptor<MetricDefinition>())
-        let storedIDs = Set(allDefinitions.map(\.id))
-        guard addedDrafts.allSatisfy({ !storedIDs.contains($0.id) }) else { throw MetricDefinitionEditingV2Error.changed }
-        let maximumOrder = metrics.map(\.sortOrder).max() ?? -1
-        let (_, orderOverflow) = maximumOrder.addingReportingOverflow(addedDrafts.count)
-        guard !orderOverflow, addedDrafts.isEmpty || maximumOrder < Int.max else {
-            throw MetricDefinitionEditingError.sortOrderOverflow
-        }
-
-        let history = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
-        let historyByMetric = Dictionary(grouping: history, by: \.metricID)
-        guard existingDrafts.allSatisfy({ draft in
-            guard let baseline = draft.historyBaseline else { return false }
-            let revisions = historyByMetric[draft.id] ?? []
-            switch baseline {
-            case let .latestRevision(id):
-                guard let baselineRevision = revisions.first(where: { $0.id == id }) else { return false }
-                return revisions.allSatisfy { $0.revision <= baselineRevision.revision }
-            case .noHistory:
-                return revisions.isEmpty
+            let exercises = try context.fetch(FetchDescriptor<Exercise>())
+            guard let storedExercise = exercises.first(where: { $0.id == exercise.id }),
+                  storedExercise.persistentModelID == exercise.persistentModelID else {
+                throw MetricDefinitionEditingV2Error.changed
             }
-        }) else { throw MetricDefinitionEditingV2Error.changed }
-        var changes: [(MetricDefinition, String, String, Bool, Bool, MetricDefinitionRevision)] = []
-        var initialRevisions: [MetricDefinitionRevision] = []
-        var changedRevisionIDs: Set<UUID> = []
-        for (draft, name, unit) in cleaned where draft.original != nil {
-            guard let metric = metricsByID[draft.id] else { throw MetricDefinitionEditingV2Error.changed }
-            let revisions = history.filter { $0.metricID == metric.id }
-            guard Set(revisions.map(\.revision)).count == revisions.count else { throw MetricValueRevisionLinkingError.duplicateRevision }
-            let current: MetricRevisionSnapshot
-            let currentSeriesID: UUID
-            let latestRevision: Int?
-            if let latest = revisions.max(by: { $0.revision < $1.revision }) {
-                guard MetricValueRevisionLinking.matchesSnapshot(metric, revision: latest) else { throw MetricValueRevisionLinkingError.snapshotMismatch }
-                current = MetricRevisionSnapshot(name: latest.name, unit: latest.unit, allowsDecimal: latest.allowsDecimal, isRequired: latest.isRequired)
-                currentSeriesID = latest.seriesID
-                latestRevision = latest.revision
-            } else {
-                current = MetricRevisionSnapshot(name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired)
-                currentSeriesID = UUID()
-                latestRevision = nil
+            // 同じcontainerの新しいcontextから永続store上の現在値を読み、古いcontextのキャッシュを検査する。
+            let readContext = ModelContext(context.container)
+            let exerciseID = exercise.id
+            let latestExercises = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
+            guard let latestExercise = latestExercises.first,
+                  latestExercises.count == 1 else {
+                throw MetricDefinitionEditingV2Error.changed
             }
-            let proposed = MetricRevisionSnapshot(name: name, unit: unit, allowsDecimal: draft.allowsDecimal, isRequired: draft.isRequired)
-            let transition = MetricRevisionTransitionDecision.decide(MetricRevisionTransitionInput(
-                current: current, proposed: proposed, currentSeriesID: currentSeriesID,
-                proposedRevisionID: UUID(), proposedSeriesID: UUID()
-            ))
-            let revision: MetricDefinitionRevision
-            if transition.kind == .unchanged {
-                revision = revisions.max(by: { $0.revision < $1.revision })
-                    ?? MetricDefinitionRevision(
-                        metricID: metric.id, seriesID: currentSeriesID, revision: 1,
-                        name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal,
-                        isRequired: metric.isRequired, sortOrder: metric.sortOrder
-                    )
-            } else {
-                let nextRevision: Int
-                if let latestRevision {
-                    let (next, overflow) = latestRevision.addingReportingOverflow(1)
-                    guard !overflow else { throw MetricDefinitionEditingV2Error.revisionOverflow }
-                    nextRevision = next
+            let contextMetrics = exercise.metrics
+            let latestMetrics = latestExercise.metrics
+            let contextMetricIDs = contextMetrics.map(\.id)
+            let latestMetricIDs = latestMetrics.map(\.id)
+            guard Set(contextMetricIDs).count == contextMetricIDs.count,
+                  Set(latestMetricIDs).count == latestMetricIDs.count,
+                  Set(contextMetricIDs) == Set(latestMetricIDs),
+                  contextMetrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString })
+                    == latestMetrics.map(MetricDefinitionSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else {
+                throw MetricDefinitionEditingV2Error.changed
+            }
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            let metrics = storedExercise.metrics
+            let metricIDs = metrics.map(\.id)
+            guard Set(metricIDs).count == metricIDs.count else { throw MetricDefinitionEditingV2Error.changed }
+            let metricsByID = Dictionary(uniqueKeysWithValues: metrics.map { ($0.id, $0) })
+            let originalMetrics = metrics
+            let originalSnapshots = Dictionary(uniqueKeysWithValues: metrics.map { ($0.id, MetricDefinitionSnapshot($0)) })
+            let existingDrafts = drafts.filter { $0.original != nil }
+            let addedDrafts = drafts.filter { $0.original == nil }
+            guard Set(drafts.map(\.id)).count == drafts.count,
+                  Set(existingDrafts.map(\.id)) == Set(metricIDs),
+                  existingDrafts.allSatisfy({ draft in
+                      guard let original = draft.original, let metric = metricsByID[draft.id] else { return false }
+                      return MetricDefinitionSnapshot(metric) == original
+                          && original.sortOrder == metric.sortOrder
+                  }),
+                  addedDrafts.allSatisfy({ metricsByID[$0.id] == nil }) else {
+                throw MetricDefinitionEditingV2Error.changed
+            }
+
+            let cleaned = drafts.map { draft in
+                (draft, draft.name.trimmingCharacters(in: .whitespacesAndNewlines), draft.unit.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            guard !cleaned.isEmpty, cleaned.allSatisfy({ !$0.1.isEmpty && !$0.2.isEmpty }),
+                  Set(cleaned.map { $0.1.lowercased() }).count == cleaned.count else {
+                throw MetricDefinitionEditingError.invalid
+            }
+
+            let allDefinitions = try context.fetch(FetchDescriptor<MetricDefinition>())
+            let storedIDs = Set(allDefinitions.map(\.id))
+            guard addedDrafts.allSatisfy({ !storedIDs.contains($0.id) }) else { throw MetricDefinitionEditingV2Error.changed }
+            let maximumOrder = metrics.map(\.sortOrder).max() ?? -1
+            let (_, orderOverflow) = maximumOrder.addingReportingOverflow(addedDrafts.count)
+            guard !orderOverflow, addedDrafts.isEmpty || maximumOrder < Int.max else {
+                throw MetricDefinitionEditingError.sortOrderOverflow
+            }
+
+            let history = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
+            let historyByMetric = Dictionary(grouping: history, by: \.metricID)
+            guard existingDrafts.allSatisfy({ draft in
+                guard let baseline = draft.historyBaseline else { return false }
+                let revisions = historyByMetric[draft.id] ?? []
+                switch baseline {
+                case let .latestRevision(id):
+                    guard let baselineRevision = revisions.first(where: { $0.id == id }) else { return false }
+                    return revisions.allSatisfy { $0.revision <= baselineRevision.revision }
+                case .noHistory:
+                    return revisions.isEmpty
+                }
+            }) else { throw MetricDefinitionEditingV2Error.changed }
+            var changes: [(MetricDefinition, String, String, Bool, Bool, MetricDefinitionRevision)] = []
+            var initialRevisions: [MetricDefinitionRevision] = []
+            var changedRevisionIDs: Set<UUID> = []
+            for (draft, name, unit) in cleaned where draft.original != nil {
+                guard let metric = metricsByID[draft.id] else { throw MetricDefinitionEditingV2Error.changed }
+                let revisions = history.filter { $0.metricID == metric.id }
+                guard Set(revisions.map(\.revision)).count == revisions.count else { throw MetricValueRevisionLinkingError.duplicateRevision }
+                let current: MetricRevisionSnapshot
+                let currentSeriesID: UUID
+                let latestRevision: Int?
+                if let latest = revisions.max(by: { $0.revision < $1.revision }) {
+                    guard MetricValueRevisionLinking.matchesSnapshot(metric, revision: latest) else { throw MetricValueRevisionLinkingError.snapshotMismatch }
+                    current = MetricRevisionSnapshot(name: latest.name, unit: latest.unit, allowsDecimal: latest.allowsDecimal, isRequired: latest.isRequired)
+                    currentSeriesID = latest.seriesID
+                    latestRevision = latest.revision
                 } else {
-                    nextRevision = 2
+                    current = MetricRevisionSnapshot(name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired)
+                    currentSeriesID = UUID()
+                    latestRevision = nil
                 }
-                if revisions.isEmpty {
-                    initialRevisions.append(MetricDefinitionRevision(
-                        metricID: metric.id, seriesID: currentSeriesID, revision: 1,
-                        name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal,
-                        isRequired: metric.isRequired, sortOrder: metric.sortOrder
-                    ))
+                let proposed = MetricRevisionSnapshot(name: name, unit: unit, allowsDecimal: draft.allowsDecimal, isRequired: draft.isRequired)
+                let transition = MetricRevisionTransitionDecision.decide(MetricRevisionTransitionInput(
+                    current: current, proposed: proposed, currentSeriesID: currentSeriesID,
+                    proposedRevisionID: UUID(), proposedSeriesID: UUID()
+                ))
+                let revision: MetricDefinitionRevision
+                if transition.kind == .unchanged {
+                    revision = revisions.max(by: { $0.revision < $1.revision })
+                        ?? MetricDefinitionRevision(
+                            metricID: metric.id, seriesID: currentSeriesID, revision: 1,
+                            name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal,
+                            isRequired: metric.isRequired, sortOrder: metric.sortOrder
+                        )
+                } else {
+                    let nextRevision: Int
+                    if let latestRevision {
+                        let (next, overflow) = latestRevision.addingReportingOverflow(1)
+                        guard !overflow else { throw MetricDefinitionEditingV2Error.revisionOverflow }
+                        nextRevision = next
+                    } else {
+                        nextRevision = 2
+                    }
+                    if revisions.isEmpty {
+                        initialRevisions.append(MetricDefinitionRevision(
+                            metricID: metric.id, seriesID: currentSeriesID, revision: 1,
+                            name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal,
+                            isRequired: metric.isRequired, sortOrder: metric.sortOrder
+                        ))
+                    }
+                    guard let revisionID = transition.revisionID else { throw MetricDefinitionEditingV2Error.changed }
+                    revision = MetricDefinitionRevision(
+                        id: revisionID, metricID: metric.id, seriesID: transition.seriesID,
+                        revision: nextRevision, name: name, unit: unit, allowsDecimal: draft.allowsDecimal,
+                        isRequired: draft.isRequired, sortOrder: metric.sortOrder
+                    )
+                    changedRevisionIDs.insert(revision.id)
                 }
-                guard let revisionID = transition.revisionID else { throw MetricDefinitionEditingV2Error.changed }
-                revision = MetricDefinitionRevision(
-                    id: revisionID, metricID: metric.id, seriesID: transition.seriesID,
-                    revision: nextRevision, name: name, unit: unit, allowsDecimal: draft.allowsDecimal,
-                    isRequired: draft.isRequired, sortOrder: metric.sortOrder
-                )
-                changedRevisionIDs.insert(revision.id)
+                changes.append((metric, name, unit, draft.allowsDecimal, draft.isRequired, revision))
             }
-            changes.append((metric, name, unit, draft.allowsDecimal, draft.isRequired, revision))
-        }
 
-        var addedMetrics: [MetricDefinition] = []
-        var nextOrder = maximumOrder
-        for (draft, name, unit) in cleaned where draft.original == nil {
-            let (order, overflow) = nextOrder.addingReportingOverflow(1)
-            guard !overflow else { throw MetricDefinitionEditingError.sortOrderOverflow }
-            let metric = MetricDefinition(name: name, unit: unit, allowsDecimal: draft.allowsDecimal, isRequired: draft.isRequired, sortOrder: order)
-            metric.isActive = draft.isActive
-            addedMetrics.append(metric)
-            nextOrder = order
-        }
-        let resultingIDs = metricIDs + addedMetrics.map(\.id)
-        guard Set(resultingIDs).count == resultingIDs.count,
-              addedMetrics.allSatisfy({ !storedIDs.contains($0.id) }) else {
-            throw MetricDefinitionEditingV2Error.changed
-        }
-
-        var revisionsToInsert = initialRevisions
-        for entry in changes where changedRevisionIDs.contains(entry.5.id)
-            && !history.contains(where: { $0.id == entry.5.id })
-            && !revisionsToInsert.contains(where: { $0.id == entry.5.id }) {
-            revisionsToInsert.append(entry.5)
-        }
-        for (metric, name, unit, allowsDecimal, isRequired, _) in changes {
-            metric.name = name
-            metric.unit = unit
-            metric.allowsDecimal = allowsDecimal
-            metric.isRequired = isRequired
-        }
-        for draft in drafts where draft.original != nil {
-            metricsByID[draft.id]?.isActive = draft.isActive
-        }
-        do {
-            for metric in addedMetrics { context.insert(metric) }
-            storedExercise.metrics.append(contentsOf: addedMetrics)
-            revisionsToInsert.forEach(context.insert)
-            try persist(context)
-        } catch {
-            // 保持中のモデル参照と親子関係を戻してからrollbackし、contextをcleanに戻す。
-            for metric in metrics {
-                guard let snapshot = originalSnapshots[metric.id] else { continue }
-                metric.name = snapshot.name
-                metric.unit = snapshot.unit
-                metric.allowsDecimal = snapshot.allowsDecimal
-                metric.isRequired = snapshot.isRequired
-                metric.isActive = snapshot.isActive
-                metric.sortOrder = snapshot.sortOrder
+            var addedMetrics: [MetricDefinition] = []
+            var nextOrder = maximumOrder
+            for (draft, name, unit) in cleaned where draft.original == nil {
+                let (order, overflow) = nextOrder.addingReportingOverflow(1)
+                guard !overflow else { throw MetricDefinitionEditingError.sortOrderOverflow }
+                let metric = MetricDefinition(name: name, unit: unit, allowsDecimal: draft.allowsDecimal, isRequired: draft.isRequired, sortOrder: order)
+                metric.isActive = draft.isActive
+                addedMetrics.append(metric)
+                nextOrder = order
             }
-            storedExercise.metrics = originalMetrics
-            context.rollback()
-            throw error
+            let resultingIDs = metricIDs + addedMetrics.map(\.id)
+            guard Set(resultingIDs).count == resultingIDs.count,
+                  addedMetrics.allSatisfy({ !storedIDs.contains($0.id) }) else {
+                throw MetricDefinitionEditingV2Error.changed
+            }
+
+            var revisionsToInsert = initialRevisions
+            for entry in changes where changedRevisionIDs.contains(entry.5.id)
+                && !history.contains(where: { $0.id == entry.5.id })
+                && !revisionsToInsert.contains(where: { $0.id == entry.5.id }) {
+                revisionsToInsert.append(entry.5)
+            }
+            for (metric, name, unit, allowsDecimal, isRequired, _) in changes {
+                metric.name = name
+                metric.unit = unit
+                metric.allowsDecimal = allowsDecimal
+                metric.isRequired = isRequired
+            }
+            for draft in drafts where draft.original != nil {
+                metricsByID[draft.id]?.isActive = draft.isActive
+            }
+            do {
+                for metric in addedMetrics { context.insert(metric) }
+                storedExercise.metrics.append(contentsOf: addedMetrics)
+                revisionsToInsert.forEach(context.insert)
+                try persist(context)
+            } catch {
+                // 保持中のモデル参照と親子関係を戻してからrollbackし、contextをcleanに戻す。
+                for metric in metrics {
+                    guard let snapshot = originalSnapshots[metric.id] else { continue }
+                    metric.name = snapshot.name
+                    metric.unit = snapshot.unit
+                    metric.allowsDecimal = snapshot.allowsDecimal
+                    metric.isRequired = snapshot.isRequired
+                    metric.isActive = snapshot.isActive
+                    metric.sortOrder = snapshot.sortOrder
+                }
+                storedExercise.metrics = originalMetrics
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -597,7 +607,7 @@ enum MetricDefinitionEditingV2Error: LocalizedError {
     }
 }
 
-enum WorkoutDeletion {
+@MainActor enum WorkoutDeletion {
     static func captureTarget(workout: Workout, in context: ModelContext) throws -> WorkoutDeletionTarget {
         guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
         let workoutID = workout.id
@@ -617,25 +627,27 @@ enum WorkoutDeletion {
     }
 
     static func delete(_ target: WorkoutDeletionTarget, in context: ModelContext) throws {
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        let workoutID = target.workoutID
-        let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
-        let matches = try context.fetch(descriptor)
-        guard matches.count == 1, let workout = matches.first,
-              WorkoutRecordDeletionSnapshot.hasUniqueIDs(workout), workout.day == target.workoutDay,
-              workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords else { throw WorkoutSetDeletionError.changed }
-        let readContext = ModelContext(context.container)
-        let latest = try readContext.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
-        guard latest.count == 1, let saved = latest.first,
-              WorkoutRecordDeletionSnapshot.hasUniqueIDs(saved), saved.day == target.workoutDay,
-              saved.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords else { throw WorkoutSetDeletionError.changed }
-        // 照合後からsaveまでのTOCTOU競合は、この確認だけでは防げない。
-        context.delete(workout)
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            let workoutID = target.workoutID
+            let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
+            let matches = try context.fetch(descriptor)
+            guard matches.count == 1, let workout = matches.first,
+                  WorkoutRecordDeletionSnapshot.hasUniqueIDs(workout), workout.day == target.workoutDay,
+                  workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords else { throw WorkoutSetDeletionError.changed }
+            let readContext = ModelContext(context.container)
+            let latest = try readContext.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
+            guard latest.count == 1, let saved = latest.first,
+                  WorkoutRecordDeletionSnapshot.hasUniqueIDs(saved), saved.day == target.workoutDay,
+                  saved.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords else { throw WorkoutSetDeletionError.changed }
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            context.delete(workout)
+            do {
+                try context.save()
+            } catch {
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -780,65 +792,69 @@ struct WorkoutRecordDeletionTarget: Equatable {
 
 @MainActor enum WorkoutSetDeletion {
     static func delete(_ target: WorkoutSetDeletionTarget, in context: ModelContext, persist: () throws -> Void) throws {
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        let workoutID = target.workoutID
-        let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
-        let matches = try context.fetch(descriptor)
-        guard matches.count == 1, let workout = matches.first,
-              WorkoutRecordDeletionSnapshot.hasUniqueIDs(workout), workout.day == target.workoutDay,
-              let record = workout.records.first(where: { $0.id == target.recordID }),
-              workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
-              WorkoutRecordSnapshot(record) == target.recordSnapshot,
-              record.sets.filter({ $0.id == target.setID }).count == 1,
-              let set = record.sets.first(where: { $0.id == target.setID }) else {
-            throw WorkoutSetDeletionError.changed
-        }
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        try WorkoutRecordDeletionSnapshot.verifyPersistedState(workoutID: workoutID, day: target.workoutDay, records: target.workoutRecords, in: context)
-        // 永続状態の照合後からsaveまでのTOCTOU競合は、この確認だけでは防げない。
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            let workoutID = target.workoutID
+            let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
+            let matches = try context.fetch(descriptor)
+            guard matches.count == 1, let workout = matches.first,
+                  WorkoutRecordDeletionSnapshot.hasUniqueIDs(workout), workout.day == target.workoutDay,
+                  let record = workout.records.first(where: { $0.id == target.recordID }),
+                  workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
+                  WorkoutRecordSnapshot(record) == target.recordSnapshot,
+                  record.sets.filter({ $0.id == target.setID }).count == 1,
+                  let set = record.sets.first(where: { $0.id == target.setID }) else {
+                throw WorkoutSetDeletionError.changed
+            }
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            try WorkoutRecordDeletionSnapshot.verifyPersistedState(workoutID: workoutID, day: target.workoutDay, records: target.workoutRecords, in: context)
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
 
-        if record.sets.count == 1 {
-            workout.records.removeAll { $0.id == record.id }
-            record.workout = nil
-            context.delete(record)
-        } else {
-            record.sets.removeAll { $0.id == set.id }
-            set.exerciseRecord = nil
-            context.delete(set)
-        }
-        if workout.records.isEmpty {
-            context.delete(workout)
-        }
-        do {
-            try persist()
-        } catch {
-            // 開始時にcleanで、削除とsaveの間に他の処理を挟まないため、このcontext内の変更は削除分のみ。
-            context.rollback()
-            throw error
+            if record.sets.count == 1 {
+                workout.records.removeAll { $0.id == record.id }
+                record.workout = nil
+                context.delete(record)
+            } else {
+                record.sets.removeAll { $0.id == set.id }
+                set.exerciseRecord = nil
+                context.delete(set)
+            }
+            if workout.records.isEmpty {
+                context.delete(workout)
+            }
+            do {
+                try persist()
+            } catch {
+                // 開始時にcleanで、削除とsaveの間に他の処理を挟まないため、このcontext内の変更は削除分のみ。
+                context.rollback()
+                throw error
+            }
         }
     }
 }
 
 @MainActor enum WorkoutRecordDeletion {
     static func delete(_ target: WorkoutRecordDeletionTarget, in context: ModelContext, persist: () throws -> Void) throws {
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        let workoutID = target.workoutID
-        let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
-        let matches = try context.fetch(descriptor)
-        guard matches.count == 1, let workout = matches.first,
-              WorkoutRecordDeletionSnapshot.hasUniqueIDs(workout), workout.day == target.workoutDay,
-              workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
-              workout.records.filter({ $0.id == target.record.id }).count == 1,
-              let record = workout.records.first(where: { $0.id == target.record.id }),
-              WorkoutRecordSnapshot(record) == target.record else { throw WorkoutSetDeletionError.changed }
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        try WorkoutRecordDeletionSnapshot.verifyPersistedState(workoutID: workoutID, day: target.workoutDay, records: target.workoutRecords, in: context)
-        // 永続状態の照合後からsaveまでのTOCTOU競合は、この確認だけでは防げない。
-        workout.records.removeAll { $0.id == record.id }
-        record.workout = nil
-        context.delete(record)
-        if workout.records.isEmpty { context.delete(workout) }
-        do { try persist() } catch { context.rollback(); throw error }
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            let workoutID = target.workoutID
+            let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
+            let matches = try context.fetch(descriptor)
+            guard matches.count == 1, let workout = matches.first,
+                  WorkoutRecordDeletionSnapshot.hasUniqueIDs(workout), workout.day == target.workoutDay,
+                  workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
+                  workout.records.filter({ $0.id == target.record.id }).count == 1,
+                  let record = workout.records.first(where: { $0.id == target.record.id }),
+                  WorkoutRecordSnapshot(record) == target.record else { throw WorkoutSetDeletionError.changed }
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            try WorkoutRecordDeletionSnapshot.verifyPersistedState(workoutID: workoutID, day: target.workoutDay, records: target.workoutRecords, in: context)
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            workout.records.removeAll { $0.id == record.id }
+            record.workout = nil
+            context.delete(record)
+            if workout.records.isEmpty { context.delete(workout) }
+            do { try persist() } catch { context.rollback(); throw error }
+        }
     }
 }
 
@@ -1097,49 +1113,51 @@ struct WorkoutAdditionBaseline: Equatable {
 
 @MainActor enum WorkoutSetAdditionV1 {
     static func save(_ drafts: [WorkoutValueEditDraft], additions: [WorkoutSetAdditionDraft], baseline: WorkoutAdditionBaseline?, day: Date, to workout: Workout, exercises: [Exercise], in context: ModelContext, calendar: Calendar = .current, now: Date = .now, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        guard !context.hasChanges else { throw WorkoutValueEditError.unsavedContext }
-        guard workout.modelContext === context else { throw WorkoutValueEditError.workoutContextMismatch }
-        guard let baseline, baseline.workoutID == workout.id else { throw WorkoutValueEditError.workoutContextMismatch }
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutValueEditError.unsavedContext }
+            guard workout.modelContext === context else { throw WorkoutValueEditError.workoutContextMismatch }
+            guard let baseline, baseline.workoutID == workout.id else { throw WorkoutValueEditError.workoutContextMismatch }
 
-        let workoutID = workout.id
-        let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
-        guard matches.count == 1, let currentWorkout = matches.first,
-              currentWorkout.persistentModelID == workout.persistentModelID else {
-            throw WorkoutValueEditError.workoutContextMismatch
-        }
-        let readContext = ModelContext(context.container)
-        let latestWorkouts = try readContext.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
-        guard latestWorkouts.count == 1, let latestWorkout = latestWorkouts.first,
-              latestWorkout.persistentModelID == workout.persistentModelID,
-              WorkoutRecordDeletionSnapshot.hasUniqueIDs(latestWorkout),
-              latestWorkout.day == currentWorkout.day,
-              latestWorkout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString })
-                == currentWorkout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }),
-              baseline.day == latestWorkout.day,
-              baseline.records == latestWorkout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else {
-            throw WorkoutValueEditError.workoutContextMismatch
-        }
-
-        // 各追加draftの基準と永続済み最新定義を別contextで比較する。
-        for addition in additions {
-            let readContext = ModelContext(context.container)
-            let latest = try readContext.fetch(FetchDescriptor<Exercise>()).first { $0.id == addition.exerciseID }
-            guard let latest, !latest.isArchived else { throw WorkoutValueEditError.metricsChanged }
-            let current = WorkoutValueEditing.orderedActiveMetrics(latest.metrics).map {
-                WorkoutSetMetricDraft(id: $0.id, name: $0.name, unit: $0.unit, allowsDecimal: $0.allowsDecimal, isRequired: $0.isRequired)
+            let workoutID = workout.id
+            let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
+            guard matches.count == 1, let currentWorkout = matches.first,
+                  currentWorkout.persistentModelID == workout.persistentModelID else {
+                throw WorkoutValueEditError.workoutContextMismatch
             }
-            guard current == addition.metrics else { throw WorkoutValueEditError.metricsChanged }
-        }
+            let readContext = ModelContext(context.container)
+            let latestWorkouts = try readContext.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
+            guard latestWorkouts.count == 1, let latestWorkout = latestWorkouts.first,
+                  latestWorkout.persistentModelID == workout.persistentModelID,
+                  WorkoutRecordDeletionSnapshot.hasUniqueIDs(latestWorkout),
+                  latestWorkout.day == currentWorkout.day,
+                  latestWorkout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString })
+                    == currentWorkout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }),
+                  baseline.day == latestWorkout.day,
+                  baseline.records == latestWorkout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) else {
+                throw WorkoutValueEditError.workoutContextMismatch
+            }
 
-        do {
-            try WorkoutValueEditing.save(
-                drafts, additions: additions, day: day, to: workout, exercises: exercises,
-                calendar: calendar, now: now,
-                discard: { context.delete($0) }, persist: { try persist(context) }
-            )
-        } catch {
-            context.rollback()
-            throw error
+            // 各追加draftの基準と永続済み最新定義を別contextで比較する。
+            for addition in additions {
+                let readContext = ModelContext(context.container)
+                let latest = try readContext.fetch(FetchDescriptor<Exercise>()).first { $0.id == addition.exerciseID }
+                guard let latest, !latest.isArchived else { throw WorkoutValueEditError.metricsChanged }
+                let current = WorkoutValueEditing.orderedActiveMetrics(latest.metrics).map {
+                    WorkoutSetMetricDraft(id: $0.id, name: $0.name, unit: $0.unit, allowsDecimal: $0.allowsDecimal, isRequired: $0.isRequired)
+                }
+                guard current == addition.metrics else { throw WorkoutValueEditError.metricsChanged }
+            }
+
+            do {
+                try WorkoutValueEditing.save(
+                    drafts, additions: additions, day: day, to: workout, exercises: exercises,
+                    calendar: calendar, now: now,
+                    discard: { context.delete($0) }, persist: { try persist(context) }
+                )
+            } catch {
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -1304,81 +1322,83 @@ enum MetricValueRevisionLinking {
     }
 
     static func save(_ drafts: [WorkoutValueEditDraft], additions: [WorkoutSetAdditionDraft], day: Date, to workout: Workout, exercises: [Exercise], in context: ModelContext, calendar: Calendar = .current, now: Date = .now, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        // workoutの変更は所有contextに記録されるため、別contextやcontext無しではsaveしても永続化されない。どのモデルにも触れる前に拒否する。
-        guard let owner = workout.modelContext, owner === context else { throw WorkoutValueEditingV2Error.workoutContextMismatch }
-        guard !context.hasChanges else { throw WorkoutCreationV2Error.unsavedContext }
-        // revision挿入より前に照合し、偽装draftでcontextを一時的にも変更しない。
-        try WorkoutValueEditing.verifyStoredSnapshots(drafts, in: workout)
-        let readContext = ModelContext(context.container)
-        let freshRevisions = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
-        var latestExercisesByID: [UUID: Exercise] = [:]
-        for exerciseID in Set(additions.map(\.exerciseID)) {
-            let matches = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
-            guard matches.count == 1, let latestExercise = matches.first, !latestExercise.isArchived else {
-                throw WorkoutValueEditError.exerciseUnavailable
+        try StoreWriteLock.withLock(for: context) {
+            // workoutの変更は所有contextに記録されるため、別contextやcontext無しではsaveしても永続化されない。どのモデルにも触れる前に拒否する。
+            guard let owner = workout.modelContext, owner === context else { throw WorkoutValueEditingV2Error.workoutContextMismatch }
+            guard !context.hasChanges else { throw WorkoutCreationV2Error.unsavedContext }
+            // revision挿入より前に照合し、偽装draftでcontextを一時的にも変更しない。
+            try WorkoutValueEditing.verifyStoredSnapshots(drafts, in: workout)
+            let readContext = ModelContext(context.container)
+            let freshRevisions = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
+            var latestExercisesByID: [UUID: Exercise] = [:]
+            for exerciseID in Set(additions.map(\.exerciseID)) {
+                let matches = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
+                guard matches.count == 1, let latestExercise = matches.first, !latestExercise.isArchived else {
+                    throw WorkoutValueEditError.exerciseUnavailable
+                }
+                latestExercisesByID[exerciseID] = latestExercise
             }
-            latestExercisesByID[exerciseID] = latestExercise
-        }
-        var batchBaselines: [UUID: MetricDefinitionHistoryBaseline] = [:]
-        for addition in additions {
-            let metricIDs = addition.metrics.map(\.id)
-            guard Set(metricIDs).count == metricIDs.count,
-                  let latestExercise = latestExercisesByID[addition.exerciseID] else {
-                throw WorkoutValueEditError.metricsChanged
-            }
-            let latestMetrics = WorkoutValueEditing.orderedActiveMetrics(latestExercise.metrics).map {
-                WorkoutSetMetricDraft(id: $0.id, name: $0.name, unit: $0.unit, allowsDecimal: $0.allowsDecimal, isRequired: $0.isRequired)
-            }
-            guard latestMetrics == addition.metrics else { throw WorkoutValueEditError.metricsChanged }
-            guard let baselines = addition.historyBaselines, Set(baselines.keys) == Set(addition.metrics.map(\.id)) else { throw WorkoutValueEditError.metricsChanged }
-            for metric in addition.metrics {
-                let matches = freshRevisions.filter { $0.metricID == metric.id }
-                let actual: MetricDefinitionHistoryBaseline = matches.max(by: { $0.revision < $1.revision }).map { .latestRevision($0.id) } ?? .noHistory
-                guard baselines[metric.id] == actual else { throw WorkoutValueEditError.metricsChanged }
-                if let previous = batchBaselines[metric.id], previous != actual { throw WorkoutValueEditError.metricsChanged }
-                batchBaselines[metric.id] = actual
-            }
-        }
-        // snapshot照合からsaveまでのTOCTOU競合は、この確認だけでは防げない。
-        let originalValueIDs = Set(workout.records.flatMap(\.sets).flatMap(\.values).map(\.id))
-        let history = try context.fetch(FetchDescriptor<MetricDefinitionRevision>())
-        var chosen: [UUID: MetricDefinitionRevision] = [:]
-        for metric in additions.flatMap(\.metrics) {
-            if chosen[metric.id] == nil {
-                let revisions = history.filter { $0.metricID == metric.id }
-                guard Set(revisions.map(\.revision)).count == revisions.count else { throw MetricValueRevisionLinkingError.duplicateRevision }
-                if let current = revisions.max(by: { $0.revision < $1.revision }) {
-                    guard MetricValueRevisionLinking.matchesSnapshot(metric, revision: current) else { throw MetricValueRevisionLinkingError.snapshotMismatch }
-                    chosen[metric.id] = current
-                } else {
-                    let sortOrder = exercises.flatMap(\.metrics).first(where: { $0.id == metric.id })?.sortOrder ?? 0
-                    chosen[metric.id] = MetricDefinitionRevision(metricID: metric.id, revision: 1, name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired, sortOrder: sortOrder)
+            var batchBaselines: [UUID: MetricDefinitionHistoryBaseline] = [:]
+            for addition in additions {
+                let metricIDs = addition.metrics.map(\.id)
+                guard Set(metricIDs).count == metricIDs.count,
+                      let latestExercise = latestExercisesByID[addition.exerciseID] else {
+                    throw WorkoutValueEditError.metricsChanged
+                }
+                let latestMetrics = WorkoutValueEditing.orderedActiveMetrics(latestExercise.metrics).map {
+                    WorkoutSetMetricDraft(id: $0.id, name: $0.name, unit: $0.unit, allowsDecimal: $0.allowsDecimal, isRequired: $0.isRequired)
+                }
+                guard latestMetrics == addition.metrics else { throw WorkoutValueEditError.metricsChanged }
+                guard let baselines = addition.historyBaselines, Set(baselines.keys) == Set(addition.metrics.map(\.id)) else { throw WorkoutValueEditError.metricsChanged }
+                for metric in addition.metrics {
+                    let matches = freshRevisions.filter { $0.metricID == metric.id }
+                    let actual: MetricDefinitionHistoryBaseline = matches.max(by: { $0.revision < $1.revision }).map { .latestRevision($0.id) } ?? .noHistory
+                    guard baselines[metric.id] == actual else { throw WorkoutValueEditError.metricsChanged }
+                    if let previous = batchBaselines[metric.id], previous != actual { throw WorkoutValueEditError.metricsChanged }
+                    batchBaselines[metric.id] = actual
                 }
             }
-        }
-        var insertedRevisions: [MetricDefinitionRevision] = []
-        var insertedLinks: [MetricValueRevisionLink] = []
-        do {
-            for revision in chosen.values where !history.contains(where: { $0.id == revision.id }) {
-                context.insert(revision); insertedRevisions.append(revision)
-            }
-            try WorkoutValueEditing.save(drafts, additions: additions, day: day, to: workout, exercises: exercises, calendar: calendar, now: now, discard: { set in context.delete(set) }) {
-                for set in workout.records.flatMap(\.sets) where !additions.isEmpty {
-                    for value in set.values where !originalValueIDs.contains(value.id) && !insertedLinks.contains(where: { $0.valueID == value.id }) {
-                        guard let revision = chosen[value.metricID] else {
-                            throw MetricValueRevisionLinkingError.missingEntity
-                        }
-                        insertedLinks.append(try MetricValueRevisionLinking.register(value: value, revision: revision, in: context))
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            let originalValueIDs = Set(workout.records.flatMap(\.sets).flatMap(\.values).map(\.id))
+            let history = try context.fetch(FetchDescriptor<MetricDefinitionRevision>())
+            var chosen: [UUID: MetricDefinitionRevision] = [:]
+            for metric in additions.flatMap(\.metrics) {
+                if chosen[metric.id] == nil {
+                    let revisions = history.filter { $0.metricID == metric.id }
+                    guard Set(revisions.map(\.revision)).count == revisions.count else { throw MetricValueRevisionLinkingError.duplicateRevision }
+                    if let current = revisions.max(by: { $0.revision < $1.revision }) {
+                        guard MetricValueRevisionLinking.matchesSnapshot(metric, revision: current) else { throw MetricValueRevisionLinkingError.snapshotMismatch }
+                        chosen[metric.id] = current
+                    } else {
+                        let sortOrder = exercises.flatMap(\.metrics).first(where: { $0.id == metric.id })?.sortOrder ?? 0
+                        chosen[metric.id] = MetricDefinitionRevision(metricID: metric.id, revision: 1, name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired, sortOrder: sortOrder)
                     }
                 }
-                try persist(context)
             }
-        } catch {
-            insertedLinks.forEach(context.delete)
-            insertedRevisions.forEach(context.delete)
-            // 開始時にcleanであることを確認した同期処理なので、この処理中の変更だけを破棄できる。
-            context.rollback()
-            throw error
+            var insertedRevisions: [MetricDefinitionRevision] = []
+            var insertedLinks: [MetricValueRevisionLink] = []
+            do {
+                for revision in chosen.values where !history.contains(where: { $0.id == revision.id }) {
+                    context.insert(revision); insertedRevisions.append(revision)
+                }
+                try WorkoutValueEditing.save(drafts, additions: additions, day: day, to: workout, exercises: exercises, calendar: calendar, now: now, discard: { set in context.delete(set) }) {
+                    for set in workout.records.flatMap(\.sets) where !additions.isEmpty {
+                        for value in set.values where !originalValueIDs.contains(value.id) && !insertedLinks.contains(where: { $0.valueID == value.id }) {
+                            guard let revision = chosen[value.metricID] else {
+                                throw MetricValueRevisionLinkingError.missingEntity
+                            }
+                            insertedLinks.append(try MetricValueRevisionLinking.register(value: value, revision: revision, in: context))
+                        }
+                    }
+                    try persist(context)
+                }
+            } catch {
+                insertedLinks.forEach(context.delete)
+                insertedRevisions.forEach(context.delete)
+                // 開始時にcleanであることを確認した同期処理なので、この処理中の変更だけを破棄できる。
+                context.rollback()
+                throw error
+            }
         }
     }
 }
@@ -1452,7 +1472,7 @@ enum WorkoutValueEditingV2Error: LocalizedError {
         let savedLinks = try readContext.fetch(FetchDescriptor<MetricValueRevisionLink>()).filter { ids.contains($0.valueID) }.map(WorkoutRevisionLinkSnapshot.init).sorted { $0.id.uuidString < $1.id.uuidString }
         guard Set(savedLinks.map(\.id)).count == savedLinks.count, Set(savedLinks.map(\.valueID)).count == savedLinks.count,
               savedLinks == target.revisionLinks else { throw WorkoutSetDeletionError.changed }
-        // 照合後からsaveまでのTOCTOU競合は、この確認だけでは防げない。
+        // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
         _ = try MetricValueRevisionLinking.removeLinks(for: values, in: context)
         context.delete(workout)
         do { try persist(context) } catch { context.rollback(); throw error }
@@ -1490,43 +1510,47 @@ enum WorkoutValueEditingV2Error: LocalizedError {
     }
 
     static func delete(_ target: WorkoutDeletionTarget, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        try deleteCaptured(target, in: context, persist: persist)
+        try StoreWriteLock.withLock(for: context) {
+            try deleteCaptured(target, in: context, persist: persist)
+        }
     }
 
     static func deleteSet(_ target: WorkoutSetDeletionTarget, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        guard let confirmedLinks = target.revisionLinks else { throw WorkoutSetDeletionError.changed }
-        let workoutID = target.workoutID
-        let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
-        guard matches.count == 1, let workout = matches.first,
-              hasUniqueIDs(workout),
-              workout.day == target.workoutDay,
-              workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
-              let record = workout.records.first(where: { $0.id == target.recordID }),
-              WorkoutRecordSnapshot(record) == target.recordSnapshot,
-              let set = record.sets.first(where: { $0.id == target.setID }) else { throw WorkoutSetDeletionError.changed }
-        let affectedValueIDs = Set(set.values.map(\.id))
-        try verifyPersistedState(workoutID: workoutID, in: context, expectedRecords: target.workoutRecords, expectedDay: target.workoutDay, affectedValueIDs: affectedValueIDs)
-        let currentLinks = try context.fetch(FetchDescriptor<MetricValueRevisionLink>())
-            .filter { affectedValueIDs.contains($0.valueID) }
-            .map(WorkoutRevisionLinkSnapshot.init)
-            .sorted { $0.id.uuidString < $1.id.uuidString }
-        let persistedContext = ModelContext(context.container)
-        let latestLinks = try persistedContext.fetch(FetchDescriptor<MetricValueRevisionLink>())
-            .filter { affectedValueIDs.contains($0.valueID) }
-            .map(WorkoutRevisionLinkSnapshot.init)
-            .sorted { $0.id.uuidString < $1.id.uuidString }
-        guard Set(currentLinks.map(\.id)).count == currentLinks.count,
-              Set(currentLinks.map(\.valueID)).count == currentLinks.count,
-              Set(latestLinks.map(\.id)).count == latestLinks.count,
-              Set(latestLinks.map(\.valueID)).count == latestLinks.count,
-              currentLinks == confirmedLinks, latestLinks == confirmedLinks else { throw WorkoutSetDeletionError.changed }
-        // この永続状態確認後からsaveまでのTOCTOU競合は、この確認だけでは防げない。
-        _ = try MetricValueRevisionLinking.removeLinks(for: set.values, in: context)
-        if record.sets.count == 1 { workout.records.removeAll { $0.id == record.id }; context.delete(record) }
-        else { record.sets.removeAll { $0.id == set.id }; context.delete(set) }
-        if workout.records.isEmpty { context.delete(workout) }
-        do { try persist(context) } catch { context.rollback(); throw error }
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            guard let confirmedLinks = target.revisionLinks else { throw WorkoutSetDeletionError.changed }
+            let workoutID = target.workoutID
+            let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
+            guard matches.count == 1, let workout = matches.first,
+                  hasUniqueIDs(workout),
+                  workout.day == target.workoutDay,
+                  workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
+                  let record = workout.records.first(where: { $0.id == target.recordID }),
+                  WorkoutRecordSnapshot(record) == target.recordSnapshot,
+                  let set = record.sets.first(where: { $0.id == target.setID }) else { throw WorkoutSetDeletionError.changed }
+            let affectedValueIDs = Set(set.values.map(\.id))
+            try verifyPersistedState(workoutID: workoutID, in: context, expectedRecords: target.workoutRecords, expectedDay: target.workoutDay, affectedValueIDs: affectedValueIDs)
+            let currentLinks = try context.fetch(FetchDescriptor<MetricValueRevisionLink>())
+                .filter { affectedValueIDs.contains($0.valueID) }
+                .map(WorkoutRevisionLinkSnapshot.init)
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+            let persistedContext = ModelContext(context.container)
+            let latestLinks = try persistedContext.fetch(FetchDescriptor<MetricValueRevisionLink>())
+                .filter { affectedValueIDs.contains($0.valueID) }
+                .map(WorkoutRevisionLinkSnapshot.init)
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+            guard Set(currentLinks.map(\.id)).count == currentLinks.count,
+                  Set(currentLinks.map(\.valueID)).count == currentLinks.count,
+                  Set(latestLinks.map(\.id)).count == latestLinks.count,
+                  Set(latestLinks.map(\.valueID)).count == latestLinks.count,
+                  currentLinks == confirmedLinks, latestLinks == confirmedLinks else { throw WorkoutSetDeletionError.changed }
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            _ = try MetricValueRevisionLinking.removeLinks(for: set.values, in: context)
+            if record.sets.count == 1 { workout.records.removeAll { $0.id == record.id }; context.delete(record) }
+            else { record.sets.removeAll { $0.id == set.id }; context.delete(set) }
+            if workout.records.isEmpty { context.delete(workout) }
+            do { try persist(context) } catch { context.rollback(); throw error }
+        }
     }
 
     static func captureSetDeletionTarget(workout: Workout, record: ExerciseRecord, set: SetRecord, in context: ModelContext) throws -> WorkoutSetDeletionTarget {
@@ -1555,36 +1579,38 @@ enum WorkoutValueEditingV2Error: LocalizedError {
     }
 
     static func deleteRecord(_ target: WorkoutRecordDeletionTarget, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
-        guard let confirmedLinks = target.revisionLinks else { throw WorkoutSetDeletionError.changed }
-        let workoutID = target.workoutID
-        let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
-        guard matches.count == 1, let workout = matches.first,
-              hasUniqueIDs(workout),
-              workout.day == target.workoutDay,
-              workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
-              let record = workout.records.first(where: { $0.id == target.record.id }), WorkoutRecordSnapshot(record) == target.record else { throw WorkoutSetDeletionError.changed }
-        let affectedValueIDs = Set(record.sets.flatMap(\.values).map(\.id))
-        try verifyPersistedState(workoutID: workoutID, in: context, expectedRecords: target.workoutRecords, expectedDay: target.workoutDay, affectedValueIDs: affectedValueIDs)
-        let currentLinks = try context.fetch(FetchDescriptor<MetricValueRevisionLink>())
-            .filter { affectedValueIDs.contains($0.valueID) }
-            .map(WorkoutRevisionLinkSnapshot.init)
-            .sorted { $0.id.uuidString < $1.id.uuidString }
-        let persistedContext = ModelContext(context.container)
-        let latestLinks = try persistedContext.fetch(FetchDescriptor<MetricValueRevisionLink>())
-            .filter { affectedValueIDs.contains($0.valueID) }
-            .map(WorkoutRevisionLinkSnapshot.init)
-            .sorted { $0.id.uuidString < $1.id.uuidString }
-        guard Set(currentLinks.map(\.id)).count == currentLinks.count,
-              Set(currentLinks.map(\.valueID)).count == currentLinks.count,
-              Set(latestLinks.map(\.id)).count == latestLinks.count,
-              Set(latestLinks.map(\.valueID)).count == latestLinks.count,
-              currentLinks == confirmedLinks, latestLinks == confirmedLinks else { throw WorkoutSetDeletionError.changed }
-        // この永続状態確認後からsaveまでのTOCTOU競合は、この確認だけでは防げない。
-        _ = try MetricValueRevisionLinking.removeLinks(for: record.sets.flatMap(\.values), in: context)
-        workout.records.removeAll { $0.id == record.id }; context.delete(record)
-        if workout.records.isEmpty { context.delete(workout) }
-        do { try persist(context) } catch { context.rollback(); throw error }
+        try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutSetDeletionError.unsavedContext }
+            guard let confirmedLinks = target.revisionLinks else { throw WorkoutSetDeletionError.changed }
+            let workoutID = target.workoutID
+            let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
+            guard matches.count == 1, let workout = matches.first,
+                  hasUniqueIDs(workout),
+                  workout.day == target.workoutDay,
+                  workout.records.map(WorkoutRecordSnapshot.init).sorted(by: { $0.id.uuidString < $1.id.uuidString }) == target.workoutRecords,
+                  let record = workout.records.first(where: { $0.id == target.record.id }), WorkoutRecordSnapshot(record) == target.record else { throw WorkoutSetDeletionError.changed }
+            let affectedValueIDs = Set(record.sets.flatMap(\.values).map(\.id))
+            try verifyPersistedState(workoutID: workoutID, in: context, expectedRecords: target.workoutRecords, expectedDay: target.workoutDay, affectedValueIDs: affectedValueIDs)
+            let currentLinks = try context.fetch(FetchDescriptor<MetricValueRevisionLink>())
+                .filter { affectedValueIDs.contains($0.valueID) }
+                .map(WorkoutRevisionLinkSnapshot.init)
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+            let persistedContext = ModelContext(context.container)
+            let latestLinks = try persistedContext.fetch(FetchDescriptor<MetricValueRevisionLink>())
+                .filter { affectedValueIDs.contains($0.valueID) }
+                .map(WorkoutRevisionLinkSnapshot.init)
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+            guard Set(currentLinks.map(\.id)).count == currentLinks.count,
+                  Set(currentLinks.map(\.valueID)).count == currentLinks.count,
+                  Set(latestLinks.map(\.id)).count == latestLinks.count,
+                  Set(latestLinks.map(\.valueID)).count == latestLinks.count,
+                  currentLinks == confirmedLinks, latestLinks == confirmedLinks else { throw WorkoutSetDeletionError.changed }
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            _ = try MetricValueRevisionLinking.removeLinks(for: record.sets.flatMap(\.values), in: context)
+            workout.records.removeAll { $0.id == record.id }; context.delete(record)
+            if workout.records.isEmpty { context.delete(workout) }
+            do { try persist(context) } catch { context.rollback(); throw error }
+        }
     }
 }
 
@@ -1647,100 +1673,102 @@ struct NewExerciseDefinition: Equatable {
     /// - Parameter newExercises: 記録と一緒に作る、まだ保存していない種目（AIの提案の承認時だけ使う）。
     ///   種目と運動記録は1回の保存でまとめて確定し、失敗したらどちらも残さない。既定は空で、通常のフォームの動作は変わらない
     static func save(day: Date, entries: [WorkoutEntryDraft], in context: ModelContext, calendar: Calendar = .current, newExercises: [NewExerciseDefinition] = [], persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
-        guard !context.hasChanges else { throw WorkoutCreationV1Error.unsavedContext }
-        guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now), !entries.isEmpty,
-              Set(entries.map(\.exerciseID)).count == entries.count,
-              case let .success(validated) = WorkoutSetDraftEditing.validatedEntries(entries) else {
-            throw WorkoutCreationV1Error.invalidEntries
-        }
-
-        let readContext = ModelContext(context.container)
-        // 新しい種目は、どの記録からも使われ、IDが重複せず、保存済みの種目（アーカイブ済みを含む）と
-        // IDも名前も重ならないことを、保存直前に保存済みの状態と呼び出し元contextの両方で確かめる
-        let newExercisesByID = Dictionary(newExercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        guard newExercisesByID.count == newExercises.count,
-              Set(newExercises.map(\.id)).isSubset(of: Set(entries.map(\.exerciseID))) else {
-            throw WorkoutCreationV1Error.invalidEntries
-        }
-        if !newExercises.isEmpty {
-            let existing = try readContext.fetch(FetchDescriptor<Exercise>()) + context.fetch(FetchDescriptor<Exercise>())
-            let existingIDs = Set(existing.map(\.id))
-            let existingNames = Set(existing.map { NewExerciseDefinition.nameKey($0.name) })
-            for definition in newExercises {
-                guard !existingIDs.contains(definition.id) else { throw WorkoutCreationV1Error.staleDefinition }
-                guard !existingNames.contains(NewExerciseDefinition.nameKey(definition.name)) else {
-                    throw WorkoutCreationV1Error.duplicateExerciseName
-                }
-            }
-        }
-        var liveExercises: [UUID: Exercise] = [:]
-        var insertedExercises: [Exercise] = []
-        for entry in validated {
-            guard !entry.sets.isEmpty,
-                  Set(entry.metricSnapshots.map(\.id)).count == entry.metricSnapshots.count else {
+        return try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutCreationV1Error.unsavedContext }
+            guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now), !entries.isEmpty,
+                  Set(entries.map(\.exerciseID)).count == entries.count,
+                  case let .success(validated) = WorkoutSetDraftEditing.validatedEntries(entries) else {
                 throw WorkoutCreationV1Error.invalidEntries
             }
-            let exerciseID = entry.exerciseID
-            if let definition = newExercisesByID[exerciseID] {
-                // 確認画面に出した定義のまま保存する。定義から作り直したモデルの項目が、確認時のdraftと一致すること
-                let model = definition.makeModel()
-                guard model.name == entry.exerciseName,
-                      Self.sortedSnapshots(model.metrics.filter(\.isActive)) == entry.metricSnapshots else {
-                    throw WorkoutCreationV1Error.staleDefinition
-                }
-                liveExercises[exerciseID] = model
-                insertedExercises.append(model)
-                continue
-            }
-            let matches = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
-            guard matches.count == 1, let live = matches.first, !live.isArchived,
-                  live.name == entry.exerciseName else { throw WorkoutCreationV1Error.staleDefinition }
-            let liveMetricIDs = live.metrics.map(\.id)
-            guard Set(liveMetricIDs).count == liveMetricIDs.count else { throw WorkoutCreationV1Error.staleDefinition }
-            let metrics = Self.sortedSnapshots(live.metrics.filter(\.isActive))
-            guard metrics == entry.metricSnapshots else { throw WorkoutCreationV1Error.staleDefinition }
-            guard live.metrics.allSatisfy({ $0.exercise?.id == live.id }) else { throw WorkoutCreationV1Error.staleDefinition }
-            let localMatches = try context.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
-            guard localMatches.count == 1, let local = localMatches.first, !local.isArchived,
-                  local.name == entry.exerciseName else {
-                throw WorkoutCreationV1Error.staleDefinition
-            }
-            let localMetricIDs = local.metrics.map(\.id)
-            guard Set(localMetricIDs).count == localMetricIDs.count,
-                  Self.sortedSnapshots(local.metrics.filter(\.isActive)) == entry.metricSnapshots else {
-                throw WorkoutCreationV1Error.staleDefinition
-            }
-            liveExercises[exerciseID] = local
-        }
 
-        let workout = Workout(day: day, records: [], calendar: calendar)
-        var records: [ExerciseRecord] = []
-        for (recordIndex, entry) in validated.enumerated() {
-            guard let live = liveExercises[entry.exerciseID] else { throw WorkoutCreationV1Error.staleDefinition }
-            var sets: [SetRecord] = []
-            for (setIndex, draft) in entry.sets.enumerated() {
-                var values: [MetricValue] = []
-                for metric in entry.metricSnapshots {
-                    guard let liveMetric = live.metrics.first(where: { $0.id == metric.id }) else {
+            let readContext = ModelContext(context.container)
+            // 新しい種目は、どの記録からも使われ、IDが重複せず、保存済みの種目（アーカイブ済みを含む）と
+            // IDも名前も重ならないことを、保存直前に保存済みの状態と呼び出し元contextの両方で確かめる
+            let newExercisesByID = Dictionary(newExercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            guard newExercisesByID.count == newExercises.count,
+                  Set(newExercises.map(\.id)).isSubset(of: Set(entries.map(\.exerciseID))) else {
+                throw WorkoutCreationV1Error.invalidEntries
+            }
+            if !newExercises.isEmpty {
+                let existing = try readContext.fetch(FetchDescriptor<Exercise>()) + context.fetch(FetchDescriptor<Exercise>())
+                let existingIDs = Set(existing.map(\.id))
+                let existingNames = Set(existing.map { NewExerciseDefinition.nameKey($0.name) })
+                for definition in newExercises {
+                    guard !existingIDs.contains(definition.id) else { throw WorkoutCreationV1Error.staleDefinition }
+                    guard !existingNames.contains(NewExerciseDefinition.nameKey(definition.name)) else {
+                        throw WorkoutCreationV1Error.duplicateExerciseName
+                    }
+                }
+            }
+            var liveExercises: [UUID: Exercise] = [:]
+            var insertedExercises: [Exercise] = []
+            for entry in validated {
+                guard !entry.sets.isEmpty,
+                      Set(entry.metricSnapshots.map(\.id)).count == entry.metricSnapshots.count else {
+                    throw WorkoutCreationV1Error.invalidEntries
+                }
+                let exerciseID = entry.exerciseID
+                if let definition = newExercisesByID[exerciseID] {
+                    // 確認画面に出した定義のまま保存する。定義から作り直したモデルの項目が、確認時のdraftと一致すること
+                    let model = definition.makeModel()
+                    guard model.name == entry.exerciseName,
+                          Self.sortedSnapshots(model.metrics.filter(\.isActive)) == entry.metricSnapshots else {
                         throw WorkoutCreationV1Error.staleDefinition
                     }
-                    values.append(MetricValue(metric: liveMetric, scaledValue: draft.parsedValues[metric.id] ?? nil))
+                    liveExercises[exerciseID] = model
+                    insertedExercises.append(model)
+                    continue
                 }
-                sets.append(SetRecord(sortOrder: setIndex + 1, values: values))
+                let matches = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
+                guard matches.count == 1, let live = matches.first, !live.isArchived,
+                      live.name == entry.exerciseName else { throw WorkoutCreationV1Error.staleDefinition }
+                let liveMetricIDs = live.metrics.map(\.id)
+                guard Set(liveMetricIDs).count == liveMetricIDs.count else { throw WorkoutCreationV1Error.staleDefinition }
+                let metrics = Self.sortedSnapshots(live.metrics.filter(\.isActive))
+                guard metrics == entry.metricSnapshots else { throw WorkoutCreationV1Error.staleDefinition }
+                guard live.metrics.allSatisfy({ $0.exercise?.id == live.id }) else { throw WorkoutCreationV1Error.staleDefinition }
+                let localMatches = try context.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
+                guard localMatches.count == 1, let local = localMatches.first, !local.isArchived,
+                      local.name == entry.exerciseName else {
+                    throw WorkoutCreationV1Error.staleDefinition
+                }
+                let localMetricIDs = local.metrics.map(\.id)
+                guard Set(localMetricIDs).count == localMetricIDs.count,
+                      Self.sortedSnapshots(local.metrics.filter(\.isActive)) == entry.metricSnapshots else {
+                    throw WorkoutCreationV1Error.staleDefinition
+                }
+                liveExercises[exerciseID] = local
             }
-            records.append(ExerciseRecord(exercise: live, sortOrder: recordIndex, sets: sets))
-        }
-        workout.records = records
-        do {
-            // 新しい種目と運動記録を同じ1回の保存で確定する
-            for exercise in insertedExercises { context.insert(exercise) }
-            context.insert(workout)
-            try persist(context)
-            return workout
-        } catch {
-            // cleanから開始しているので、rollbackで取り消されるのは今回挿入した種目・運動記録だけ
-            context.rollback()
-            throw error
+
+            let workout = Workout(day: day, records: [], calendar: calendar)
+            var records: [ExerciseRecord] = []
+            for (recordIndex, entry) in validated.enumerated() {
+                guard let live = liveExercises[entry.exerciseID] else { throw WorkoutCreationV1Error.staleDefinition }
+                var sets: [SetRecord] = []
+                for (setIndex, draft) in entry.sets.enumerated() {
+                    var values: [MetricValue] = []
+                    for metric in entry.metricSnapshots {
+                        guard let liveMetric = live.metrics.first(where: { $0.id == metric.id }) else {
+                            throw WorkoutCreationV1Error.staleDefinition
+                        }
+                        values.append(MetricValue(metric: liveMetric, scaledValue: draft.parsedValues[metric.id] ?? nil))
+                    }
+                    sets.append(SetRecord(sortOrder: setIndex + 1, values: values))
+                }
+                records.append(ExerciseRecord(exercise: live, sortOrder: recordIndex, sets: sets))
+            }
+            workout.records = records
+            do {
+                // 新しい種目と運動記録を同じ1回の保存で確定する
+                for exercise in insertedExercises { context.insert(exercise) }
+                context.insert(workout)
+                try persist(context)
+                return workout
+            } catch {
+                // cleanから開始しているので、rollbackで取り消されるのは今回挿入した種目・運動記録だけ
+                context.rollback()
+                throw error
+            }
         }
     }
 
@@ -1800,130 +1828,132 @@ enum WorkoutCreationV1Error: LocalizedError {
     }
 
     static func save(day: Date, entries: [WorkoutEntryDraft], in context: ModelContext, calendar: Calendar = .current, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
-        guard !context.hasChanges else { throw WorkoutCreationV2Error.unsavedContext }
-        guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now) else {
-            throw WorkoutCreationV2Error.invalidEntries
-        }
-        guard !entries.isEmpty,
-              Set(entries.map { $0.exercise.id }).count == entries.count else {
-            throw WorkoutCreationV2Error.invalidEntries
-        }
-        guard case let .success(validated) = WorkoutSetDraftEditing.validatedEntries(entries) else {
-            throw WorkoutCreationV2Error.invalidEntries
-        }
+        return try StoreWriteLock.withLock(for: context) {
+            guard !context.hasChanges else { throw WorkoutCreationV2Error.unsavedContext }
+            guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now) else {
+                throw WorkoutCreationV2Error.invalidEntries
+            }
+            guard !entries.isEmpty,
+                  Set(entries.map { $0.exercise.id }).count == entries.count else {
+                throw WorkoutCreationV2Error.invalidEntries
+            }
+            guard case let .success(validated) = WorkoutSetDraftEditing.validatedEntries(entries) else {
+                throw WorkoutCreationV2Error.invalidEntries
+            }
 
-        // 新しいcontextは永続store上の最新定義の照合だけに使う。
-        let readContext = ModelContext(context.container)
-        let freshHistory = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
-        for entry in validated {
-            guard let baseline = entry.historyBaseline,
-                  baseline.metrics == MetricDefinitionSnapshot.activeSorted(entry.exercise.metrics) else {
-                throw WorkoutCreationV2Error.missingReference
-            }
-            let activeIDs = entry.exercise.metrics.filter(\.isActive).map(\.id)
-            guard Set(activeIDs) == Set(baseline.history.keys) else { throw WorkoutCreationV2Error.missingReference }
-            for metricID in activeIDs {
-                let revisions = freshHistory.filter { $0.metricID == metricID }
-                guard Set(revisions.map(\.revision)).count == revisions.count else { throw MetricValueRevisionLinkingError.duplicateRevision }
-                let current = revisions.max(by: { $0.revision < $1.revision }).map { MetricDefinitionHistoryBaseline.latestRevision($0.id) } ?? .noHistory
-                guard baseline.history[metricID] == current else { throw WorkoutCreationV2Error.missingReference }
-            }
-            let exerciseID = entry.exercise.id
-            let latestExercises = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
-            guard latestExercises.count == 1, let latestExercise = latestExercises.first,
-                  latestExercise.name == entry.exercise.name,
-                  !latestExercise.isArchived else { throw WorkoutCreationV2Error.missingReference }
+            // 新しいcontextは永続store上の最新定義の照合だけに使う。
+            let readContext = ModelContext(context.container)
+            let freshHistory = try readContext.fetch(FetchDescriptor<MetricDefinitionRevision>())
+            for entry in validated {
+                guard let baseline = entry.historyBaseline,
+                      baseline.metrics == MetricDefinitionSnapshot.activeSorted(entry.exercise.metrics) else {
+                    throw WorkoutCreationV2Error.missingReference
+                }
+                let activeIDs = entry.exercise.metrics.filter(\.isActive).map(\.id)
+                guard Set(activeIDs) == Set(baseline.history.keys) else { throw WorkoutCreationV2Error.missingReference }
+                for metricID in activeIDs {
+                    let revisions = freshHistory.filter { $0.metricID == metricID }
+                    guard Set(revisions.map(\.revision)).count == revisions.count else { throw MetricValueRevisionLinkingError.duplicateRevision }
+                    let current = revisions.max(by: { $0.revision < $1.revision }).map { MetricDefinitionHistoryBaseline.latestRevision($0.id) } ?? .noHistory
+                    guard baseline.history[metricID] == current else { throw WorkoutCreationV2Error.missingReference }
+                }
+                let exerciseID = entry.exercise.id
+                let latestExercises = try readContext.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == exerciseID }))
+                guard latestExercises.count == 1, let latestExercise = latestExercises.first,
+                      latestExercise.name == entry.exercise.name,
+                      !latestExercise.isArchived else { throw WorkoutCreationV2Error.missingReference }
 
-            let entryMetrics = entry.exercise.metrics.filter(\.isActive)
-            let latestMetrics = latestExercise.metrics.filter(\.isActive)
-            let entryMetricIDs = entryMetrics.map(\.id)
-            let latestMetricIDs = latestMetrics.map(\.id)
-            guard Set(entryMetricIDs).count == entryMetricIDs.count,
-                  Set(latestMetricIDs).count == latestMetricIDs.count else {
-                throw WorkoutCreationV2Error.ambiguousMetric
-            }
-            let byID = Dictionary(uniqueKeysWithValues: entryMetrics.map { ($0.id, MetricDefinitionSnapshot($0)) })
-            guard entryMetrics.count == latestMetrics.count,
-                  latestMetrics.allSatisfy({ byID[$0.id] == MetricDefinitionSnapshot($0) }) else {
-                throw WorkoutCreationV2Error.missingReference
-            }
-        }
-        // 履歴baseline照合後からsaveまでのTOCTOU競合は未解決で、この確認だけでは防げない。
-        let storedExercises = try context.fetch(FetchDescriptor<Exercise>())
-        let storedMetrics = try context.fetch(FetchDescriptor<MetricDefinition>())
-        for entry in validated {
-            guard let storedExercise = storedExercises.first(where: { $0.id == entry.exercise.id }),
-                  storedExercise.name == entry.exercise.name,
-                  !storedExercise.isArchived else { throw WorkoutCreationV2Error.missingReference }
-            let activeMetrics = entry.exercise.metrics.filter(\.isActive)
-            guard Set(activeMetrics.map(\.id)).count == activeMetrics.count else {
-                throw WorkoutCreationV2Error.ambiguousMetric
-            }
-            for metric in activeMetrics {
-                guard let storedMetric = storedMetrics.first(where: { $0.id == metric.id }),
-                      storedMetric.exercise?.id == storedExercise.id,
-                      storedMetric.isActive,
-                      storedMetric.name == metric.name, storedMetric.unit == metric.unit,
-                      storedMetric.allowsDecimal == metric.allowsDecimal,
-                      storedMetric.isRequired == metric.isRequired,
-                      storedMetric.sortOrder == metric.sortOrder else {
+                let entryMetrics = entry.exercise.metrics.filter(\.isActive)
+                let latestMetrics = latestExercise.metrics.filter(\.isActive)
+                let entryMetricIDs = entryMetrics.map(\.id)
+                let latestMetricIDs = latestMetrics.map(\.id)
+                guard Set(entryMetricIDs).count == entryMetricIDs.count,
+                      Set(latestMetricIDs).count == latestMetricIDs.count else {
+                    throw WorkoutCreationV2Error.ambiguousMetric
+                }
+                let byID = Dictionary(uniqueKeysWithValues: entryMetrics.map { ($0.id, MetricDefinitionSnapshot($0)) })
+                guard entryMetrics.count == latestMetrics.count,
+                      latestMetrics.allSatisfy({ byID[$0.id] == MetricDefinitionSnapshot($0) }) else {
                     throw WorkoutCreationV2Error.missingReference
                 }
             }
-        }
-        let history = try context.fetch(FetchDescriptor<MetricDefinitionRevision>())
-        var selected: [UUID: MetricDefinitionRevision] = [:]
-        for metric in validated.flatMap({ $0.exercise.metrics.filter(\.isActive) }) {
-            guard selected[metric.id] == nil else { continue }
-            let revisions = history.filter { $0.metricID == metric.id }
-            guard Set(revisions.map(\.revision)).count == revisions.count else {
-                throw MetricValueRevisionLinkingError.duplicateRevision
-            }
-            if let current = revisions.max(by: { $0.revision < $1.revision }) {
-                guard MetricValueRevisionLinking.matchesSnapshot(metric, revision: current) else { throw MetricValueRevisionLinkingError.snapshotMismatch }
-                selected[metric.id] = current
-            } else {
-                let initial = MetricDefinitionRevision(metricID: metric.id, revision: 1, name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired, sortOrder: metric.sortOrder)
-                selected[metric.id] = initial
-            }
-        }
-
-        let workout = Workout(day: day, records: [], calendar: calendar)
-        var records: [ExerciseRecord] = []
-        var sets: [SetRecord] = []
-        var values: [MetricValue] = []
-        var newRevisions: [MetricDefinitionRevision] = []
-        var links: [MetricValueRevisionLink] = []
-        for (recordIndex, entry) in validated.enumerated() {
-            let recordSets = entry.sets.enumerated().map { setIndex, draft in
-                let setValues = entry.exercise.metrics.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }.map { metric in
-                    let value = MetricValue(metric: metric, scaledValue: draft.parsedValues[metric.id] ?? nil)
-                    return value
+            // 照合からsaveまでは呼び出し元のStoreWriteLockで、別のMeleteの保存と重ならない（協調しない書き込みは防げない）。
+            let storedExercises = try context.fetch(FetchDescriptor<Exercise>())
+            let storedMetrics = try context.fetch(FetchDescriptor<MetricDefinition>())
+            for entry in validated {
+                guard let storedExercise = storedExercises.first(where: { $0.id == entry.exercise.id }),
+                      storedExercise.name == entry.exercise.name,
+                      !storedExercise.isArchived else { throw WorkoutCreationV2Error.missingReference }
+                let activeMetrics = entry.exercise.metrics.filter(\.isActive)
+                guard Set(activeMetrics.map(\.id)).count == activeMetrics.count else {
+                    throw WorkoutCreationV2Error.ambiguousMetric
                 }
-                let set = SetRecord(sortOrder: setIndex + 1, values: setValues)
-                sets.append(set)
-                values.append(contentsOf: setValues)
-                return set
+                for metric in activeMetrics {
+                    guard let storedMetric = storedMetrics.first(where: { $0.id == metric.id }),
+                          storedMetric.exercise?.id == storedExercise.id,
+                          storedMetric.isActive,
+                          storedMetric.name == metric.name, storedMetric.unit == metric.unit,
+                          storedMetric.allowsDecimal == metric.allowsDecimal,
+                          storedMetric.isRequired == metric.isRequired,
+                          storedMetric.sortOrder == metric.sortOrder else {
+                        throw WorkoutCreationV2Error.missingReference
+                    }
+                }
             }
-            records.append(ExerciseRecord(exercise: entry.exercise, sortOrder: recordIndex, sets: recordSets))
-        }
-        workout.records = records
-        newRevisions = selected.values.filter { revision in !history.contains(where: { $0.id == revision.id }) }
+            let history = try context.fetch(FetchDescriptor<MetricDefinitionRevision>())
+            var selected: [UUID: MetricDefinitionRevision] = [:]
+            for metric in validated.flatMap({ $0.exercise.metrics.filter(\.isActive) }) {
+                guard selected[metric.id] == nil else { continue }
+                let revisions = history.filter { $0.metricID == metric.id }
+                guard Set(revisions.map(\.revision)).count == revisions.count else {
+                    throw MetricValueRevisionLinkingError.duplicateRevision
+                }
+                if let current = revisions.max(by: { $0.revision < $1.revision }) {
+                    guard MetricValueRevisionLinking.matchesSnapshot(metric, revision: current) else { throw MetricValueRevisionLinkingError.snapshotMismatch }
+                    selected[metric.id] = current
+                } else {
+                    let initial = MetricDefinitionRevision(metricID: metric.id, revision: 1, name: metric.name, unit: metric.unit, allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired, sortOrder: metric.sortOrder)
+                    selected[metric.id] = initial
+                }
+            }
 
-        do {
-            for revision in newRevisions { context.insert(revision) }
-            context.insert(workout)
-            for value in values {
-                context.insert(value)
-                guard let revision = selected[value.metricID] else { throw MetricValueRevisionLinkingError.missingEntity }
-                links.append(try MetricValueRevisionLinking.register(value: value, revision: revision, in: context))
+            let workout = Workout(day: day, records: [], calendar: calendar)
+            var records: [ExerciseRecord] = []
+            var sets: [SetRecord] = []
+            var values: [MetricValue] = []
+            var newRevisions: [MetricDefinitionRevision] = []
+            var links: [MetricValueRevisionLink] = []
+            for (recordIndex, entry) in validated.enumerated() {
+                let recordSets = entry.sets.enumerated().map { setIndex, draft in
+                    let setValues = entry.exercise.metrics.filter(\.isActive).sorted { $0.sortOrder < $1.sortOrder }.map { metric in
+                        let value = MetricValue(metric: metric, scaledValue: draft.parsedValues[metric.id] ?? nil)
+                        return value
+                    }
+                    let set = SetRecord(sortOrder: setIndex + 1, values: setValues)
+                    sets.append(set)
+                    values.append(contentsOf: setValues)
+                    return set
+                }
+                records.append(ExerciseRecord(exercise: entry.exercise, sortOrder: recordIndex, sets: recordSets))
             }
-            try persist(context)
-            return workout
-        } catch {
-            // clean contextからの同期処理なので、失敗時はrollbackで処理中の変更を戻す。
-            context.rollback()
-            throw error
+            workout.records = records
+            newRevisions = selected.values.filter { revision in !history.contains(where: { $0.id == revision.id }) }
+
+            do {
+                for revision in newRevisions { context.insert(revision) }
+                context.insert(workout)
+                for value in values {
+                    context.insert(value)
+                    guard let revision = selected[value.metricID] else { throw MetricValueRevisionLinkingError.missingEntity }
+                    links.append(try MetricValueRevisionLinking.register(value: value, revision: revision, in: context))
+                }
+                try persist(context)
+                return workout
+            } catch {
+                // clean contextからの同期処理なので、失敗時はrollbackで処理中の変更を戻す。
+                context.rollback()
+                throw error
+            }
         }
     }
 }
