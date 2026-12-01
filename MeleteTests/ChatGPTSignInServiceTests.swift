@@ -714,6 +714,12 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         model.selectedModelSlug = "synthetic-model-b"
         XCTAssertEqual(defaults.string(forKey: ChatGPTConnectionSettingsModel.selectedModelDefaultsKey),
                        "synthetic-model-b")
+        XCTAssertNil(model.chatConfiguration, "送る内容に同意するまでは実際のAIを使わない")
+        XCTAssertTrue(model.needsDataSharingConsent)
+
+        model.grantDataSharingConsent()
+        XCTAssertTrue(defaults.bool(forKey: ChatGPTConnectionSettingsModel.dataSharingConsentDefaultsKey))
+        XCTAssertFalse(model.needsDataSharingConsent)
         XCTAssertEqual(model.chatConfiguration?.model, "synthetic-model-b")
 
         // 一覧から消えたモデルの選択は外す
@@ -731,6 +737,34 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         XCTAssertNil(model.chatConfiguration)
     }
 
+    func testDataSharingConsentPersistsAndCanBeRevoked() async throws {
+        let harness = try makeHarness(browser: .approve(), fixture: try SyntheticRS256Fixture())
+        SignInSyntheticURLProtocol.controller.setModels(.init(body: modelsJSON(listedModels)))
+        let suiteName = "MeleteTests.ChatGPTSettings.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let model = ChatGPTConnectionSettingsModel(service: harness.service, defaults: defaults)
+        model.refresh()
+        XCTAssertFalse(model.hasDataSharingConsent, "初期状態は未同意")
+        XCTAssertFalse(model.needsDataSharingConsent, "未接続なら同意を求めない（デモを出す）")
+
+        model.signIn()
+        try await waitUntilIdle(model)
+        model.selectedModelSlug = "synthetic-model-a"
+        model.grantDataSharingConsent()
+        XCTAssertNotNil(model.chatConfiguration)
+
+        // 保存した同意は、作り直したmodelでも引き継ぐ
+        let reloaded = ChatGPTConnectionSettingsModel(service: harness.service, defaults: defaults)
+        XCTAssertTrue(reloaded.hasDataSharingConsent)
+
+        model.revokeDataSharingConsent()
+        XCTAssertFalse(model.hasDataSharingConsent)
+        XCTAssertFalse(defaults.bool(forKey: ChatGPTConnectionSettingsModel.dataSharingConsentDefaultsKey))
+        XCTAssertNil(model.chatConfiguration, "取り消したら実際のAIを使わない")
+        XCTAssertTrue(model.needsDataSharingConsent, "取り消したら次はもう一度同意を求める")
+    }
+
     func testSettingsModelIsDisabledForIsolatedStoreWithoutTouchingStorage() {
         let model = ChatGPTConnectionSettingsModel.makeProduction(isolatedStoreActive: true, startupFailed: false)
         XCTAssertFalse(model.isEnabled)
@@ -739,6 +773,9 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         model.signIn()
         XCTAssertNil(model.status, "無効なmodelは保存先を読まない")
         XCTAssertEqual(model.activity, .idle)
+        model.grantDataSharingConsent()
+        XCTAssertFalse(model.hasDataSharingConsent, "無効なmodelでは同意を保存しない")
+        XCTAssertFalse(model.needsDataSharingConsent)
     }
 
     func testSettingsModelSignsInAndOutThroughService() async throws {

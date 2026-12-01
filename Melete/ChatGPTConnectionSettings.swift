@@ -27,7 +27,11 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         didSet { persistSelectedModel() }
     }
 
+    // AIへ送る内容の説明に同意したか。同意するまでは実際のAIへ送らない。秘密値ではないのでUserDefaultsに保存する
+    @Published private(set) var hasDataSharingConsent: Bool
+
     static let selectedModelDefaultsKey = "MeleteChatGPTSelectedModelSlug"
+    static let dataSharingConsentDefaultsKey = "MeleteChatGPTDataSharingConsent"
     private let defaults: UserDefaults?
 
     // nilなら操作できない（disabledReasonを表示する）
@@ -41,6 +45,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         self.disabledReason = nil
         self.defaults = defaults
         self.selectedModelSlug = defaults.string(forKey: Self.selectedModelDefaultsKey)
+        self.hasDataSharingConsent = defaults.bool(forKey: Self.dataSharingConsentDefaultsKey)
     }
 
     init(disabledReason: String) {
@@ -48,6 +53,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         self.disabledReason = disabledReason
         self.defaults = nil
         self.selectedModelSlug = nil
+        self.hasDataSharingConsent = false
     }
 
     /// 本番の構成。UIテスト用の隔離ストアや起動エラーのときは保存先を作らずに無効にする
@@ -73,10 +79,28 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         return false
     }
 
-    /// 実際のAIで使うサービスとモデル。接続済みでモデルを選んでいるときだけ返す
+    /// 実際のAIで使うサービスとモデル。接続済みでモデルを選び、送る内容に同意しているときだけ返す
     var chatConfiguration: (service: ChatGPTSignInService, model: String)? {
-        guard let service, isSignedIn, let selectedModelSlug else { return nil }
+        guard let service, isSignedIn, let selectedModelSlug, hasDataSharingConsent else { return nil }
         return (service, selectedModelSlug)
+    }
+
+    /// 接続済みでモデルも選んであり、あとは同意だけが足りない状態か。チャット画面で同意を求めるために使う
+    var needsDataSharingConsent: Bool {
+        service != nil && isSignedIn && selectedModelSlug != nil && !hasDataSharingConsent
+    }
+
+    func grantDataSharingConsent() {
+        // 保存先が無い（無効な）ときは同意できない
+        guard let defaults else { return }
+        defaults.set(true, forKey: Self.dataSharingConsentDefaultsKey)
+        hasDataSharingConsent = true
+    }
+
+    func revokeDataSharingConsent() {
+        guard let defaults else { return }
+        defaults.removeObject(forKey: Self.dataSharingConsentDefaultsKey)
+        hasDataSharingConsent = false
     }
 
     /// モデル一覧を取得する。保存済みの選択が一覧に無ければ選択を外す（使えないモデルへ送らない）
@@ -207,10 +231,25 @@ struct ChatGPTConnectionSettingsView: View {
                 }
             }
             Section("AIに送る内容") {
-                Text("入力文・種目と項目の定義・今日の日付・タイムゾーン・同じ会話の履歴だけを送ります。過去の記録は送りません。")
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("AIの提案は、内容を確認して承認するまで保存しません。")
-                    .fixedSize(horizontal: false, vertical: true)
+                ChatGPTDataSharingDisclosure()
+                LabeledContent("同意") {
+                    Text(model.hasDataSharingConsent ? "同意済み" : "未同意")
+                        .accessibilityIdentifier("melete-ai-consent-status")
+                }
+                if model.hasDataSharingConsent {
+                    Button("同意を取り消す") { model.revokeDataSharingConsent() }
+                        .disabled(!model.isEnabled)
+                        .accessibilityIdentifier("melete-ai-revoke-consent")
+                    Text("取り消すと、次に「チャットで記録」を開いたときにもう一度確認します。進行中の会話は破棄します。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("同意するまでAIへは送信しません。同意は「チャットで記録」の画面で行います。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .formStyle(.grouped)
@@ -309,5 +348,31 @@ struct ChatGPTConnectionSettingsView: View {
         case .unavailable(let error):
             return error.errorDescription ?? "保存先を使えません"
         }
+    }
+}
+
+// AIへ送る内容の説明。チャット画面の同意確認と設定画面の両方で同じ文面を使う。
+// 文面は実際に送っている内容（AIWorkoutChatのリクエスト）と一致させること
+struct ChatGPTDataSharingDisclosure: View {
+    private let items: [(title: String, body: String)] = [
+        ("送信先", "OpenAI（api.openai.com）。ログインしたChatGPTアカウントのプランの利用枠を使います。"),
+        ("目的", "入力した文章から運動記録の候補を作るためです。"),
+        ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
+        ("送らないもの", "過去の記録の値は送りません。"),
+        ("OpenAIでの保存", "応答を保存しないよう指定して送ります（store: false）。OpenAIでの扱いはOpenAIのポリシーに従います。"),
+        ("記録の保存", "AIはデータの書き込み、コマンドの実行、ファイルへのアクセスができません。提案は、確認画面で承認したときだけ保存します。"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(items, id: \.title) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).font(.callout.weight(.semibold))
+                    Text(item.body).font(.callout)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityIdentifier("melete-ai-data-sharing-disclosure")
     }
 }

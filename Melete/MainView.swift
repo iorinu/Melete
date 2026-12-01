@@ -310,17 +310,54 @@ struct MainView: View {
         }
     }
 
-    // 実際のAIは通常V1ストアで、接続済み・モデル選択済みのときだけ使う。それ以外はデモ
+    // 実際のAIは通常V1ストアで、接続済み・モデル選択済み・送る内容に同意済みのときだけ使う。
+    // 同意だけが足りないときは同意の確認を出し、それ以外はデモ
     @ViewBuilder
     private var chatPane: some View {
         Group {
             if storeMode == .v1, let configuration = aiConnection.chatConfiguration {
                 liveChatPane(service: configuration.service, model: configuration.model)
+            } else if storeMode == .v1 && aiConnection.needsDataSharingConsent {
+                dataSharingConsentPane
             } else {
                 chatDemoPane
             }
         }
         .onAppear { aiConnection.refresh() }
+        // 同意を取り消したら、送信中の依頼や確認中の提案を取り消して会話を捨てる（取り消し後に送らないため）
+        .onChange(of: aiConnection.hasDataSharingConsent) { _, consented in
+            guard !consented else { return }
+            liveChat?.presentation.cancel()
+            liveChat = nil
+        }
+    }
+
+    // 初めて実際のAIを使う前に、送る内容を説明して同意を求める。同意するまで会話を作らず、何も送らない
+    private var dataSharingConsentPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("チャットで記録")
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("AIに送る内容を確認してください", systemImage: "hand.raised")
+                        .font(.headline)
+                    ChatGPTDataSharingDisclosure()
+                    Text("同意は、設定（⌘,）の「AI接続」でいつでも取り消せます。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("同意して使う") { aiConnection.grantDataSharingConsent() }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("melete-ai-grant-consent")
+                }
+                .padding(16)
+                .frame(maxWidth: 720, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
+            .padding(28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("melete-ai-consent-pane")
     }
 
     private func liveChatPane(service: ChatGPTSignInService, model: String) -> some View {

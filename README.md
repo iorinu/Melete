@@ -27,7 +27,10 @@ The "チャットで記録" (Record by chat) screen can turn a message such as "
 
 1. Open Settings (⌘,) → "AI接続" (AI connection) and choose "ChatGPTでログイン" (Sign in with ChatGPT). Your browser opens the ChatGPT sign-in page.
 2. After signing in, pick a model in the same settings tab. The list comes from your ChatGPT account.
-3. Open "チャットで記録" and send a message. The AI may ask a follow-up question or show a suggestion on a review screen.
+3. Open "チャットで記録". The first time, it explains what is sent and asks for your consent; nothing is sent until you choose "同意して使う" (Agree and use).
+4. Send a message. The AI may ask a follow-up question or show a suggestion on a review screen.
+
+You can revoke consent under Settings → "AI接続" → "同意を取り消す" (Revoke consent). Revoking cancels and discards the current conversation, and the chat screen asks again the next time you open it.
 
 Until you sign in and select a model, the chat screen shows an offline scripted demo instead. The demo ignores your text, makes no network requests, and uses an in-memory store separate from your workout data.
 
