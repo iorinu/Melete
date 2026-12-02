@@ -11,6 +11,10 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/Models.swift`: SwiftDataモデル、スキーマ、運動記録削除
 - `Melete/MainView.swift`: 履歴・種目画面と保存操作
 - `Melete/Forms.swift`, `Melete/MetricInput.swift`: 入力フォームと数値検証
+- `Melete/StoreWriteLock.swift`: 保存の照合から `save()` までを、プロセスをまたいで1つずつにするロック
+- `Melete/AIWorkout*.swift`: AIチャットの候補検証・確認画面・聞き返し・チャット画面
+- `Melete/AIResponses*.swift`, `Melete/ChatGPT*.swift`: Sign in with ChatGPTによる接続（ログイン・認証情報の保存・モデル一覧・Responses APIへの送信）と設定画面の「AI接続」
+- `docs/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録
 - `MeleteTests/MeleteTests.swift`: 単体テスト
 - `MeleteUITests/WorkoutFlowUITests.swift`: 隔離ストアでの画面フローのテスト
 - `MeleteUITests/WindowProbeSmokeUITests.swift`: 保存操作なしで起動ウィンドウと隔離ストアを確認するスモークテスト
@@ -50,7 +54,8 @@ UIテストを実行するときの注意:
 - ローカルの実データを読み書き・削除したり、初期化したりしないでください。保存や移行を扱う変更は、テスト専用の一時ストアを使ってください。
 - 専用ストア引数が存在するが不正な場合、アプリは起動エラーになります。UIテスト起動時は引数と「隔離ストア使用中」表示・ストアマーカーを必ず確認し、いずれかが欠けていたら操作を中断してください。通常ストアへのfallbackを許可しないでください。
 - 実APIに個人データを送信しないでください。外部接続の検証にはダミーデータを使い、必要な場合もユーザーの明示的な許可なしに実データを送らないでください。
-- AIが提案する変更は、内容を画面で確認し、ユーザーが承認してから適用する設計です。未実装の承認フローを実装済みとして仮定しないでください。
+- AIが提案する変更は、内容を画面で確認し、ユーザーが承認してから適用する設計です。実装済みなのは、チャットでの運動記録の作成（新しい種目1つを含む場合あり）の承認だけです。記録の変更・削除や目標など、それ以外の承認フローは未実装なので、実装済みとして仮定しないでください。
+- 実際のAIへ送るのは、ユーザーが送る内容の説明に同意したあとだけです。送る内容を変える場合は、チャット画面と設定画面の説明（`ChatGPTDataSharingDisclosure`）、README、`docs/ai-conversation-recording.md` も合わせて更新してください。
 - ログ、テストデータ、コミットに個人情報、実記録、認証情報、秘密情報を含めないでください。
 
 ## 保存の排他（対象とする範囲）

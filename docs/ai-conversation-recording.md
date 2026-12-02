@@ -1,10 +1,23 @@
 # 会話から運動記録を作る仕組み（設計メモ）
 
 状態: 設計メモ（ユーザー確認待ち）。実装済み仕様ではない。
-基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/design-doc.md` 第7章（ユーザー確認待ちの設計案）
+基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesRequestBuilder.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTSignInService.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/design-doc.md` 第7章（ユーザー確認待ちの設計案）
 作成日: 2026-11-23
+更新日: 2026-12-02（実サービスへの接続・同意の画面を反映）
 
-このメモは、「今日ベンチプレス60kgで10回3セット」のような会話から運動記録を作る仕組みについて、設計案と現在の実装状況を区別して記録します。候補検証・確認フォーム・聞き返しcoordinator・presentation層は実装され、合成データと擬似providerを使うテストで検証されています。Responses API向けのproviderとHTTP transportの部品もありますが、テストから合成transport・合成endpointで使うだけです。Sign in with ChatGPTのログイン・認証情報の保存・ログアウトは設定画面（⌘,）の「AI接続」から使える形で実装しました。2026-12-01に利用者のMac・アカウントで、Debugビルドから実サービスへのログイン、ログインkeychainへの保存、状態表示、ログアウト（revokeの成功と削除）が正常に動くことを利用者が確認しました（この1回・この環境に限る）。通常サイドバーの「チャットで記録」は、通常V1ストアで起動し、ChatGPTに接続済みで設定からモデルを選んでいるときだけ実際のAI（Responses API）へ送り、それ以外は外部通信をしない固定台本のデモを開きます（1.2節）。実際のAIの提案は確認画面で承認したときだけ、既存の保存境界で通常の記録に保存します。2026-12-01に利用者の環境で、設定画面でのモデル一覧の取得・選択と、実際のAIへの送信・聞き返しの会話（登録済み種目が無いカタログで、AIが種目を補完せずに聞き返すこと）を利用者が確認しました（この1回・この環境に限る）。さらに同日、access tokenの自動更新（1時間以上たってからのモデル一覧の取得）と、AIによる新しい種目の提案・確認画面での表示とスクロール・キャンセル時に何も作られないこと・承認時に種目と記録が保存されることを、利用者が実画面で確認しました（この環境に限る）。登録済みの種目を使う候補を実サービスから確認画面に出す流れは未確認です。以下の全体フローや将来案は確定仕様ではありません。
+このメモは、「今日ベンチプレス60kgで10回3セット」のような会話から運動記録を作る仕組みについて、設計案と現在の実装状況を区別して記録します。候補検証・確認フォーム・聞き返しcoordinator・presentation層は実装され、合成データと擬似providerを使うテストで検証されています。実サービスへの接続（Sign in with ChatGPTによる直接接続）も実装しました。ログイン・認証情報の保存・ログアウトとモデルの選択は、設定画面（⌘,）の「AI接続」から使えます。
+
+通常サイドバーの「チャットで記録」は、通常V1ストアで起動し、ChatGPTに接続済みでモデルを選び、送る内容の説明に同意しているときだけ、実際のAI（Responses API）へ送ります。同意だけがまだなら、送る内容の説明と同意の確認を表示します。未接続・モデル未選択のとき、およびUIテスト用の隔離ストアやV2検証用の起動では、外部通信をしない固定台本のデモを開きます（1.2節）。実際のAIの提案は、確認画面で承認したときだけ、既存の保存境界で通常の記録に保存します。
+
+利用者のMac・アカウントで手動確認した範囲（いずれもその時点・その環境に限る）:
+
+- 2026-12-01: 実サービスへのログイン、ログインkeychainへの保存、状態表示、ログアウト（revokeの成功と削除）
+- 2026-12-01: モデル一覧の取得・選択、実際のAIへの送信、聞き返しの会話（登録済み種目が無いカタログで、AIが種目を補完せずに聞き返すこと）
+- 2026-12-01: access tokenの自動更新（1時間以上たってからのモデル一覧の取得）、AIによる新しい種目の提案・確認画面での表示とスクロール・キャンセル時に何も作られないこと・承認時に種目と記録が保存されること
+- 2026-12-01: 送る内容の説明と同意の画面、設定画面での同意の取り消し
+- 2026-12-02: 登録済みの種目だけの候補が、聞き返しなしに確認画面まで表示されることとキャンセル（承認して保存する流れは未確認）
+
+以下の全体フローや将来案は確定仕様ではありません。
 
 ## 1. 現在の実装状況
 
@@ -15,12 +28,12 @@
 | 通常V1の新規運動記録の保存 | **実装済み**。通常画面の記録フォームから使われる | `MainView.saveWorkout` → `WorkoutCreationV1.save`（`Melete/Models.swift`） |
 | 通常V1の種目新規作成 | **実装済み**。運動記録とは別に、単独で保存する | `MainView.saveExercise` → `ExerciseCreationInContext.save` |
 | V2スキーマ | **実験段階**。`--melete-v2-experimental` を付けた隔離ストアの起動でだけ使う。通常ストアはV1のまま | `StartupRoute`、`MeleteApp`、`MainView.StoreMode.isolatedV2Experimental` |
-| AIへの本番接続・通信 | **通信部品・認証・チャットへの接続を実装。実サービスでの推論・聞き返し・新しい種目の提案と承認・token更新は利用者の環境で確認済み**。Responses API向けのprovider（`AIResponsesChatProvider`）と、固定の本番endpointへ送るHTTP transport（`AIResponsesHTTPTransport`）がある。Sign in with ChatGPTの初回登録（同じ認可試行に結び付いたtoken exchange・固定jwks_uriのJWKSによるID token検証・`chatgpt.tokens.use.direct` scopeの確認）、macOSのログインkeychainへの保存（iCloud同期なし。署名不要の方式として利用者と合意）、revokeを先に試すログアウトは実装し、設定画面の「AI接続」から使える。access tokenは期限まで5分以内のときだけrefresh grantで更新し、置き換え後のrefresh tokenと一緒に保存する（実サービスでの更新は2026-12-01に利用者の環境で確認済み）。チャットの送信ごとに有効なaccess token（必要なら更新済み）を取り出してResponses transportへ渡す（`ChatGPTCredentialedResponsesTransport`）。モデルは設定画面で公式のモデル一覧（`GET https://api.openai.com/v1/models`、visibilityが"list"のもの）から選ぶ。自動テストは合成endpoint・合成鍵・メモリ上のstoreだけを使う。実サービス・ログインkeychainでのログイン〜ログアウトは2026-12-01に利用者の環境で1回だけ手動確認済み。実サービスでのモデル一覧・推論・聞き返しは2026-12-01に1回確認済み（モデル一覧は256KBを超えたため受信上限を8MBにした。Responsesの応答にContent-Typeが無かったため、Content-Type無しの200応答だけ受け入れ、中身は厳格なSSE解析で検証する形に利用者と合意して変更した）。失敗時はチャット画面に原因の種類（値を含まない）を表示する。公式資料（Errors and recovery）に従い、HTTP 400・401・403・429・5xx、response.failedのerror.code（subscription_sharing_*）、refreshの400・401拒否を、未ログイン・再ログインが必要・利用上限・一時的に利用不可・このアカウントでは使えない・モデルや依頼が使えない、の固定文言に分けて表示する（`ChatGPTWorkoutChatProvider`）。どの場合も認証情報は自動で消さず、自動の再試行もしない。実サービスでのrefreshと、新しい種目を含む候補の確認・キャンセル・承認は2026-12-01に利用者の環境で確認済み。登録済みの種目だけの候補は、2026-12-02に利用者の環境で、聞き返しなしに確認画面まで表示されることとキャンセルを確認済み（承認して保存する流れは未確認） | `AIWorkoutChatCoordinator.swift`、`AIResponsesChatProvider.swift`、`AIResponsesHTTPTransport.swift`、`ChatGPTSignInService.swift`、`ChatGPTCredentialStore.swift`、`ChatGPTConnectionSettings.swift`、`ChatGPTModelList.swift`、`ChatGPTResponsesConnection.swift`、`MeleteTests/AIResponsesChatProviderTests.swift`、`MeleteTests/AIResponsesHTTPTransportTests.swift`、`MeleteTests/ChatGPTSignInServiceTests.swift` |
+| AIへの本番接続・通信 | **通信部品・認証・チャットへの接続を実装。実サービスでの推論・聞き返し・新しい種目の提案と承認・token更新は利用者の環境で確認済み**。Responses API向けのprovider（`AIResponsesChatProvider`）と、固定の本番endpointへ送るHTTP transport（`AIResponsesHTTPTransport`）がある。Sign in with ChatGPTの初回登録（同じ認可試行に結び付いたtoken exchange・固定jwks_uriのJWKSによるID token検証・`chatgpt.tokens.use.direct` scopeの確認）、macOSのログインkeychainへの保存（iCloud同期なし。署名不要の方式として利用者と合意）、revokeを先に試すログアウトは実装し、設定画面の「AI接続」から使える。access tokenは期限まで5分以内のときだけrefresh grantで更新し、置き換え後のrefresh tokenと一緒に保存する（実サービスでの更新は2026-12-01に利用者の環境で確認済み）。チャットの送信ごとに有効なaccess token（必要なら更新済み）を取り出してResponses transportへ渡す（`ChatGPTCredentialedResponsesTransport`）。モデルは設定画面で公式のモデル一覧（`GET https://api.openai.com/v1/models`、visibilityが"list"のもの）から選ぶ。自動テストは合成endpoint・合成鍵・メモリ上のstoreだけを使う。実サービス・ログインkeychainでのログイン〜ログアウトは2026-12-01に利用者の環境で1回だけ手動確認済み。実サービスでのモデル一覧・推論・聞き返しは2026-12-01に1回確認済み（モデル一覧は256KBを超えたため受信上限を8MBにした。Responsesの応答にContent-Typeが無かったため、Content-Type無しの200応答だけ受け入れ、中身は厳格なSSE解析で検証する形に利用者と合意して変更した）。失敗時はチャット画面に原因の種類（値を含まない）を表示する。公式資料（Errors and recovery）に従い、HTTP 400・401・403・429・5xx、response.failedのerror.code（subscription_sharing_*）、refreshの400・401拒否を、未ログイン・再ログインが必要・利用上限・一時的に利用不可・このアカウントでは使えない・モデルや依頼が使えない、の固定文言に分けて表示する（`ChatGPTWorkoutChatProvider`）。設定画面でモデル一覧の取得に失敗したときも、同じ分類で次にすることを表示する（`ChatGPTConnectionSettingsModel.modelListMessage`）。どの場合も認証情報は自動で消さず、自動の再試行もしない。実サービスでのrefreshと、新しい種目を含む候補の確認・キャンセル・承認は2026-12-01に利用者の環境で確認済み。登録済みの種目だけの候補は、2026-12-02に利用者の環境で、聞き返しなしに確認画面まで表示されることとキャンセルを確認済み（承認して保存する流れは未確認） | `AIWorkoutChatCoordinator.swift`、`AIResponsesChatProvider.swift`、`AIResponsesHTTPTransport.swift`、`ChatGPTSignInService.swift`、`ChatGPTCredentialStore.swift`、`ChatGPTConnectionSettings.swift`、`ChatGPTModelList.swift`、`ChatGPTResponsesConnection.swift`、`MeleteTests/AIResponsesChatProviderTests.swift`、`MeleteTests/AIResponsesHTTPTransportTests.swift`、`MeleteTests/ChatGPTSignInServiceTests.swift` |
 | 聞き返しcoordinator・presentation層 | **実装済み**。質問・回答履歴・送信状態・候補への接続を管理する。合成providerとmemory-only storeを使う合成テストで検証済み | `AIWorkoutChatCoordinator.swift`、`AIWorkoutChatPresentation.swift`、`MeleteTests/AIWorkoutChatCoordinatorTests.swift`、`MeleteTests/AIWorkoutChatPresentationTests.swift` |
 | 構造化候補の検証・確認フォーム・承認 | **実装済み**。候補を検証してreviewを作り、数値を確認・修正して明示承認した場合だけ通常V1保存境界へ渡す。合成データのテストで検証済み | `AIWorkoutProposal.swift`、`AIWorkoutProposalReviewForm.swift`、`MeleteTests/AIWorkoutProposalTests.swift`、`MeleteTests/AIWorkoutProposalReviewFormTests.swift` |
-| チャット画面 | **実装済み。通常画面からはデモとしてだけ開く**。実際のAIのproviderで構築する経路はない | `AIWorkoutChatView.swift`、`MainView.swift` |
-| 通常サイドバーのチャット操作 | **接続状態で切り替え**。通常V1ストアで、ChatGPTに接続済みかつモデル選択済みなら実際のAIへ送るチャット（通常ストアのcontext、承認時だけ通常の記録へ保存）、それ以外は外部通信なしの固定台本デモ（1.2節）を開く。実際のAIでの動作は未検証 | `MainView.swift` の `chatPane`・`liveChatPane`・`chatDemoPane`、`ChatGPTResponsesConnection.swift`、`AIWorkoutChatView.swift` の `AIWorkoutChatDemoSession` |
-| 実画面と実サービスを組み合わせた動作 | **未検証**。合成テストの結果を本番providerや通常画面からの操作の検証とは扱わない | 上記各テスト、`MainView.swift` |
+| チャット画面 | **実装済み**。実際のAIへ送る会話（`ChatGPTWorkoutChatSession` で構築）と、固定台本のデモの両方で使う | `AIWorkoutChatView.swift`、`MainView.swift`、`ChatGPTResponsesConnection.swift` |
+| 通常サイドバーのチャット操作 | **接続状態と同意で切り替え**。通常V1ストアで、ChatGPTに接続済み・モデル選択済み・送る内容に同意済みなら実際のAIへ送るチャット（通常ストアのcontext、承認時だけ通常の記録へ保存）、同意だけが無ければ送る内容の説明と同意の確認、それ以外は外部通信なしの固定台本デモ（1.2節）を開く。同意は設定画面で取り消せ、取り消すと進行中の会話を取り消して破棄する。実画面での動作は冒頭の範囲で利用者が確認済み | `MainView.swift` の `chatPane`・`dataSharingConsentPane`・`liveChatPane`・`chatDemoPane`、`ChatGPTConnectionSettings.swift`、`ChatGPTResponsesConnection.swift`、`AIWorkoutChatView.swift` の `AIWorkoutChatDemoSession` |
+| 実画面と実サービスを組み合わせた動作 | **一部を手動確認済み**（冒頭の範囲）。合成テストの結果を、本番providerや通常画面からの操作の検証とは扱わない。登録済みの種目だけの候補を承認して保存する流れと、実サービスでの失敗時の表示は未確認 | 上記各テスト、`MainView.swift` |
 | 種目の新規作成と運動記録の同時保存（原子性） | **AIの候補の承認に限り実装**（5章）。候補に新しい種目の定義を1つまで含められ、承認時に `WorkoutCreationV1.save(newExercises:)` で種目と記録を1回の保存でまとめて確定する。通常フォームの種目作成（`ExerciseCreationInContext`）と記録の保存は従来どおり別々。合成テストと、利用者の環境での実画面の確認（2026-12-01）済み | `WorkoutCreationV1`、`AIWorkoutProposal.swift`、`MeleteTests/AIWorkoutProposalNewExerciseTests.swift` |
 
 ### 1.1 通常V1の保存境界 `WorkoutCreationV1.save` が既に行っていること
@@ -37,7 +50,7 @@ AIの候補を保存するときに再利用を目指す部分なので、現行
 
 ### 1.2 通常画面のチャットのデモ（現行コード）
 
-「チャットで記録」を開くと、画面に「デモ（合成AI・外部通信なし）」と表示したうえで、既存の `AIWorkoutChatView` を開きます。実際のAIの動作ではありません。
+「チャットで記録」を開いたとき、ChatGPTに未接続かモデルが未選択なら（UIテスト用の隔離ストアやV2検証用の起動でも）、画面に「デモ（合成AI・外部通信なし）」と表示したうえで、既存の `AIWorkoutChatView` を開きます。実際のAIの動作ではありません。
 
 - **保存先**: `AIWorkoutChatDemoSession.make` が毎回新しく作る、memory-onlyのV1 storeだけです。このfactoryは外からcontainerを受け取りません。通常ストアやV2検証用ストアのcontext・種目は参照しません。チャット画面の `modelContainer` 環境もデモのcontainerに差し替えます。V2検証用の起動でも同じV1形式のデモ用メモリを使い、V2としては保存しません。
 - **台本**: 外部通信はしません。入力文も解釈しません。新しい会話には固定の質問を返し、その回答には固定の合成種目と固定の合成値の候補を返します。日付は依頼時の今日です。候補の形式は現行の `createWorkout` で、通常の候補と同じ検証を通ります。入力した数値が候補に反映されないことを画面に表示します。
@@ -47,7 +60,7 @@ AIの候補を保存するときに再利用を目指す部分なので、現行
 
 ## 2. 全体の流れ
 
-以下は `docs/design-doc.md` の設計案を説明する概念フローです。通常画面から開けるのは固定台本のデモ（1.2節）だけで、実サービスへの接続は配線・認証とも未実装のため、現行アプリで実際のAIを使ってこの一連の操作を利用できるという意味ではありません。
+以下は `docs/design-doc.md` の設計案を説明する概念フローです。現行アプリでは、接続・モデル選択・同意が済んでいれば、この流れ（送信・聞き返し・検証・確認画面・承認時の再検証と保存）を実際のAIで使えます。ただし細部は現行実装と異なります。たとえば現行は依頼内容で送る種目を絞らず、アーカイブしていない種目と項目の定義をすべて送ります（7章の2）。
 
 例として、利用者が「今日ベンチプレス60kgで10回3セット」と入力した場合を考えます。
 
@@ -127,7 +140,7 @@ sequenceDiagram
 | 日付 | 「今日」「昨日」をどのローカル日付と解釈したか。未来の日付は受け付けない |
 | 曖昧さ | 当てはまる種目が複数ある、セット数がはっきりしない、など |
 
-値・日付・実在などは候補からreviewを作る時点で検証され、承認時にもreviewの修正値を含めて `WorkoutCreationV1.save` の境界で再検証されます。この経路はコードと合成テストで実装済みです。実サービスからの候補受信は、provider・transportの部品はあるものの認証と通常画面への配線が未実装で、実サービスとの相互運用も未確認です。
+値・日付・実在などは候補からreviewを作る時点で検証され、承認時にもreviewの修正値を含めて `WorkoutCreationV1.save` の境界で再検証されます。この経路はコードと合成テストで実装済みで、実サービスから受け取った候補でも、確認画面の表示・キャンセル・承認（新しい種目を含む候補）を利用者の環境で確認しています（冒頭の範囲）。
 
 ### 3.3 聞き返すケース
 
@@ -142,28 +155,29 @@ sequenceDiagram
 
 ### 4.1 AIにできること・できないこと
 
-- **設計案**ではAIは「候補を返す」だけとし、記録DBへの直接書き込み、任意のファイル操作、コマンド実行を許可しないことを目指します（design-doc 7.2節）。Responses API向けproviderの部品はありますが実サービスへは接続しておらず、この権限制御はまだ適用・検証されていません。
-- 候補reviewの保存経路は明示承認を経る実装ですが、実サービスへの接続（認証・通常画面への配線）は未実装です。
-- **権限の境界は未検証です。** プロンプトで禁止するだけでは境界とみなしません。design-doc 7.2節に書いたとおり、接続方式が持つ制限を実際に適用・検証できない場合は、連携を有効にしません。
+- **設計案**ではAIは「候補を返す」だけとし、記録DBへの直接書き込み、任意のファイル操作、コマンド実行を許可しないことを目指します（design-doc 7.2節）。
+- **直接接続（現行）**: Responses APIへのリクエストには、モデル名・`store: false`・ストリーミングの指定・指示文・依頼の内容だけを入れ、tools（関数呼び出し・ファイル・コマンドなど）は渡しません。AIの出力は文字列として受け取り、アプリが候補として検証します。記録DBへの書き込みは、確認画面で利用者が承認したときに、アプリの保存境界からだけ行います（`AIResponsesRequestBuilder.swift`、`AIWorkoutProposal.swift`）。
+- **Codex CLI経由**は未実装です。design-doc 7.2節が求めるサンドボックス・権限制御は、適用も検証もしていません。
+- プロンプトで禁止するだけでは境界とみなしません。直接接続の境界は、AIに操作の手段（tools）を渡さないことと、アプリ側の検証・承認で作っています。接続方式が持つ制限を実際に適用・検証できない場合は、連携を有効にしません（design-doc 7.2節）。
 
 ### 4.2 ログ・秘密情報・外部送信の同意
 
 - 送信内容、AIの出力、実際の記録を、アプリのログ・テストデータ・コミットに含めません。認証情報も同様です。
-- 外部へ送る情報の種類と目的を、初回利用時などに利用者へ説明し、同意を得てから送る設計とします。説明の場所と方法は未決です（design-doc 7.2節の2、12章の8）。
+- 外部へ送る情報の種類と目的は、初めて実際のAIを使うときにチャット画面で説明し、利用者が「同意して使う」を押してから送ります（実装済み）。同じ説明を設定画面にも置き、そこで同意を取り消せます。送る内容を将来変えたときに同意を取り直す仕組みはありません（利用者と合意）。
 - 開発中の動作確認ではダミーデータを使います。実データを外部に送る確認は、利用者の明示的な許可を得てから行います。
 
 ### 4.3 二重実行・競合・複数変更
 
 - **二重実行**: 実装はリクエストIDごとにreviewを一元管理し、同一coordinatorインスタンス内で同じIDの応答からreviewを重複作成せず、保存成功後の再承認も拒否します。保存中の再入も拒否されます。ただし保証は同一アプリセッション内の同じcoordinatorインスタンスに限られ、複数coordinator間や再起動後の再送は防ぎません。別IDなら内容が同じでも別依頼として保存できます。ネットワークの自動再試行で同じ送信を続ける場合にIDを再利用する責務はprovider側に残っています。現行の `AIResponsesChatProvider` と `AIResponsesHTTPTransport` に自動再試行はありません。
 - **競合**: 確認画面を開いている間に種目名や項目定義が変わった場合は保存せず、もう一度確認してもらいます。現行の `WorkoutCreationV1.save` は、こうした変化を `staleDefinition` として拒否します。
-- **複数変更の原子性**: 1回の承認に複数の変更が含まれる場合は、全部保存するか、何も保存しないかのどちらかにします。現行の `WorkoutCreationV1.save` は、1回の運動記録に含まれる複数の種目・セットをまとめて保存し、失敗時に `rollback` します。一方、種目の作成と記録を一緒に保存する仕組みはありません（5章）。
+- **複数変更の原子性**: 1回の承認に複数の変更が含まれる場合は、全部保存するか、何も保存しないかのどちらかにします。現行の `WorkoutCreationV1.save` は、1回の運動記録に含まれる複数の種目・セットをまとめて保存し、失敗時に `rollback` します。AIの候補の承認では、新しい種目の作成と記録も1回の保存でまとめて確定します（5章）。
 
 ### 4.4 失敗したとき
 
 - 検証・保存のどこかで失敗した場合は保存せず、成功とも表示しません。理由を表示します。
 - 保存に失敗したときは、利用者が入力した会話や確認中の候補を消さずに、やり直せるようにする方針です（design-doc 9章）。
 
-## 5. 将来案: 未登録の種目と記録を一緒に承認する
+## 5. 未登録の種目と記録を一緒に承認する（AIの候補に限り実装済み）
 
 design-doc の FR-09 と 7.2節の例にある構想です。**AIの候補の承認に限り実装しました（2026-12-01）。合成テストに加え、利用者の環境で実サービスからの提案・確認画面・キャンセル・承認を確認済みです。** 利用者と合意した範囲: 1回の候補で新しく作れる種目は1つまで、確認画面では新しい種目の定義（名前・項目・単位・整数/小数・必須/任意）を表示するだけで編集できない、既存の種目（アーカイブ済みを含む）と同じ名前なら拒否する（前後の空白を除き、英字の大文字・小文字を区別しない）。
 
@@ -186,19 +200,19 @@ flowchart TD
 
 ## 6. AIの接続方式について
 
-Codex CLI経由とChatGPTへの直接接続は `docs/design-doc.md` 7.1節にある設計案のままで、どちらも接続方式としては実装されていません。現行コードにはResponses API向けのprovider・HTTP transportの部品と、設定画面から使うSign in with ChatGPTのログイン・保存・ログアウトがありますが、tokenのrefreshとチャットのAI送信への配線は合成テストだけで確認済みで、実サービスでのrefresh・推論は未確認です。利用条件・認証・安全な権限制御を含め、実現方法は確定していません。このメモでは料金や利用条件を推測・判断しません。
+`docs/design-doc.md` 7.1節の2つの方式のうち、Sign in with ChatGPTによる直接接続（Responses API）を実装しました。ログイン・保存・ログアウト・tokenの更新・モデル一覧・推論は、利用者の環境で確認済みです（冒頭の範囲）。Codex CLI経由は未実装で、設定で接続方式を選ぶ機能もありません。直接接続は利用者自身のChatGPTプランの利用枠を使います。このメモでは料金や利用条件を推測・判断しません。
 
 構造化候補の検証・確認画面・保存は接続方式に依存させず、共通の仕組みにする方針です（design-doc 4章「AIアダプター」）。
 
 ## 7. 未決事項
 
 1. **確認画面での編集**: 数値の修正は実装済みで、承認時に再検証します。日付・種目・セット数は画面から変更できません。将来、編集対象を増やすかは未決です。
-2. **送信対象の範囲**: 種目・項目の定義をすべて送るか、依頼文から候補を絞って送るか。過去の記録を送る必要がある依頼をどう扱うか。
-3. **構造化候補の形式**: JSON Schema、ツール呼び出しなどのどれを使うか。接続方式ごとに対応状況が違う場合にどうするか。
-4. **種目・項目の指定方法**: IDで指定してもらうか、名前で指定してもらいアプリが照合するか。
-5. **日付の解釈**: 「今日」「昨日」「先週の月曜」などを、AIとアプリのどちらで暦日に変換するか。
+2. **送信対象の範囲**: 現行は依頼内容で絞らず、アーカイブしていない種目と項目の定義（名前・単位・ID・小数を使うか・必須か）をすべて送り、過去の記録は送らない。依頼文から候補を絞って送るか、過去の記録を送る必要がある依頼をどう扱うかは未決。
+3. **構造化候補の形式**: 現行は指示文でJSONの形を指定し、応答の文字列をアプリが解析・検証する。JSON Schema（Structured Outputs）やツール呼び出しに移すか、接続方式ごとに対応状況が違う場合にどうするかは未決。
+4. **種目・項目の指定方法**: 現行はアプリが送ったIDで指定してもらう（新しい種目の項目は、候補内の番号で指定する）。名前で指定してもらいアプリが照合する方式に変えるかは未決。
+5. **日付の解釈**: 現行は依頼時の日付とタイムゾーンを送り、AIが暦日に変換した値をアプリが検証する（未来の日付は拒否）。アプリ側で変換する方式に変えるかは未決。
 6. **二重実行の拡張**: 現在の同一coordinator・同一セッション内の制御を、複数coordinatorやアプリ再起動をまたぐ場合にも拡張する必要があるか。永続化する場合はデータモデル・移行も含めて検討する。
 7. **1回の会話に複数の運動記録や他の操作が混ざる場合**: 例えば体重と運動記録。分けて承認するか、まとめて承認するか。
 8. **V2の扱い**: V2が通常ストアに採用された場合、AI経由の保存はV2の保存境界（`WorkoutWritingServiceV2` など）を使うことになるか。現時点のV2は隔離ストアだけで使う実験段階のため、このメモはV1の保存境界を前提にしている。
-9. **種目作成と記録を一緒に保存する境界**: 5章の将来案をどの単位で設計するか。
-10. **送信内容の説明と同意の方法**: 初回だけにするか、送信のたびに示すか。設定画面に何を置くか。
+9. **種目作成と記録を一緒に保存する境界**: AIの候補では1回に1種目まで実装した（5章）。通常のフォームにも広げるか、1回に複数の種目を作れるようにするかは未決。
+10. **送信内容の説明と同意の方法**（決定済み）: 初めて実際のAIを使うときにチャット画面で説明して同意を求め、設定画面にも同じ説明と同意の取り消しを置く。送る内容を変えたときの同意の取り直しはしない（利用者と合意）。
