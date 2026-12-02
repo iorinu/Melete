@@ -115,14 +115,55 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
                 if let selected = self?.selectedModelSlug, !options.contains(where: { $0.slug == selected }) {
                     self?.selectedModelSlug = nil
                 }
-            } catch let error as ChatGPTModelListError {
-                self?.modelMessage = error.errorDescription
-            } catch let error as ChatGPTSignInError {
-                self?.modelMessage = error.errorDescription
             } catch {
-                self?.modelMessage = ChatGPTModelListError.transportFailed.errorDescription
+                self?.modelMessage = Self.modelListMessage(for: error)
             }
             self?.isLoadingModels = false
+        }
+    }
+
+    /// モデル一覧の取得に失敗したときの表示。チャットと同じ分類（ChatGPTWorkoutChatProvider.classify）を使い、
+    /// 利用者が次にすることを示す。原因の切り分けのため、最後に種類（HTTPのstatus codeなど）を添える。
+    /// 応答本文・トークン・ヘッダーは含めない
+    static func modelListMessage(for error: Error) -> String {
+        let failure: AIWorkoutChatServiceFailure?
+        let reason: String?
+        switch error {
+        case let error as ChatGPTModelListError:
+            reason = error.diagnosticCode
+            switch error {
+            case .unexpectedStatus(let status?):
+                failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: nil,
+                                                               httpDiagnostic: .httpStatus(status))
+            case .timedOut, .transportFailed:
+                return "ChatGPTに接続できませんでした。ネットワークを確認し、時間をおいてから「一覧を更新」を押してください（理由: \(error.diagnosticCode)）。"
+            case .noSelectableModel:
+                return "このChatGPTアカウントで選べるモデルがありませんでした。"
+            default:
+                failure = nil
+            }
+        case let error as ChatGPTSignInError:
+            reason = nil
+            failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: error, httpDiagnostic: nil)
+            if failure == nil { return error.errorDescription ?? "モデル一覧を取得できませんでした。" }
+        default:
+            reason = nil
+            failure = nil
+        }
+        let suffix = reason.map { "（理由: \($0)）" } ?? ""
+        switch failure {
+        case .notSignedIn:
+            return "ChatGPTにログインしていません。「ChatGPTでログイン」からログインしてください。" + suffix
+        case .signInRequired:
+            return "ChatGPTへの接続が無効になっています。ログアウトしてから、ログインし直してください。" + suffix
+        case .usageLimitReached:
+            return "ChatGPTの利用上限に達しました。ChatGPTの設定の「使用状況」（chatgpt.com/settings/usage）で確認してください。" + suffix
+        case .temporarilyUnavailable:
+            return "ChatGPTが一時的に利用できません。時間をおいてから「一覧を更新」を押してください。" + suffix
+        case .notAvailableForAccount:
+            return "このChatGPTアカウントでは、このアプリからChatGPTプランを利用できません。" + suffix
+        case .unsupportedRequest, nil:
+            return "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。" + suffix
         }
     }
 
