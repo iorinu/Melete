@@ -114,7 +114,7 @@ final class AIWorkoutProposalTests: XCTestCase {
 
     // MARK: - 送信用カタログ
 
-    func testCatalogContainsOnlyExerciseNamesAndActiveMetricDefinitionsWithoutRecords() throws {
+    func testCatalogContainsActiveMetricDefinitionsAndOnlyRecentRecords() throws {
         let fixture = try makeFixture()
         let inactive = MetricDefinition(name: "無効項目", unit: "m", allowsDecimal: true, isRequired: false, sortOrder: 3)
         inactive.isActive = false
@@ -123,15 +123,21 @@ final class AIWorkoutProposalTests: XCTestCase {
         archived.isArchived = true
         fixture.context.insert(archived)
         try fixture.context.save()
-        // 既存の記録があってもカタログには含まれないことを確かめる
+        // 直近（今日を含む14日）より前の記録は含まれず、直近の記録は含まれることを確かめる
         var entry = WorkoutEntryDraft(exercise: fixture.exercise)
         entry.sets[0].values = [fixture.weight.id: "123.5", fixture.reps.id: "7"]
-        _ = try WorkoutCreationV1.save(day: .now, entries: [entry], in: fixture.context)
+        _ = try WorkoutCreationV1.save(day: Calendar.current.date(byAdding: .day, value: -20, to: .now)!, entries: [entry], in: fixture.context)
+        var recentEntry = WorkoutEntryDraft(exercise: fixture.exercise)
+        recentEntry.sets[0].values = [fixture.weight.id: "45.5", fixture.reps.id: "9"]
+        let recent = try WorkoutCreationV1.save(day: .now, entries: [recentEntry], in: fixture.context)
 
         let catalog = try AIWorkoutCatalog.make(in: fixture.context)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: catalog.requestPayloadJSON()) as? [String: Any])
 
-        XCTAssertEqual(Set(json.keys), ["exercises"])
+        XCTAssertEqual(Set(json.keys), ["exercises", "recentWorkouts", "recentWorkoutsTruncated"])
+        let recentWorkouts = try XCTUnwrap(json["recentWorkouts"] as? [[String: Any]])
+        XCTAssertEqual(recentWorkouts.map { $0["id"] as? String }, [recent.id.uuidString], "直近の記録だけを送る")
+        XCTAssertEqual(Set(try XCTUnwrap(recentWorkouts.first).keys), ["id", "day", "records"], "比較用のスナップショットは送らない")
         let exercises = try XCTUnwrap(json["exercises"] as? [[String: Any]])
         XCTAssertEqual(exercises.count, 1)
         let exercise = try XCTUnwrap(exercises.first)
@@ -144,7 +150,8 @@ final class AIWorkoutProposalTests: XCTestCase {
             XCTAssertEqual(Set(metric.keys), ["id", "name", "unit", "allowsDecimal", "isRequired"])
         }
         let text = try XCTUnwrap(String(data: catalog.requestPayloadJSON(), encoding: .utf8))
-        XCTAssertFalse(text.contains("123.5"))
+        XCTAssertFalse(text.contains("123.5"), "直近より前の記録の値は送らない")
+        XCTAssertTrue(text.contains("45.5"))
         XCTAssertFalse(text.contains("無効項目"))
         XCTAssertFalse(text.contains("合成アーカイブ種目"))
     }
@@ -598,7 +605,7 @@ final class AIWorkoutProposalTests: XCTestCase {
     func testRejectsUnsupportedKind() throws {
         let fixture = try makeFixture()
         try assertRejected(fixture, .unsupportedKind) {
-            try proposalData(kind: "deleteWorkout", entries: [["exerciseID": fixture.exercise.id.uuidString, "sets": standardSets(fixture)]])
+            try proposalData(kind: "renameExercise", entries: [["exerciseID": fixture.exercise.id.uuidString, "sets": standardSets(fixture)]])
         }
     }
 

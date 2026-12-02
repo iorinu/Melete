@@ -2,6 +2,8 @@ import SwiftData
 import SwiftUI
 
 private let aiReviewUnexpectedErrorMessage = "保存処理中にエラーが発生しました。記録を確認してください。"
+// 既存の運動記録の変更を承認したときに、確認後に対象が変わっていて保存・削除できなかった場合の文言
+private let aiReviewChangedAfterReviewMessage = "対象の運動記録が確認後に変更されたため、保存・削除しませんでした。キャンセルして、もう一度依頼してください。"
 
 // AIの記録候補を確認・修正し、承認したときだけ保存する画面。
 // AIへの接続は未実装で、現在この画面を開くのは通常画面のチャットのデモ（デモ用memory storeのみ）だけ。将来の接続画面が
@@ -35,12 +37,16 @@ private enum AIReviewFormStyle {
         // 修正後の値に問題があれば保存を試みない（保存境界でも同じ検証をするが、ここで先に止めて理由を示す）
         if let message = session.review.validationMessage() { return .failed(message) }
         do {
-            let workout = try session.approve(in: context, persist: persist)
-            return .saved(workoutID: workout.id)
+            let workoutID = try session.commit(in: context, persist: persist)
+            return .saved(workoutID: workoutID)
         } catch {
             // 既知のドメインエラーだけ説明し、それ以外の本文は表示しない。
             if let error = error as? AIWorkoutProposalReviewError {
                 return .failed(error.localizedDescription)
+            }
+            // 既存の運動記録の変更で、通常画面と同じ保存境界が「確認後に変わった」と拒否した場合
+            if session.review.change != nil, error is WorkoutValueEditError || error is WorkoutSetDeletionError {
+                return .failed(aiReviewChangedAfterReviewMessage)
             }
             return .failed(aiReviewUnexpectedErrorMessage)
         }
@@ -82,8 +88,8 @@ private enum AIReviewFormStyle {
         let validationMessage = review.validationMessage()
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("AIの記録候補を確認").font(.system(.title, design: .rounded).weight(.bold))
-                Text("内容を確認し、必要なら数値を直してください。「承認して保存」を押したときだけ記録します。日付・種目・セット数と、新しく作る種目の定義はこの画面では変更できません。")
+                Text(titleText).font(.system(.title, design: .rounded).weight(.bold))
+                Text(descriptionText)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let notice {
@@ -97,6 +103,9 @@ private enum AIReviewFormStyle {
             // （セット数が多いと画面の高さに収まらず、ボタンを押せなくなるため）
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let change = review.change {
+                        changeSummary(change)
+                    } else {
                     // 新しく作る種目はFormの外に置く。macOSのFormの列配置に長い説明文を入れると、列が広がって画面からはみ出すため
                     if let newExercise = review.newExercise {
                         newExerciseSummary(newExercise)
@@ -114,6 +123,7 @@ private enum AIReviewFormStyle {
                         }
                     }
                     .disabled(!isEditable)
+                    }
                 }
                 // スクロールバーと入力欄が重ならないよう、右側に少し余白を取る
                 .padding(.trailing, 12)
@@ -131,7 +141,7 @@ private enum AIReviewFormStyle {
                     .disabled(!isEditable)
                     .accessibilityIdentifier("cancelAIProposalButton")
                 // 承認は明示的なクリックに限る（値の入力中にReturnキーで誤って承認しないよう、defaultActionは割り当てない）
-                Button("承認して保存") { approve() }
+                Button(review.change?.isDeletion == true ? "承認して削除" : "承認して保存") { approve() }
                     .buttonStyle(.borderedProminent)
                     .disabled(!isEditable || validationMessage != nil)
                     .accessibilityIdentifier("approveAIProposalButton")
@@ -231,6 +241,138 @@ private enum AIReviewFormStyle {
                 }
             }
         })
+    }
+
+    private var titleText: String {
+        switch review.change {
+        case nil: "AIの記録候補を確認"
+        case .edit?: "AIの変更の提案を確認"
+        case .deleteSet?, .deleteRecord?, .deleteWorkout?: "AIの削除の提案を確認"
+        }
+    }
+
+    private var descriptionText: String {
+        switch review.change {
+        case nil:
+            "内容を確認し、必要なら数値を直してください。「承認して保存」を押したときだけ記録します。日付・種目・セット数と、新しく作る種目の定義はこの画面では変更できません。"
+        case .edit?:
+            "変更前と変更後を確認してください。「承認して保存」を押したときだけ変更します。この画面では内容を直せません。違っていればキャンセルして、もう一度依頼してください。"
+        case .deleteSet?, .deleteRecord?, .deleteWorkout?:
+            "削除する内容と影響を確認してください。「承認して削除」を押したときだけ削除します。削除した内容は元に戻せません。"
+        }
+    }
+
+    // MARK: 既存の運動記録の変更（表示だけ）
+
+    @ViewBuilder private func changeSummary(_ change: AIWorkoutRecordChange) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch change {
+            case let .edit(plan):
+                editSummary(plan)
+            case let .deleteSet(target):
+                let record = target.recordSnapshot
+                let set = record.sets.first { $0.id == target.setID }
+                changeSection("削除するセット") {
+                    Text("運動日: \(MainView.displayDay(target.workoutDay))")
+                    Text("\(record.exerciseName)・セット\(set?.sortOrder ?? 0): \(set.map(Self.valueSummary) ?? "値なし")")
+                        .accessibilityIdentifier("aiChangeDeleteSetSummary")
+                }
+                consequenceText(record.sets.count == 1
+                    ? (target.workoutRecords.count == 1
+                       ? "最後のセットのため、種目記録と運動記録全体も削除されます。"
+                       : "最後のセットのため、この種目記録も削除されます。運動記録と他の種目記録は残ります。")
+                    : "他のセットは残ります。")
+            case let .deleteRecord(target):
+                changeSection("削除する種目記録") {
+                    Text("運動日: \(MainView.displayDay(target.workoutDay))")
+                    Text(target.record.exerciseName).font(.headline)
+                    ForEach(target.record.sets.sorted { $0.sortOrder < $1.sortOrder }, id: \.id) { set in
+                        Text("セット\(set.sortOrder): \(Self.valueSummary(set))")
+                    }
+                }
+                consequenceText(target.workoutRecords.count == 1
+                    ? "最後の種目記録のため、運動記録全体も削除されます。"
+                    : "運動記録と他の種目記録は残ります。")
+            case let .deleteWorkout(target):
+                changeSection("削除する運動記録") {
+                    Text("運動日: \(MainView.displayDay(target.workoutDay))")
+                    ForEach(target.workoutRecords.sorted { $0.sortOrder < $1.sortOrder }, id: \.id) { record in
+                        Text("\(record.exerciseName)（\(record.sets.count)セット）")
+                    }
+                }
+                consequenceText("この運動記録の全種目・セットを削除します。")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("aiChangeSummary")
+    }
+
+    @ViewBuilder private func editSummary(_ plan: AIWorkoutEditPlan) -> some View {
+        changeSection("対象の運動記録") {
+            Text(formatted(plan.originalDay))
+        }
+        if let newDay = plan.newDay {
+            changeSection("日付の変更") {
+                Text("\(formatted(plan.originalDay)) → \(formatted(newDay))")
+                    .accessibilityIdentifier("aiChangeNewDay")
+            }
+        }
+        if !plan.valueChanges.isEmpty {
+            changeSection("値の修正") {
+                ForEach(plan.valueChanges) { change in
+                    let draft = change.draft
+                    Text("\(draft.exerciseName)・セット\(draft.setOrder) \(draft.name): \(Self.valueText(change.previousText, unit: draft.unit)) → \(Self.valueText(draft.text, unit: draft.unit))")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if !plan.addedSets.isEmpty {
+            changeSection("セットの追加") {
+                ForEach(plan.addedSets) { added in
+                    let values = added.draft.metrics.map { metric in
+                        "\(metric.name) \(Self.valueText(added.draft.values[metric.id] ?? "", unit: metric.unit))"
+                    }
+                    Text("\(added.draft.exerciseName)・セット\(added.setOrder): \(values.joined(separator: " / "))")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func changeSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AIReviewFormStyle.accent.opacity(0.08)))
+    }
+
+    private func consequenceText(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("aiChangeConsequence")
+    }
+
+    private func formatted(_ date: Date) -> String {
+        var style = Date.FormatStyle(date: .long, time: .omitted)
+        style.calendar = review.calendar
+        style.timeZone = review.calendar.timeZone
+        return date.formatted(style)
+    }
+
+    private static func valueText(_ text: String, unit: String) -> String {
+        text.isEmpty ? "未入力" : "\(text)\(unit)"
+    }
+
+    private static func valueSummary(_ set: WorkoutSetSnapshot) -> String {
+        let values = set.values.sorted { $0.name < $1.name }.map { value in
+            "\(value.name) \(value.scaledValue.map { "\(WorkoutAnalysis.formatted($0))\(value.unit)" } ?? "未入力")"
+        }
+        return values.isEmpty ? "値なし" : values.joined(separator: " / ")
     }
 
     private var dayText: String {

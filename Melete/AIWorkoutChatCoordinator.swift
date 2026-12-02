@@ -30,10 +30,10 @@ struct AIWorkoutChatTurn: Encodable, Equatable {
     }
 }
 
-// 記録追加の依頼でproviderへ渡す内容。入力文と、送信時点の種目・項目定義のカタログ、
+// 依頼でproviderへ渡す内容。入力文と、送信時点の種目・項目定義と直近の運動記録のカタログ、
 // 依頼時点の現地の日付(today)とタイムゾーン、同じ会話の直前までのやりとり(history)だけを持つ
-// （日付とタイムゾーンを送ることはユーザー承認済み）。
-// 過去の記録を入れる場所は型として用意しない（カタログも記録を持たない。AIWorkoutCatalog の説明を参照）
+// （日付とタイムゾーン、直近の記録を送ることはユーザー承認済み）。
+// 直近より前の記録は送らない（AIWorkoutCatalog の説明を参照）
 struct AIWorkoutChatRequest: Encodable, Equatable {
     // 今回の入力文（最初の依頼文、または質問への回答）
     let message: String
@@ -269,18 +269,18 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     // continuing は答えている会話（新しい会話ならnil）。失敗・取り消しのときは会話を continuing のまま変えない
     private func perform(message: String, history: [AIWorkoutChatTurn], continuing: Conversation?,
                          in context: ModelContext, calendar: Calendar) async throws -> Outcome {
-        let request: AIWorkoutProposalCoordinator.Request
-        do {
-            // カタログ作成に失敗したら（未保存の変更・定義の食い違いなど）、何も送らない
-            request = try proposals.beginRequest(in: context)
-        } catch {
-            throw Self.chatError(from: error)
-        }
-        // 時計は依頼ごとに1回だけ読む。送る today と、応答の未来日判定の両方をこの時刻で行い、
+        // 時計は依頼ごとに1回だけ読む。送る today・直近の記録の範囲と、応答の未来日判定をすべてこの時刻で行い、
         // 応答待ちの間に日付が変わっても、AIに伝えた「今日」と判定の基準が食い違わないようにする。
         // 暦は候補の日付の解釈と同じく、呼び出し元calendarのタイムゾーンだけを引き継いだグレゴリオ暦にする
         let requestedAt = now()
         let requestCalendar = AIWorkoutProposalValidation.calendar(from: calendar)
+        let request: AIWorkoutProposalCoordinator.Request
+        do {
+            // カタログ作成に失敗したら（未保存の変更・定義の食い違いなど）、何も送らない
+            request = try proposals.beginRequest(in: context, now: requestedAt, calendar: requestCalendar)
+        } catch {
+            throw Self.chatError(from: error)
+        }
         let chatRequest = AIWorkoutChatRequest(
             message: message,
             catalog: request.catalog,

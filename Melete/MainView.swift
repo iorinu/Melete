@@ -344,6 +344,12 @@ struct MainView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("AIに送る内容を確認してください", systemImage: "hand.raised")
                         .font(.headline)
+                    if aiConnection.hasOutdatedDataSharingConsent {
+                        Text("送る内容が変わったため（直近の運動記録を送るようになりました）、もう一度確認してください。")
+                            .font(.callout.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("melete-ai-consent-updated-notice")
+                    }
                     ChatGPTDataSharingDisclosure()
                     Text("同意は、設定（⌘,）の「AI接続」でいつでも取り消せます。")
                         .font(.callout)
@@ -371,7 +377,7 @@ struct MainView: View {
                 Text("ChatGPTに送信します（モデル: \(model)）")
                     .font(.subheadline)
                     .accessibilityIdentifier("melete-live-chat-banner")
-                Text("送る内容: 入力文・種目と項目の定義・今日の日付・タイムゾーン・同じ会話の履歴。過去の記録は送りません。提案は承認するまで保存しません。")
+                Text("送る内容: 入力文・種目と項目の定義・直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録・今日の日付・タイムゾーン・同じ会話の履歴。提案は承認するまで保存しません。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

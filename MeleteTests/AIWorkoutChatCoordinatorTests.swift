@@ -358,10 +358,11 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         callerBuddhist.locale = Locale(identifier: "th_TH")
         // Task へ渡すので let にしておく（var のままだと並行に動くコードからの参照になる）
         let buddhist = callerBuddhist
-        // 前日の記録を作っておき、送信内容に含まれないことを確かめる（値は目印になる合成値）
+        // 直近の範囲（今日を含む14日 = 2026-03-01〜03-14）より前の記録を作っておき、送信内容に含まれないことを確かめる
+        //（値は目印になる合成値）
         var entry = WorkoutEntryDraft(exercise: fixture.exercise)
         entry.sets[0].values = [fixture.weight.id: "987.125", fixture.reps.id: "77"]
-        let pastWorkout = try WorkoutCreationV1.save(day: calendar.date(from: DateComponents(year: 2026, month: 3, day: 13))!, entries: [entry], in: fixture.context, calendar: calendar)
+        let pastWorkout = try WorkoutCreationV1.save(day: calendar.date(from: DateComponents(year: 2026, month: 2, day: 28))!, entries: [entry], in: fixture.context, calendar: calendar)
 
         // 応答を保留したまま送信させる
         let coordinator = fixture.coordinator
@@ -380,9 +381,8 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         XCTAssertEqual(json["today"] as? String, "2026-03-14")
         XCTAssertEqual(json["timeZone"] as? String, "Asia/Tokyo")
         let text = try XCTUnwrap(String(data: sentPayload, encoding: .utf8))
-        // 過去の記録の値・ID・日付と、記録を表すキーが含まれないこと（UUIDの16進表記と偶然一致しない目印だけを使う）
-        let markers = ["987.125", pastWorkout.id.uuidString, "2026-03-13",
-                       "\"metricSnapshots\"", "\"records\"", "\"sets\"", "\"values\"", "\"day\""]
+        // 直近より前の記録の値・ID・日付と、比較用のスナップショットが含まれないこと（UUIDの16進表記と偶然一致しない目印だけを使う）
+        let markers = ["987.125", pastWorkout.id.uuidString, "2026-02-28", "\"metricSnapshots\"", "\"snapshot\""]
         for marker in markers {
             XCTAssertFalse(text.contains(marker), marker)
         }

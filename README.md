@@ -22,13 +22,13 @@ Body weight, goals, notifications, and synchronization are not implemented.
 
 ## AI chat (experimental)
 
-The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion. It is experimental and has only been checked manually in a limited setup (sign-in, model selection, follow-up questions, a suggestion for registered exercises with review and cancel, a new exercise suggestion with review, cancel, and approval, and token refresh).
+The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion, and can propose changes to recent workouts ("change set 2 of yesterday's bench press to 65 kg", "delete today's rowing"). It is experimental and has only been checked manually in a limited setup (sign-in, model selection, follow-up questions, a suggestion for registered exercises with review and cancel, a new exercise suggestion with review, cancel, and approval, and token refresh). Edits and deletions proposed by the AI have only been checked with automated tests on synthetic data.
 
 ### Using it
 
 1. Open Settings (⌘,) → "AI接続" (AI connection) and choose "ChatGPTでログイン" (Sign in with ChatGPT). Your browser opens the ChatGPT sign-in page.
 2. After signing in, pick a model in the same settings tab. The list comes from your ChatGPT account.
-3. Open "チャットで記録". The first time, it explains what is sent and asks for your consent; nothing is sent until you choose "同意して使う" (Agree and use).
+3. Open "チャットで記録". The first time, it explains what is sent and asks for your consent; nothing is sent until you choose "同意して使う" (Agree and use). If what is sent changes in a later version, the app asks for consent again.
 4. Send a message. The AI may ask a follow-up question or show a suggestion on a review screen.
 
 In the chat input, Enter sends the message and Shift+Enter inserts a line break. While a Japanese input method is converting text, Enter confirms the conversion instead of sending.
@@ -47,8 +47,9 @@ When a MacBook is used with the lid closed (clamshell mode), its built-in microp
 
 ### What is sent and saved
 
-- Sent to OpenAI (`api.openai.com`) for each message: your message, the names, units, and IDs of your exercises and metrics, today's date, your time zone, and the earlier turns of the same conversation. Past workout values are not sent. Requests set `store: false`.
+- Sent to OpenAI (`api.openai.com`) for each message: your message, the names, units, and IDs of your exercises and metrics, your workouts from the last 14 days including today (dates, exercise names, set values and units, and record IDs), today's date, your time zone, and the earlier turns of the same conversation. Older workouts are not sent. Requests set `store: false`.
 - The AI cannot write to your data, run commands, or access files. A suggestion is saved only after you review and approve it, and it is validated again against your current data when you approve.
+- The AI can propose changes to the workouts it received: editing values, adding sets, or changing the date of one workout at a time, or deleting one set, exercise record, or workout. The review screen shows the target with before and after values, or what will be deleted (including an exercise record or workout that becomes empty). It cannot be edited there; cancel and ask again if it is wrong. If the workout changed after the review screen opened, nothing is saved or deleted.
 - If you mention an exercise that is not registered yet, the AI may suggest creating one new exercise (name, metrics, and units) together with the workout. The review screen shows the new exercise's definition; approving creates the exercise and the workout in a single save, and cancelling creates neither. A suggestion with the same name as an existing or archived exercise is rejected.
 - Failures are shown with a short message about what to do next (for example, sign in again or check usage limits) and a value-free failure kind. Nothing is saved on failure.
 

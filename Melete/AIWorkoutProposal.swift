@@ -11,7 +11,8 @@ import SwiftData
 
 // MARK: - AIへ送る定義カタログ
 
-// 記録追加の依頼時にAIへ渡す情報。種目名と有効な項目定義だけを持ち、過去の記録を入れる場所を型として用意しない。
+// 依頼時にAIへ渡す情報。種目名と有効な項目定義、直近の運動記録（AIWorkoutProposalLimits.recentWorkoutDays日分）を持つ。
+// 直近の記録は、AIが既存の記録の修正・削除を提案するときに、対象をIDで指定するために送る。それより前の記録は送らない
 struct AIWorkoutCatalog: Encodable, Equatable {
     struct MetricSummary: Encodable, Equatable {
         let id: UUID
@@ -33,10 +34,59 @@ struct AIWorkoutCatalog: Encodable, Equatable {
         }
     }
 
-    let exercises: [ExerciseSummary]
+    // 直近の運動記録。値はMetricValueに保存した時点の名前・単位で送り、未入力の値はvalueを省く
+    struct RecentWorkout: Encodable, Equatable {
+        struct Value: Encodable, Equatable {
+            let id: UUID
+            let metricID: UUID
+            let name: String
+            let unit: String
+            let value: String?
+        }
 
-    // 未保存の変更がある context からは作らない（未確定の名前や定義を外部へ送らないため）
-    @MainActor static func make(in context: ModelContext) throws -> AIWorkoutCatalog {
+        struct SetSummary: Encodable, Equatable {
+            let id: UUID
+            let order: Int
+            let values: [Value]
+        }
+
+        struct Record: Encodable, Equatable {
+            let id: UUID
+            let exerciseID: UUID
+            let exerciseName: String
+            let sets: [SetSummary]
+        }
+
+        let id: UUID
+        let day: String
+        let records: [Record]
+        // 送信時点の記録（値を含む）。承認前の比較に使うだけで、送信内容には含めない
+        let snapshot: [WorkoutRecordSnapshot]
+
+        private enum CodingKeys: String, CodingKey {
+            case id, day, records
+        }
+    }
+
+    let exercises: [ExerciseSummary]
+    // 新しい日付が先。量の上限を超える分は古い日付から省く
+    let recentWorkouts: [RecentWorkout]
+    // 量の上限で古い記録を省いたか（AIに、送っていない記録があることを伝える）
+    let recentWorkoutsTruncated: Bool
+
+    init(exercises: [ExerciseSummary], recentWorkouts: [RecentWorkout] = [], recentWorkoutsTruncated: Bool = false) {
+        self.exercises = exercises
+        self.recentWorkouts = recentWorkouts
+        self.recentWorkoutsTruncated = recentWorkoutsTruncated
+    }
+
+    func recentWorkout(id: UUID) -> RecentWorkout? {
+        recentWorkouts.first { $0.id == id }
+    }
+
+    // 未保存の変更がある context からは作らない（未確定の名前や定義を外部へ送らないため）。
+    // now・calendarは依頼時の時刻と暦で、直近の記録の範囲（今日を含むrecentWorkoutDays日）を決めるのに使う
+    @MainActor static func make(in context: ModelContext, now: Date = .now, calendar: Calendar = .current) throws -> AIWorkoutCatalog {
         guard !context.hasChanges else { throw AIWorkoutProposalError.unsavedContext }
         // 呼び出し元contextの登録済みモデルは、別contextで保存された変更を反映していないことがある。
         // 送る内容は新しいcontextから読んだ保存済みの定義にする。呼び出し元contextの定義と食い違う種目は承認時に必ず拒否されるが、
@@ -90,7 +140,54 @@ struct AIWorkoutCatalog: Encodable, Equatable {
             if $0.name == $1.name { return $0.id.uuidString < $1.id.uuidString }
             return $0.name < $1.name
         }
-        return AIWorkoutCatalog(exercises: summaries)
+        let recent = try recentWorkouts(in: storeContext, now: now, calendar: calendar)
+        return AIWorkoutCatalog(exercises: summaries, recentWorkouts: recent.workouts, recentWorkoutsTruncated: recent.truncated)
+    }
+
+    // 保存済みの記録から、今日を含む直近recentWorkoutDays日の運動記録を新しい順に集める。
+    // 値の数が上限を超える分は、古い運動記録から丸ごと省く（運動記録の途中で切らない）
+    @MainActor private static func recentWorkouts(in storeContext: ModelContext, now: Date, calendar inputCalendar: Calendar)
+        throws -> (workouts: [RecentWorkout], truncated: Bool) {
+        let calendar = AIWorkoutProposalValidation.calendar(from: inputCalendar)
+        let today = calendar.startOfDay(for: now)
+        guard let start = calendar.date(byAdding: .day, value: -(AIWorkoutProposalLimits.recentWorkoutDays - 1), to: today) else {
+            return ([], false)
+        }
+        // "yyyy-MM-dd" は文字列のまま日付順に比べられる
+        let startDay = Workout.dayString(from: start, calendar: calendar)
+        let todayString = Workout.dayString(from: today, calendar: calendar)
+        let workouts = try storeContext.fetch(FetchDescriptor<Workout>())
+            .filter { $0.day >= startDay && $0.day <= todayString }
+            .sorted { ($0.day, $0.createdAt) > ($1.day, $1.createdAt) }
+        var result: [RecentWorkout] = []
+        var totalValues = 0
+        for workout in workouts {
+            let records = workout.records
+                .sorted { $0.sortOrder == $1.sortOrder ? $0.id.uuidString < $1.id.uuidString : $0.sortOrder < $1.sortOrder }
+                .map { record in
+                    RecentWorkout.Record(
+                        id: record.id, exerciseID: record.exerciseID, exerciseName: record.exerciseName,
+                        sets: record.sets
+                            .sorted { $0.sortOrder == $1.sortOrder ? $0.id.uuidString < $1.id.uuidString : $0.sortOrder < $1.sortOrder }
+                            .map { set in
+                                RecentWorkout.SetSummary(id: set.id, order: set.sortOrder, values: set.values
+                                    .sorted { $0.name == $1.name ? $0.id.uuidString < $1.id.uuidString : $0.name < $1.name }
+                                    .map { value in
+                                        RecentWorkout.Value(id: value.id, metricID: value.metricID, name: value.name, unit: value.unit,
+                                                            value: value.scaledValue.map(WorkoutAnalysis.formatted))
+                                    })
+                            })
+                }
+            let count = records.reduce(0) { total, record in record.sets.reduce(total) { $0 + $1.values.count } }
+            guard totalValues + count <= AIWorkoutProposalLimits.maxRecentValues else {
+                return (result, true)
+            }
+            totalValues += count
+            result.append(RecentWorkout(
+                id: workout.id, day: workout.day, records: records,
+                snapshot: workout.records.map(WorkoutRecordSnapshot.init).sorted { $0.id.uuidString < $1.id.uuidString }))
+        }
+        return (result, false)
     }
 
     func exercise(id: UUID) -> ExerciseSummary? {
@@ -160,6 +257,13 @@ enum AIWorkoutProposalLimits {
     static let maxNameBytes = 100
     // 新しい種目の項目数。1セットあたりの値の数の上限と同じにする（超えると記録できないため）
     static let maxNewExerciseMetrics = maxValuesPerSet
+    // AIへ送る直近の運動記録の日数（今日を含む）。利用者と合意した範囲
+    static let recentWorkoutDays = 14
+    // AIへ送る直近の運動記録の値の総数。送信量を抑えるための実装上の安全上限（超える分は古い記録から省く）
+    static let maxRecentValues = 1_000
+    // 1回の編集の提案で修正できる値の数・追加できるセットの数（読み込みの安全上限）
+    static let maxValueChanges = maxTotalValues
+    static let maxAddedSets = maxSetsPerEntry
 }
 
 // MARK: - AIの構造化候補
@@ -168,6 +272,11 @@ enum AIWorkoutProposalLimits {
 // 配列の要素数と文字列の長さは AIWorkoutProposalLimits の上限を超えた時点で読み込みをやめる
 struct AIWorkoutProposal: Decodable, Equatable {
     static let createWorkoutKind = "createWorkout"
+    // 既存の運動記録の変更（直近の記録としてAIへ送ったものだけが対象）
+    static let editWorkoutKind = "editWorkout"
+    static let deleteSetKind = "deleteSet"
+    static let deleteExerciseRecordKind = "deleteExerciseRecord"
+    static let deleteWorkoutKind = "deleteWorkout"
 
     // 候補に含める新しい種目の定義（1つまで）。名前・項目は表示と保存にそのまま使うので、ここでは形と長さだけを確かめ、
     // 内容（空欄・重複・既存の種目との重なり）は検証(makeReview)で確かめる
@@ -274,25 +383,130 @@ struct AIWorkoutProposal: Decodable, Equatable {
         }
     }
 
+    // 既存の値の修正。valueIDは直近の記録として送った値のID。単位は値の単位と一致するか確かめる（換算しない）
+    struct ValueChange: Decodable, Equatable {
+        let valueID: UUID
+        let value: String
+        let unit: String
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(allowed: ["valueID", "value", "unit"])
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            valueID = try container.decode(UUID.self, forKey: .valueID)
+            value = try container.decode(String.self, forKey: .value)
+            unit = try container.decode(String.self, forKey: .unit)
+            guard value.utf8.count <= AIWorkoutProposalLimits.maxValueBytes else { throw AIWorkoutProposalError.limitExceeded(.valueLength) }
+            guard unit.utf8.count <= AIWorkoutProposalLimits.maxUnitBytes else { throw AIWorkoutProposalError.limitExceeded(.unitLength) }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case valueID, value, unit
+        }
+    }
+
+    // 既存の種目記録へのセットの追加。値は登録済みの種目と同じく metricID で指定する
+    struct AddedSet: Decodable, Equatable {
+        let recordID: UUID
+        let values: [Value]
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(allowed: ["recordID", "values"])
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            recordID = try container.decode(UUID.self, forKey: .recordID)
+            values = try container.decodeArray(Value.self, forKey: .values, limit: AIWorkoutProposalLimits.maxValuesPerSet, item: .valuesPerSet)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case recordID, values
+        }
+    }
+
+    // 1つの運動記録の中の、値の修正・セットの追加・日付の変更。どれも省略できるが、1つも無ければ検証で拒否する
+    struct Edit: Equatable {
+        let workoutID: UUID
+        let newDay: String?
+        let valueChanges: [ValueChange]
+        let addedSets: [AddedSet]
+    }
+
+    // 削除の対象。どれも、直近の記録として送った運動記録のIDと組で指定する
+    enum Deletion: Equatable {
+        case set(workoutID: UUID, setID: UUID)
+        case record(workoutID: UUID, recordID: UUID)
+        case workout(workoutID: UUID)
+    }
+
     let kind: String
+    // 以下3つは記録の作成(createWorkout)のときだけ使う。それ以外では空
     let day: String
     let newExercise: NewExercise?
     let entries: [Entry]
+    // 既存の運動記録の変更のときだけ使う
+    let edit: Edit?
+    let deletion: Deletion?
 
     init(from decoder: Decoder) throws {
-        try decoder.rejectUnknownKeys(allowed: ["kind", "day", "newExercise", "entries"])
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try container.decode(String.self, forKey: .kind)
-        day = try container.decode(String.self, forKey: .day)
-        newExercise = try container.decodeIfPresent(NewExercise.self, forKey: .newExercise)
-        entries = try container.decodeArray(Entry.self, forKey: .entries, limit: AIWorkoutProposalLimits.maxEntries, item: .entries)
-        // 各配列の上限内でも、掛け合わせると大きくなるので値の総数を別に確かめる
-        let totalValues = entries.reduce(0) { total, entry in entry.sets.reduce(total) { $0 + $1.values.count } }
-        guard totalValues <= AIWorkoutProposalLimits.maxTotalValues else { throw AIWorkoutProposalError.limitExceeded(.totalValues) }
+        // 種類ごとに受け付けるキーが違うので、先に kind だけを読む
+        let kindContainer = try decoder.container(keyedBy: AnyCodingKey.self)
+        let kind = try kindContainer.decode(String.self, forKey: AnyCodingKey(stringValue: "kind"))
+        self.kind = kind
+        switch kind {
+        case Self.editWorkoutKind:
+            try decoder.rejectUnknownKeys(allowed: ["kind", "workoutID", "newDay", "valueChanges", "addedSets"])
+            let container = try decoder.container(keyedBy: ChangeKeys.self)
+            let valueChanges = container.contains(.valueChanges)
+                ? try container.decodeArray(ValueChange.self, forKey: .valueChanges, limit: AIWorkoutProposalLimits.maxValueChanges, item: .totalValues)
+                : []
+            let addedSets = container.contains(.addedSets)
+                ? try container.decodeArray(AddedSet.self, forKey: .addedSets, limit: AIWorkoutProposalLimits.maxAddedSets, item: .setsPerEntry)
+                : []
+            let totalValues = addedSets.reduce(valueChanges.count) { $0 + $1.values.count }
+            guard totalValues <= AIWorkoutProposalLimits.maxTotalValues else { throw AIWorkoutProposalError.limitExceeded(.totalValues) }
+            edit = Edit(workoutID: try container.decode(UUID.self, forKey: .workoutID),
+                        newDay: try container.decodeIfPresent(String.self, forKey: .newDay),
+                        valueChanges: valueChanges, addedSets: addedSets)
+            deletion = nil
+        case Self.deleteSetKind:
+            try decoder.rejectUnknownKeys(allowed: ["kind", "workoutID", "setID"])
+            let container = try decoder.container(keyedBy: ChangeKeys.self)
+            deletion = .set(workoutID: try container.decode(UUID.self, forKey: .workoutID), setID: try container.decode(UUID.self, forKey: .setID))
+            edit = nil
+        case Self.deleteExerciseRecordKind:
+            try decoder.rejectUnknownKeys(allowed: ["kind", "workoutID", "recordID"])
+            let container = try decoder.container(keyedBy: ChangeKeys.self)
+            deletion = .record(workoutID: try container.decode(UUID.self, forKey: .workoutID),
+                               recordID: try container.decode(UUID.self, forKey: .recordID))
+            edit = nil
+        case Self.deleteWorkoutKind:
+            try decoder.rejectUnknownKeys(allowed: ["kind", "workoutID"])
+            let container = try decoder.container(keyedBy: ChangeKeys.self)
+            deletion = .workout(workoutID: try container.decode(UUID.self, forKey: .workoutID))
+            edit = nil
+        default:
+            // 記録の作成。知らない kind もこの形で読み、検証(makeReview)で unsupportedKind として拒否する
+            try decoder.rejectUnknownKeys(allowed: ["kind", "day", "newExercise", "entries"])
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            day = try container.decode(String.self, forKey: .day)
+            newExercise = try container.decodeIfPresent(NewExercise.self, forKey: .newExercise)
+            entries = try container.decodeArray(Entry.self, forKey: .entries, limit: AIWorkoutProposalLimits.maxEntries, item: .entries)
+            // 各配列の上限内でも、掛け合わせると大きくなるので値の総数を別に確かめる
+            let totalValues = entries.reduce(0) { total, entry in entry.sets.reduce(total) { $0 + $1.values.count } }
+            guard totalValues <= AIWorkoutProposalLimits.maxTotalValues else { throw AIWorkoutProposalError.limitExceeded(.totalValues) }
+            edit = nil
+            deletion = nil
+            return
+        }
+        day = ""
+        newExercise = nil
+        entries = []
     }
 
     private enum CodingKeys: String, CodingKey {
         case kind, day, newExercise, entries
+    }
+
+    private enum ChangeKeys: String, CodingKey {
+        case workoutID, newDay, valueChanges, addedSets, setID, recordID
     }
 
     // 型の不一致・必須キーの欠落・未知のキーはすべて malformed にまとめる。
@@ -387,6 +601,13 @@ private struct AIWorkoutDefinitionState: Equatable {
         // 日付の解釈・未来日判定・reviewの表示と保存をすべてこの1つの暦で行い、食い違いを防ぐ
         let calendar = AIWorkoutProposalValidation.calendar(from: inputCalendar)
         guard !context.hasChanges else { throw AIWorkoutProposalError.unsavedContext }
+        // 既存の運動記録の変更（編集・削除）は、送った直近の記録だけを対象に別の検証を行う
+        if let edit = proposal.edit {
+            return try makeEditReview(edit, catalog: catalog, in: context, calendar: calendar, now: now)
+        }
+        if let deletion = proposal.deletion {
+            return try makeDeletionReview(deletion, catalog: catalog, in: context, calendar: calendar)
+        }
         guard proposal.kind == AIWorkoutProposal.createWorkoutKind else { throw AIWorkoutProposalError.unsupportedKind }
         guard let day = date(from: proposal.day, calendar: calendar) else { throw AIWorkoutProposalError.invalidDay }
         guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) else { throw AIWorkoutProposalError.futureDay }
@@ -472,6 +693,149 @@ private struct AIWorkoutDefinitionState: Equatable {
                                        newExercise: newExercise)
     }
 
+    // MARK: 既存の運動記録の変更
+
+    // 送った直近の記録の運動記録を、呼び出し元contextのモデルで返す。
+    // 保存済み（新しいcontext）と呼び出し元contextの両方で、日付と記録（値を含む）が送信時のスナップショットと一致すること。
+    // 送っていない運動記録は unknownWorkout、送信後に変わった・消えたものは staleRecord で拒否する
+    private static func liveRecentWorkout(_ workoutID: UUID, catalog: AIWorkoutCatalog, storeContext: ModelContext,
+                                          context: ModelContext) throws -> Workout {
+        guard let sent = catalog.recentWorkout(id: workoutID) else { throw AIWorkoutProposalError.unknownWorkout }
+        let descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID })
+        let stored = try storeContext.fetch(descriptor)
+        let local = try context.fetch(descriptor)
+        func snapshot(_ workout: Workout) -> [WorkoutRecordSnapshot] {
+            workout.records.map(WorkoutRecordSnapshot.init).sorted { $0.id.uuidString < $1.id.uuidString }
+        }
+        guard stored.count == 1, let storedWorkout = stored.first, local.count == 1, let localWorkout = local.first,
+              storedWorkout.day == sent.day, localWorkout.day == sent.day,
+              snapshot(storedWorkout) == sent.snapshot, snapshot(localWorkout) == sent.snapshot else {
+            throw AIWorkoutProposalError.staleRecord
+        }
+        return localWorkout
+    }
+
+    // 値の修正・セットの追加・日付の変更を検証し、確認用の計画にする。この段階では何も変更・保存しない
+    private static func makeEditReview(_ edit: AIWorkoutProposal.Edit, catalog: AIWorkoutCatalog, in context: ModelContext,
+                                       calendar: Calendar, now: Date) throws -> AIWorkoutProposalReview {
+        let storeContext = ModelContext(context.container)
+        let workout = try liveRecentWorkout(edit.workoutID, catalog: catalog, storeContext: storeContext, context: context)
+        guard let originalDay = date(from: workout.day, calendar: calendar) else { throw AIWorkoutProposalError.staleRecord }
+
+        var newDay: Date?
+        if let text = edit.newDay {
+            guard let day = date(from: text, calendar: calendar) else { throw AIWorkoutProposalError.invalidDay }
+            guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) else { throw AIWorkoutProposalError.futureDay }
+            // 今と同じ日付なら変更なしとして扱う
+            if text != workout.day { newDay = day }
+        }
+
+        // 値の修正。保存済みの値のスナップショット（名前・単位・形式）をdraftにし、修正後の文字列だけを入れる
+        let storedDrafts = Dictionary(grouping: WorkoutValueEditing.drafts(for: workout), by: \.valueID)
+        var seenValueIDs = Set<UUID>()
+        var valueChanges: [AIWorkoutEditPlan.ValueChange] = []
+        for change in edit.valueChanges {
+            guard seenValueIDs.insert(change.valueID).inserted else { throw AIWorkoutProposalError.duplicateValueChange }
+            guard let matches = storedDrafts[change.valueID], matches.count == 1, var draft = matches.first else {
+                throw AIWorkoutProposalError.unknownRecordTarget
+            }
+            guard change.unit == draft.unit else { throw AIWorkoutProposalError.unitMismatch }
+            guard isValidValueText(change.value, allowsDecimal: draft.allowsDecimal) else { throw AIWorkoutProposalError.invalidValue }
+            let previous = draft.text
+            draft.text = change.value
+            valueChanges.append(AIWorkoutEditPlan.ValueChange(draft: draft, previousText: previous))
+        }
+
+        // セットの追加。追加先の種目は、送ったカタログにあり（アーカイブしていない）、定義が送信時から変わっていないこと
+        var addedSets: [AIWorkoutEditPlan.AddedSet] = []
+        var nextOrders: [UUID: Int] = [:]
+        for added in edit.addedSets {
+            let records = workout.records.filter { $0.id == added.recordID }
+            guard records.count == 1, let record = records.first else { throw AIWorkoutProposalError.unknownRecordTarget }
+            guard let sent = catalog.exercise(id: record.exerciseID) else { throw AIWorkoutProposalError.exerciseUnavailableForAddition }
+            guard let storedExercise = try AIWorkoutDefinitionState.uniqueExercise(id: record.exerciseID, in: storeContext),
+                  let stored = AIWorkoutDefinitionState(storedExercise),
+                  let live = try AIWorkoutDefinitionState.uniqueExercise(id: record.exerciseID, in: context),
+                  AIWorkoutDefinitionState(live) == stored,
+                  !stored.isArchived, stored.name == sent.name, stored.metricSnapshots == sent.metricSnapshots else {
+                throw AIWorkoutProposalError.staleDefinition
+            }
+            guard var draft = WorkoutValueEditing.appendSetDraft(for: record, exercise: live), !draft.metrics.isEmpty else {
+                throw AIWorkoutProposalError.exerciseUnavailableForAddition
+            }
+            guard !added.values.isEmpty else { throw AIWorkoutProposalError.emptySets }
+            // 項目IDの重複はAIWorkoutDefinitionStateで除外済みなので、uniqueKeysWithValuesでも落ちない
+            let metricsByID = Dictionary(uniqueKeysWithValues: draft.metrics.map { ($0.id, $0) })
+            var values: [UUID: String] = [:]
+            for value in added.values {
+                guard value.newMetricIndex == nil, let metricID = value.metricID, let metric = metricsByID[metricID] else {
+                    throw AIWorkoutProposalError.unknownMetric
+                }
+                guard values[metricID] == nil else { throw AIWorkoutProposalError.duplicateMetric }
+                guard value.unit == metric.unit else { throw AIWorkoutProposalError.unitMismatch }
+                guard isValidValueText(value.value, allowsDecimal: metric.allowsDecimal) else { throw AIWorkoutProposalError.invalidValue }
+                values[metricID] = value.value
+            }
+            // 任意項目は省略を許し、nilのまま保存する（0とは区別する）
+            guard draft.metrics.allSatisfy({ !$0.isRequired || values[$0.id] != nil }) else {
+                throw AIWorkoutProposalError.missingRequiredValue
+            }
+            draft.values = values
+            // 保存時と同じ規則で番号を決める（その種目記録の最大の番号の次から、追加した順に）
+            let base = nextOrders[record.id] ?? record.sets.map(\.sortOrder).max() ?? 0
+            let (order, overflow) = base.addingReportingOverflow(1)
+            guard !overflow else { throw AIWorkoutProposalError.invalidValue }
+            nextOrders[record.id] = order
+            addedSets.append(AIWorkoutEditPlan.AddedSet(draft: draft, setOrder: order))
+        }
+
+        guard !valueChanges.isEmpty || !addedSets.isEmpty || newDay != nil else { throw AIWorkoutProposalError.emptyChange }
+        // 通常の編集画面と同じ検証にも通しておく（ここで失敗するなら上の検証との食い違いなので保存させない）
+        guard case .success = WorkoutValueEditing.validatedValues(from: valueChanges.map(\.draft)) else {
+            throw AIWorkoutProposalError.invalidValue
+        }
+        let plan = AIWorkoutEditPlan(workoutID: workout.id, baseline: WorkoutAdditionBaseline(workout), originalDay: originalDay,
+                                     newDay: newDay, valueChanges: valueChanges, addedSets: addedSets)
+        return AIWorkoutProposalReview(day: newDay ?? originalDay, entries: [], calendar: calendar, container: context.container,
+                                       change: .edit(plan))
+    }
+
+    // 削除の対象を確かめ、通常画面と同じ削除の対象（確認時点の記録のスナップショット）にする。この段階では何も削除しない
+    private static func makeDeletionReview(_ deletion: AIWorkoutProposal.Deletion, catalog: AIWorkoutCatalog, in context: ModelContext,
+                                           calendar: Calendar) throws -> AIWorkoutProposalReview {
+        let storeContext = ModelContext(context.container)
+        let change: AIWorkoutRecordChange
+        let workout: Workout
+        switch deletion {
+        case let .workout(workoutID):
+            workout = try liveRecentWorkout(workoutID, catalog: catalog, storeContext: storeContext, context: context)
+            do {
+                change = .deleteWorkout(try WorkoutDeletion.captureTarget(workout: workout, in: context))
+            } catch is WorkoutSetDeletionError {
+                throw AIWorkoutProposalError.staleRecord
+            }
+        case let .record(workoutID, recordID):
+            workout = try liveRecentWorkout(workoutID, catalog: catalog, storeContext: storeContext, context: context)
+            let records = workout.records.filter { $0.id == recordID }
+            guard records.count == 1, let record = records.first else { throw AIWorkoutProposalError.unknownRecordTarget }
+            change = .deleteRecord(WorkoutRecordDeletionTarget(workout: workout, record: record))
+        case let .set(workoutID, setID):
+            workout = try liveRecentWorkout(workoutID, catalog: catalog, storeContext: storeContext, context: context)
+            let records = workout.records.filter { $0.sets.contains { $0.id == setID } }
+            guard records.count == 1, let record = records.first else { throw AIWorkoutProposalError.unknownRecordTarget }
+            let sets = record.sets.filter { $0.id == setID }
+            guard sets.count == 1, let set = sets.first else { throw AIWorkoutProposalError.unknownRecordTarget }
+            change = .deleteSet(WorkoutSetDeletionTarget(workout: workout, record: record, set: set))
+        }
+        guard let day = date(from: workout.day, calendar: calendar) else { throw AIWorkoutProposalError.staleRecord }
+        return AIWorkoutProposalReview(day: day, entries: [], calendar: calendar, container: context.container, change: change)
+    }
+
+    // 前後の空白を含まず、項目の形式（整数・小数第3位まで）で0以上の数値として読めること
+    private static func isValidValueText(_ text: String, allowsDecimal: Bool) -> Bool {
+        text == text.trimmingCharacters(in: .whitespacesAndNewlines) && MetricInput.parse(text, allowsDecimal: allowsDecimal) != nil
+    }
+
     // 新しい種目の定義を、手動の種目作成（ExerciseForm）と同じ規則で確かめ、IDを発行した値型の定義にする。
     // 名前は、保存済み・呼び出し元contextのどちらかに同じ名前の種目（アーカイブ済みを含む）があれば拒否する
     private static func newExerciseDefinition(from proposed: AIWorkoutProposal.NewExercise, storeContext: ModelContext,
@@ -544,10 +908,28 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     // カタログ作成時に、送る対象の種目の定義が呼び出し元contextと保存済みで食い違う、または同じIDが重複している・定義が不正で
     // 確かめられなかった。画面を開き直せば回復できる。種目名は記録内容に近い情報なのでメッセージには入れない
     case catalogDefinitionInconsistent
+    // 既存の運動記録の変更で、対象が送った直近の記録に無い
+    case unknownWorkout
+    // 対象の運動記録が、AIへ送った後に変更・削除された
+    case staleRecord
+    // 指定された値・セット・種目記録が、対象の運動記録に無い
+    case unknownRecordTarget
+    // 同じ値の修正が重複している
+    case duplicateValueChange
+    // 変更する内容（値の修正・セットの追加・日付の変更）が1つも無い
+    case emptyChange
+    // セットを追加しようとした種目が、アーカイブ済み・有効な項目が無い・送っていない
+    case exerciseUnavailableForAddition
 
     var errorDescription: String? {
         switch self {
         case .unsavedContext: "未保存の変更があります。先に保存してからやり直してください。"
+        case .unknownWorkout: "直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の記録に、当てはまる運動記録が見つかりませんでした。それより前の記録は、記録画面で編集してください。"
+        case .staleRecord: "対象の運動記録が別の場所で変更されたか、削除されています。もう一度依頼してください。"
+        case .unknownRecordTarget: "対象の運動記録に、指定されたセット・種目記録・値が見つかりませんでした。もう一度依頼してください。"
+        case .duplicateValueChange: "同じ値の修正が重複しています。もう一度依頼してください。"
+        case .emptyChange: "変更する内容が含まれていません。"
+        case .exerciseUnavailableForAddition: "アーカイブ済みの種目や、有効な記録項目がない種目にはセットを追加できません。"
         case .malformed: "AIの記録候補を読み取れませんでした。"
         case let .limitExceeded(item): "AIの記録候補の\(item.label)が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。"
         case let .catalogExerciseOverLimit(exerciseIDs, items):
@@ -611,6 +993,9 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     private(set) var state: State = .pending
     // 記録と一緒に作る新しい種目の定義（無ければnil）。確認画面では表示だけで編集はできない
     let newExercise: NewExerciseDefinition?
+    // 既存の運動記録の変更（編集・削除）。記録の作成ならnil。確認画面では表示だけで、その場では直せない（利用者と合意）。
+    // 変更のときは entries は空で、day は変更後（変更しないなら今）の実施日
+    let change: AIWorkoutRecordChange?
     // 検証に使ったcontextのcontainer。承認時に、これと同じインスタンス（===）のcontainerのcontextだけを受け付ける。
     // coordinator側の照合（storeMismatch）に加えた二重の防御で、coordinatorの外からは参照できない。
     // 強参照で持つのは、解放後に別のcontainerが同じメモリ番地を再利用して一致と誤判定されるのを防ぐため
@@ -622,17 +1007,19 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
 
     // 生成は検証(AIWorkoutProposalValidation.makeReview)からだけ行う
     fileprivate init(day: Date, entries: [WorkoutEntryDraft], calendar: Calendar, container: ModelContainer,
-                     newExercise: NewExerciseDefinition? = nil) {
+                     newExercise: NewExerciseDefinition? = nil, change: AIWorkoutRecordChange? = nil) {
         self.day = day
         self.entries = entries
         self.calendar = calendar
         self.container = container
         self.newExercise = newExercise
+        self.change = change
     }
 
-    // 確認中の値の修正。既存のセット・項目の値だけを書き換えられ、項目やセットの追加はできない
+    // 確認中の値の修正。既存のセット・項目の値だけを書き換えられ、項目やセットの追加はできない。
+    // 既存の運動記録の変更（編集・削除）の候補は、確認画面で直せない
     func setValue(_ value: String, exerciseID: UUID, setID: UUID, metricID: UUID) throws {
-        guard state == .pending else { throw AIWorkoutProposalReviewError.notEditable }
+        guard state == .pending, change == nil else { throw AIWorkoutProposalReviewError.notEditable }
         guard let entryIndex = entries.firstIndex(where: { $0.exerciseID == exerciseID }),
               let setIndex = entries[entryIndex].sets.firstIndex(where: { $0.id == setID }),
               entries[entryIndex].metricSnapshots.contains(where: { $0.id == metricID }) else {
@@ -643,6 +1030,8 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
 
     // 修正後の値を通常フォームと同じ規則で検証し、問題があれば表示用のメッセージを返す
     func validationMessage() -> String? {
+        // 変更の候補は検証済みの値をそのまま保存し、確認画面では値を直せないので、表示するメッセージは無い
+        guard change == nil else { return nil }
         if case let .failure(error) = WorkoutSetDraftEditing.validatedEntries(entries) { return error.message }
         return nil
     }
@@ -662,6 +1051,8 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     // 失敗時は pending に戻して修正・再試行できるようにする
     fileprivate func approve(in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
         guard context.container === container else { throw AIWorkoutProposalReviewError.storeMismatch }
+        // 既存の運動記録の変更は commit からだけ保存する（削除では返す Workout が無いため）
+        guard change == nil else { throw AIWorkoutProposalReviewError.unsupportedOperation }
         switch state {
         case .pending: break
         case .saving: throw AIWorkoutProposalReviewError.inProgress
@@ -680,6 +1071,50 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
             throw error
         }
     }
+
+    // 承認時の保存。作成・編集・削除のどれでも使える入口で、保存した（または変更・削除した）運動記録のIDを返す。
+    // 記録の作成は approve と同じ処理。既存の運動記録の変更は、通常画面と同じV1の保存境界を通し、
+    // 確認画面を作った時点の記録から変わっていれば拒否する（上書き・削除しない）。失敗時は pending に戻す
+    fileprivate func commit(in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> UUID {
+        guard let change else { return try approve(in: context, persist: persist).id }
+        guard context.container === container else { throw AIWorkoutProposalReviewError.storeMismatch }
+        switch state {
+        case .pending: break
+        case .saving: throw AIWorkoutProposalReviewError.inProgress
+        case .saved: throw AIWorkoutProposalReviewError.alreadySaved
+        case .cancelled: throw AIWorkoutProposalReviewError.cancelled
+        }
+        state = .saving
+        do {
+            try apply(change, in: context, persist: persist)
+            state = .saved(workoutID: change.workoutID)
+            return change.workoutID
+        } catch {
+            state = .pending
+            throw error
+        }
+    }
+
+    private func apply(_ change: AIWorkoutRecordChange, in context: ModelContext, persist: (ModelContext) throws -> Void) throws {
+        switch change {
+        case let .edit(plan):
+            let workoutID = plan.workoutID
+            let matches = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == workoutID }))
+            guard matches.count == 1, let workout = matches.first else { throw WorkoutValueEditError.workoutContextMismatch }
+            let exerciseIDs = Set(plan.addedSets.map(\.draft.exerciseID))
+            let exercises = try context.fetch(FetchDescriptor<Exercise>()).filter { exerciseIDs.contains($0.id) }
+            try WorkoutSetAdditionV1.save(plan.valueChanges.map(\.draft), additions: plan.addedSets.map(\.draft), baseline: plan.baseline,
+                                           day: plan.newDay ?? plan.originalDay, to: workout, exercises: exercises, in: context,
+                                           calendar: calendar, persist: persist)
+        case let .deleteSet(target):
+            try WorkoutSetDeletion.delete(target, in: context) { try persist(context) }
+        case let .deleteRecord(target):
+            try WorkoutRecordDeletion.delete(target, in: context) { try persist(context) }
+        case let .deleteWorkout(target):
+            // 運動記録全体の削除は、通常画面と同じく削除の関数自身が保存する
+            try WorkoutDeletion.delete(target, in: context)
+        }
+    }
 }
 
 enum AIWorkoutProposalReviewError: LocalizedError, Equatable {
@@ -690,9 +1125,12 @@ enum AIWorkoutProposalReviewError: LocalizedError, Equatable {
     case cancelled
     // 検証時とは別のcontainer（store）のcontextで承認しようとした
     case storeMismatch
+    // 既存の運動記録の変更の候補を、記録の作成用の入口（approve）で保存しようとした
+    case unsupportedOperation
 
     var errorDescription: String? {
         switch self {
+        case .unsupportedOperation: "この候補はこの方法では保存できません。"
         case .notEditable: "この候補は確認中ではないため変更できません。"
         case .unknownField: "修正しようとした項目が候補にありません。"
         case .inProgress: "保存処理中です。"
@@ -769,8 +1207,8 @@ enum AIWorkoutProposalReviewError: LocalizedError, Equatable {
 
     // カタログを作り、新しいリクエストIDと結び付ける。IDはcoordinatorだけが発行する
     // （呼び出し側が任意のIDを作れると、再生成のたびに新しいIDを使って管理を迂回できてしまうため）
-    func beginRequest(in context: ModelContext) throws -> Request {
-        let catalog = try AIWorkoutCatalog.make(in: context)
+    func beginRequest(in context: ModelContext, now: Date = .now, calendar: Calendar = .current) throws -> Request {
+        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar)
         let id = UUID()
         slots[id] = Slot(container: context.container, catalog: catalog)
         return Request(id: id, catalog: catalog)
@@ -796,6 +1234,12 @@ enum AIWorkoutProposalReviewError: LocalizedError, Equatable {
     func approve(_ requestID: UUID, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
         guard let review = try openSlot(requestID, in: context).review else { throw AIWorkoutProposalCoordinatorError.noReview }
         return try review.approve(in: context, persist: persist)
+    }
+
+    // 承認時の保存。作成・編集・削除のどれでも使える入口で、対象の運動記録のIDを返す
+    func commit(_ requestID: UUID, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> UUID {
+        guard let review = try openSlot(requestID, in: context).review else { throw AIWorkoutProposalCoordinatorError.noReview }
+        return try review.commit(in: context, persist: persist)
     }
 
     // 何度呼んでもよい。保存処理中はreviewの cancel が notEditable で拒否する
@@ -849,6 +1293,10 @@ extension AIWorkoutProposalCoordinator {
 
         @MainActor func approve(in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> Workout {
             try coordinator.approve(requestID, in: context, persist: persist)
+        }
+
+        @MainActor func commit(in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) throws -> UUID {
+            try coordinator.commit(requestID, in: context, persist: persist)
         }
 
         @MainActor func cancel() throws {

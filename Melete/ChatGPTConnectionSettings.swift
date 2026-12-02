@@ -27,11 +27,19 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         didSet { persistSelectedModel() }
     }
 
-    // AIへ送る内容の説明に同意したか。同意するまでは実際のAIへ送らない。秘密値ではないのでUserDefaultsに保存する
+    // AIへ送る内容の今の説明（currentDataSharingConsentVersion版）に同意したか。同意するまでは実際のAIへ送らない。
+    // 秘密値ではないのでUserDefaultsに保存する
     @Published private(set) var hasDataSharingConsent: Bool
+    // 以前の版の説明にだけ同意している（送る内容が変わったので、もう一度同意が必要）
+    @Published private(set) var hasOutdatedDataSharingConsent: Bool
 
     static let selectedModelDefaultsKey = "MeleteChatGPTSelectedModelSlug"
-    static let dataSharingConsentDefaultsKey = "MeleteChatGPTDataSharingConsent"
+    // 同意した説明の版。送る内容を変えたときに版を上げ、同意を取り直す
+    static let dataSharingConsentVersionDefaultsKey = "MeleteChatGPTDataSharingConsentVersion"
+    // 版を持つ前の同意（版1）。読むのは「以前に同意していたか」の判定だけ
+    static let legacyDataSharingConsentDefaultsKey = "MeleteChatGPTDataSharingConsent"
+    // 2: 直近の運動記録を送るようになった（2026-12-02）
+    static let currentDataSharingConsentVersion = 2
     private let defaults: UserDefaults?
 
     // nilなら操作できない（disabledReasonを表示する）
@@ -45,7 +53,11 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         self.disabledReason = nil
         self.defaults = defaults
         self.selectedModelSlug = defaults.string(forKey: Self.selectedModelDefaultsKey)
-        self.hasDataSharingConsent = defaults.bool(forKey: Self.dataSharingConsentDefaultsKey)
+        let version = defaults.integer(forKey: Self.dataSharingConsentVersionDefaultsKey)
+        let consented = version >= Self.currentDataSharingConsentVersion
+        self.hasDataSharingConsent = consented
+        self.hasOutdatedDataSharingConsent = !consented
+            && (version > 0 || defaults.bool(forKey: Self.legacyDataSharingConsentDefaultsKey))
     }
 
     init(disabledReason: String) {
@@ -54,6 +66,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         self.defaults = nil
         self.selectedModelSlug = nil
         self.hasDataSharingConsent = false
+        self.hasOutdatedDataSharingConsent = false
     }
 
     /// 本番の構成。UIテスト用の隔離ストアや起動エラーのときは保存先を作らずに無効にする
@@ -93,14 +106,18 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     func grantDataSharingConsent() {
         // 保存先が無い（無効な）ときは同意できない
         guard let defaults else { return }
-        defaults.set(true, forKey: Self.dataSharingConsentDefaultsKey)
+        defaults.set(Self.currentDataSharingConsentVersion, forKey: Self.dataSharingConsentVersionDefaultsKey)
+        defaults.removeObject(forKey: Self.legacyDataSharingConsentDefaultsKey)
         hasDataSharingConsent = true
+        hasOutdatedDataSharingConsent = false
     }
 
     func revokeDataSharingConsent() {
         guard let defaults else { return }
-        defaults.removeObject(forKey: Self.dataSharingConsentDefaultsKey)
+        defaults.removeObject(forKey: Self.dataSharingConsentVersionDefaultsKey)
+        defaults.removeObject(forKey: Self.legacyDataSharingConsentDefaultsKey)
         hasDataSharingConsent = false
+        hasOutdatedDataSharingConsent = false
     }
 
     /// モデル一覧を取得する。保存済みの選択が一覧に無ければ選択を外す（使えないモデルへ送らない）
@@ -397,11 +414,11 @@ struct ChatGPTConnectionSettingsView: View {
 struct ChatGPTDataSharingDisclosure: View {
     private let items: [(title: String, body: String)] = [
         ("送信先", "OpenAI（api.openai.com）。ログインしたChatGPTアカウントのプランの利用枠を使います。"),
-        ("目的", "入力した文章から運動記録の候補を作るためです。"),
-        ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
-        ("送らないもの", "過去の記録の値は送りません。"),
+        ("目的", "入力した文章から、運動記録の候補や、直近の記録の修正・削除の提案を作るためです。"),
+        ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットごとの値と単位・記録のID）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
+        ("送らないもの", "直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は送りません。"),
         ("OpenAIでの保存", "応答を保存しないよう指定して送ります（store: false）。OpenAIでの扱いはOpenAIのポリシーに従います。"),
-        ("記録の保存", "AIはデータの書き込み、コマンドの実行、ファイルへのアクセスができません。提案は、確認画面で承認したときだけ保存します。"),
+        ("記録の保存", "AIはデータの書き込み、コマンドの実行、ファイルへのアクセスができません。記録の作成・修正・削除の提案は、確認画面で承認したときだけ保存します。"),
     ]
 
     var body: some View {

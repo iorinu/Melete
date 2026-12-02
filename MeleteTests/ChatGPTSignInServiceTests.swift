@@ -718,7 +718,8 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         XCTAssertTrue(model.needsDataSharingConsent)
 
         model.grantDataSharingConsent()
-        XCTAssertTrue(defaults.bool(forKey: ChatGPTConnectionSettingsModel.dataSharingConsentDefaultsKey))
+        XCTAssertEqual(defaults.integer(forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey),
+                       ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion, "今の説明の版を保存する")
         XCTAssertFalse(model.needsDataSharingConsent)
         XCTAssertEqual(model.chatConfiguration?.model, "synthetic-model-b")
 
@@ -760,9 +761,43 @@ final class ChatGPTSignInServiceTests: XCTestCase {
 
         model.revokeDataSharingConsent()
         XCTAssertFalse(model.hasDataSharingConsent)
-        XCTAssertFalse(defaults.bool(forKey: ChatGPTConnectionSettingsModel.dataSharingConsentDefaultsKey))
+        XCTAssertNil(defaults.object(forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey))
         XCTAssertNil(model.chatConfiguration, "取り消したら実際のAIを使わない")
         XCTAssertTrue(model.needsDataSharingConsent, "取り消したら次はもう一度同意を求める")
+        XCTAssertFalse(model.hasOutdatedDataSharingConsent, "取り消した後は「送る内容が変わった」ではない")
+    }
+
+    // 送る内容を変える前の同意（版を持たない真偽値、または古い版）では送らず、変わったことを示して同意を取り直す
+    func testOutdatedDataSharingConsentRequiresConsentAgain() async throws {
+        let harness = try makeHarness(browser: .approve(), fixture: try SyntheticRS256Fixture())
+        SignInSyntheticURLProtocol.controller.setModels(.init(body: modelsJSON(listedModels)))
+        for (label, setOld) in [
+            ("版を持たない以前の同意", { (defaults: UserDefaults) in defaults.set(true, forKey: ChatGPTConnectionSettingsModel.legacyDataSharingConsentDefaultsKey) }),
+            ("古い版の同意", { (defaults: UserDefaults) in defaults.set(1, forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey) }),
+        ] {
+            let suiteName = "MeleteTests.ChatGPTSettings.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            setOld(defaults)
+            let model = ChatGPTConnectionSettingsModel(service: harness.service, defaults: defaults)
+            XCTAssertFalse(model.hasDataSharingConsent, label)
+            XCTAssertTrue(model.hasOutdatedDataSharingConsent, label)
+
+            model.refresh()
+            if !model.isSignedIn {
+                model.signIn()
+                try await waitUntilIdle(model)
+            }
+            model.selectedModelSlug = "synthetic-model-a"
+            XCTAssertNil(model.chatConfiguration, "\(label): 古い同意では実際のAIへ送らない")
+            XCTAssertTrue(model.needsDataSharingConsent, label)
+
+            model.grantDataSharingConsent()
+            XCTAssertTrue(model.hasDataSharingConsent, label)
+            XCTAssertFalse(model.hasOutdatedDataSharingConsent, label)
+            XCTAssertNil(defaults.object(forKey: ChatGPTConnectionSettingsModel.legacyDataSharingConsentDefaultsKey), "\(label): 以前の印は消す")
+            XCTAssertNotNil(model.chatConfiguration, label)
+        }
     }
 
     func testSettingsModelIsDisabledForIsolatedStoreWithoutTouchingStorage() {
