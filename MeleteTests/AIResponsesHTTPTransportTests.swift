@@ -554,6 +554,28 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
     }
 
     // 既存の隔離用helperを使い、timeout後のbounded回収と回収不能時の記録を行う。
+    // URLSessionは、タスクの完了とセッションの無効化を通知したあとに、URLProtocolのstopLoadingを呼ぶことがある
+    // （順番は保証されず、負荷が高いとまれに入れ替わる）。receiveが待てるのはURLSessionの完了の通知までなので、
+    // 戻った時点の停止回数は0か1で、その後すぐに1回になることを確かめる
+    private func assertProtocolStopsOnce(atFinish: Int?, current: () -> Int, _ label: String = "",
+                                         file: StaticString = #filePath, line: UInt = #line) async {
+        let prefix = label.isEmpty ? "" : "\(label): "
+        XCTAssertTrue(atFinish == 0 || atFinish == 1, "\(prefix)receive終了時の停止回数が不正: \(String(describing: atFinish))",
+                      file: file, line: line)
+        _ = await waitUntil { current() >= 1 }
+        XCTAssertEqual(current(), 1, "\(prefix)URLProtocolが停止していない", file: file, line: line)
+    }
+
+    // 条件が成り立つまで、最大timeout秒待つ。成り立てばtrue
+    private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return true
+    }
+
     private func runReceive(_ transport: AIResponsesHTTPTransport, timeout: TimeInterval = 5,
                             onChunk: @escaping @MainActor (Data) throws -> Void,
                             onFinish: @escaping @MainActor () -> Void = {}) async -> ReceiveOutcome {
@@ -765,9 +787,9 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         XCTAssertEqual(controller.startCount, 1)
     }
 
-    // (c) onChunkがthrowしたら、URLProtocolの停止とtask完了を待ってから、そのエラーを投げる。
+    // (c) onChunkがthrowしたら、停止を要求してtask完了を待ってから、そのエラーを投げる。URLProtocolも停止する。
     // 応答は自分では完了しないので、停止を要求しない限りreceiveは戻れない。
-    func testChunkHandlerErrorIsThrownAfterProtocolStops() async throws {
+    func testChunkHandlerErrorIsThrownAfterSessionCompletesAndProtocolStops() async throws {
         let controller = ControlledResponsesURLProtocol.controller
         guard !controller.hasLeakedRun else {
             return XCTFail("以前のtimeoutで回収できなかったreceiveが残っており、共有状態の隔離を保証できない")
@@ -791,11 +813,11 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         XCTAssertEqual(error as? SyntheticChunkError, SyntheticChunkError(), "onChunkのエラーをそのまま投げるべき: \(error)")
         XCTAssertEqual(probe.deliveredChunks.count, 1, "throw後にonChunkが再び呼ばれた")
         XCTAssertEqual(controller.startCount, 1)
-        XCTAssertEqual(stopCountAtThrow, 1, "URLProtocolの停止より前にthrowした")
+        await assertProtocolStopsOnce(atFinish: stopCountAtThrow, current: { controller.stopCount })
     }
 
     // (c') onChunkの中で自分のTaskを取消してから合成エラーをthrowした場合は、取消を優先する。
-    // callbackは1回だけ呼ばれ、URLProtocolの停止とreceiveの終了を待ってからCancellationErrorを投げる。
+    // callbackは1回だけ呼ばれ、URLSessionの完了を待ってからCancellationErrorを投げ、URLProtocolも停止する。
     // 応答は自分では完了しないので、停止を要求しない限りreceiveは戻れない（制限時間付きで待つ）。
     func testSelfCancellationInsideChunkHandlerWinsOverCallbackError() async throws {
         let controller = IsolatedResponsesURLProtocol.controller
@@ -827,7 +849,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         XCTAssertTrue(probe.cancelIssued)
         XCTAssertEqual(probe.deliveredChunks.count, 1, "callbackがちょうど1回呼ばれていない")
         XCTAssertEqual(startCountAtFinish, 1)
-        XCTAssertEqual(stopCountAtFinish, 1, "URLProtocolの停止より前にreceiveが終了した")
+        await assertProtocolStopsOnce(atFinish: stopCountAtFinish, current: { controller.stopCount })
         guard case .threw(let error) = outcome else {
             return XCTFail("CancellationErrorで終わるべき: \(outcome)")
         }
@@ -1053,7 +1075,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
             })
 
             XCTAssertEqual(startCountAtFinish, 1, "\(label): 合成応答が開始されていない")
-            XCTAssertEqual(stopCountAtFinish, 1, "\(label): URLProtocolの停止より前にreceiveが終了した")
+            await assertProtocolStopsOnce(atFinish: stopCountAtFinish, current: { controller.stopCount }, label)
             XCTAssertTrue(probe.deliveredChunks.isEmpty, "\(label): 拒否した応答の本文がonChunkへ渡った")
             guard case .threw(let error) = outcome else {
                 XCTFail("\(label): transportFailedで終わるべき: \(outcome)")
@@ -1125,7 +1147,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
 
         XCTAssertEqual(probe.deliveredChunks.count, 1, "throw後にonChunkが再び呼ばれた")
         XCTAssertEqual(startCountAtFinish, 1)
-        XCTAssertEqual(stopCountAtFinish, 1, "URLProtocolの停止より前にreceiveが終了した")
+        await assertProtocolStopsOnce(atFinish: stopCountAtFinish, current: { controller.stopCount })
         guard case .threw(let error) = outcome else {
             return XCTFail("onChunkのエラーで終わるべき: \(outcome)")
         }
@@ -1165,7 +1187,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         })
 
         XCTAssertEqual(startCountAtFinish, 1)
-        XCTAssertEqual(stopCountAtFinish, 1, "URLProtocolの停止より前にreceiveが終了した")
+        await assertProtocolStopsOnce(atFinish: stopCountAtFinish, current: { controller.stopCount })
         XCTAssertLessThanOrEqual(deliveredBytes, AIResponsesHTTPTransportLimits.maxTotalBytes,
                                  "上限を超えた分までonChunkへ渡った")
         guard case .threw(let error) = outcome else {
@@ -1365,7 +1387,10 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
     // 1ケースを専用の世代で実行し、観測値をattachmentとして残して返す。
     // timeout時はrunIsolatedReceiveが取消して回収を試み、回収できなければ以後の診断runを止める。
     // 隔離を保証できないときはnilを返す（その場合は失敗として記録済み）。
-    private func runTextPlainDiagnostic(label: String, script: TextPlainDiagnosticURLProtocol.Script)
+    // waitsForStop: 完了しない応答のケースでは、receiveが戻った後にURLProtocolの停止が届くまで待ってから観測する
+    //（URLSessionはセッションの完了を通知した後にstopLoadingを呼ぶことがあるため。世代を閉じる前に待つ）
+    private func runTextPlainDiagnostic(label: String, script: TextPlainDiagnosticURLProtocol.Script,
+                                        waitsForStop: Bool = false)
         async throws -> (outcome: ReceiveOutcome, result: TextPlainDiagnosticResult)? {
         let controller = TextPlainDiagnosticURLProtocol.controller
         guard !controller.hasLeakedRun else {
@@ -1397,6 +1422,9 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
             stopCountAtFinish = controller.stopCount
         })
         let elapsed = ContinuousClock.now - began
+        if waitsForStop {
+            _ = await waitUntil { controller.observation.stopCount >= 1 }
+        }
         // endRunより前に読む（timeout時は取消・回収を経た後の値になる）
         let observation = controller.observation
 
@@ -1434,17 +1462,19 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
     }
 
     // 3ケース共通の期待: 本文をonChunkへ渡さず、URLProtocolを1回だけ開始し、transportFailedで終わる。
-    // stopAtFinishの扱いだけはケースで変える（requiresStopBeforeFinish）。
+    // 停止の扱いだけはケースで変える（requiresStop）。
     private func assertTextPlainRejected(_ run: (outcome: ReceiveOutcome, result: TextPlainDiagnosticResult),
-                                         requiresStopBeforeFinish: Bool) {
+                                         requiresStop: Bool) {
         let result = run.result
         let summary = result.summary
         XCTAssertEqual(result.callbackCount, 0, "拒否すべき本文がonChunkへ渡った: \(summary)")
         XCTAssertEqual(result.chunkDeliveryPoints, 0, "拒否すべき本文がnextEventから取り出された: \(summary)")
         XCTAssertEqual(result.startCountAtFinish, 1, "合成応答の開始回数が想定と違う: \(summary)")
-        if requiresStopBeforeFinish {
-            // 完了しない応答は停止でしか終わらないので、receiveが戻る前に1回だけ停止しているはず
-            XCTAssertEqual(result.stopCountAtFinish, 1, "URLProtocolの停止より前にreceiveが終了した: \(summary)")
+        if requiresStop {
+            // 完了しない応答は停止でしか終わらない。receiveが戻った時点では0回か1回で、その後ちょうど1回停止する
+            XCTAssertTrue(result.stopCountAtFinish == 0 || result.stopCountAtFinish == 1,
+                          "receive終了時の停止回数が不正: \(summary)")
+            XCTAssertEqual(result.stopCountAfterRun, 1, "URLProtocolが停止していない: \(summary)")
         } else if let stopCountAtFinish = result.stopCountAtFinish {
             // 完了を通知した後にstopLoadingが呼ばれるかはFoundation次第(仮説)なので、重複だけを確かめる
             XCTAssertLessThanOrEqual(stopCountAtFinish, 1, "URLProtocolが複数回停止された: \(summary)")
@@ -1459,19 +1489,19 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
     // 再現しても許容せず失敗として扱う（取消して回収した上で、観測値をattachmentに残す）。
     func testDiagnosticTextPlainSmallBodyWithoutFinishing() async throws {
         guard let run = try await runTextPlainDiagnostic(
-            label: "A-30B-unfinished", script: .init(bodyByteCount: 30, finishesAfterBody: false)) else {
+            label: "A-30B-unfinished", script: .init(bodyByteCount: 30, finishesAfterBody: false), waitsForStop: true) else {
             return
         }
-        assertTextPlainRejected(run, requiresStopBeforeFinish: true)
+        assertTextPlainRejected(run, requiresStop: true)
     }
 
     // 診断(B): text/plain・2KiB・完了しない。(A)との違いは本文の量だけ。
     func testDiagnosticTextPlainLargerBodyWithoutFinishing() async throws {
         guard let run = try await runTextPlainDiagnostic(
-            label: "B-2KiB-unfinished", script: .init(bodyByteCount: 2 * 1024, finishesAfterBody: false)) else {
+            label: "B-2KiB-unfinished", script: .init(bodyByteCount: 2 * 1024, finishesAfterBody: false), waitsForStop: true) else {
             return
         }
-        assertTextPlainRejected(run, requiresStopBeforeFinish: true)
+        assertTextPlainRejected(run, requiresStop: true)
     }
 
     // 診断(C): text/plain・30バイト・URLProtocolがdidFinishLoadingする。(A)との違いは完了の有無だけ。
@@ -1480,7 +1510,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
             label: "C-30B-finished", script: .init(bodyByteCount: 30, finishesAfterBody: true)) else {
             return
         }
-        assertTextPlainRejected(run, requiresStopBeforeFinish: false)
+        assertTextPlainRejected(run, requiresStop: false)
     }
 
     // MARK: - 応答ヘッダー待ちdeadline（回帰テスト）
@@ -1608,6 +1638,8 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         // receiveが戻った・投げた直後の値。回収できなかったtimeout時はnil
         let startCountAtFinish: Int?
         let stopCountAtFinish: Int?
+        // 世代を閉じる直前の停止回数（waitsForStopなら停止が届くまで最大2秒待った後の値）
+        let stopCountAfterRun: Int
     }
 
     // 試験用の短いdeadline(秒)。本番のdeadlineとは別の値で、test-only初期化にだけ渡す。
@@ -1692,7 +1724,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
         }
     }
 
-    func testCompletelySilentProtocolExpiresHeaderDeadlineAndStopsBeforeReturn() async throws {
+    func testCompletelySilentProtocolExpiresHeaderDeadlineAndStopsProtocol() async throws {
         let controller = SilentResponsesURLProtocol.controller
         guard !controller.hasLeakedRun else {
             return XCTFail("以前のtimeoutでreceiveを回収できず、隔離を保証できない")
@@ -1714,7 +1746,7 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
 
         XCTAssertEqual(callbackCount, 0)
         XCTAssertEqual(countsAtFinish?.starts, 1)
-        XCTAssertEqual(countsAtFinish?.stops, 1, "URLProtocol停止より前にreceiveが終了した")
+        await assertProtocolStopsOnce(atFinish: countsAtFinish?.stops, current: { controller.counts.stops })
         guard case .threw(let error) = outcome else {
             return XCTFail("完全無応答はdeadlineでtransportFailedになるべき: \(outcome)")
         }
@@ -1775,8 +1807,10 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
 
     // 1ケースを専用の世代で実行する。制限時間内に終わらなければrunIsolatedReceiveがTaskを取消して回収を試み、
     // 回収できなければ以後のrunを止める。隔離を保証できないときはnilを返す（その場合は失敗として記録済み）。
+    // waitsForStop: 停止でしか終わらないケースでは、receiveが戻った後にURLProtocolの停止が届くまで待ってから観測する
     private func runResponseHeaderDeadlineCase(script: ResponseHeaderDeadlineURLProtocol.Script,
-                                               timeout: TimeInterval) async throws -> ResponseHeaderDeadlineRun? {
+                                               timeout: TimeInterval,
+                                               waitsForStop: Bool = false) async throws -> ResponseHeaderDeadlineRun? {
         let controller = ResponseHeaderDeadlineURLProtocol.controller
         guard !controller.hasLeakedRun else {
             XCTFail("以前のtimeoutで回収できなかったreceiveが残っており、共有状態の隔離を保証できない")
@@ -1802,28 +1836,33 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
             startCountAtFinish = controller.startCount
             stopCountAtFinish = controller.stopCount
         })
+        if waitsForStop {
+            _ = await waitUntil { controller.stopCount >= 1 }
+        }
         return ResponseHeaderDeadlineRun(
             outcome: outcome, deliveredChunks: probe.deliveredChunks,
             chunkDeliveryPoints: probe.controlPoints.filter { $0 == .beforeChunkDelivery }.count,
-            startCountAtFinish: startCountAtFinish, stopCountAtFinish: stopCountAtFinish)
+            startCountAtFinish: startCountAtFinish, stopCountAtFinish: stopCountAtFinish,
+            stopCountAfterRun: controller.stopCount)
     }
 
     // 応答通知が来ないtext/plain・合成30B・未完了の応答は、試験用deadline(0.2秒)を過ぎたら
-    // taskを取消し、URLProtocolの停止を待ってからtransportFailedで終わる。本文はonChunkへ渡さない。
+    // taskを取消し、URLSessionの完了を待ってからtransportFailedで終わる。URLProtocolも停止する。本文はonChunkへ渡さない。
     // deadlineがなければ取消されるまで終わらないので、制限時間(3秒)を超えたら取消・回収して失敗にする。
     func testResponseHeaderDeadlineFailsUnfinishedTextPlainWithoutResponseNotification() async throws {
         let script = ResponseHeaderDeadlineURLProtocol.Script(
             headerFields: ["Content-Type": "text/plain"],
             chunks: [Data(repeating: UInt8(ascii: "p"), count: 30)],
             finishesAfterChunks: false)
-        guard let run = try await runResponseHeaderDeadlineCase(script: script, timeout: 3) else {
+        guard let run = try await runResponseHeaderDeadlineCase(script: script, timeout: 3, waitsForStop: true) else {
             return
         }
 
         XCTAssertTrue(run.deliveredChunks.isEmpty, "拒否すべき本文がonChunkへ渡った")
         XCTAssertEqual(run.chunkDeliveryPoints, 0, "拒否すべき本文がnextEventから取り出された")
         XCTAssertEqual(run.startCountAtFinish, 1, "合成応答の開始回数が想定と違う")
-        XCTAssertEqual(run.stopCountAtFinish, 1, "deadline超過後、URLProtocolの停止より前にreceiveが終了した")
+        XCTAssertTrue(run.stopCountAtFinish == 0 || run.stopCountAtFinish == 1, "receive終了時の停止回数が不正")
+        XCTAssertEqual(run.stopCountAfterRun, 1, "deadline超過後、URLProtocolが停止していない")
         guard case .threw(let error) = run.outcome else {
             return XCTFail("deadline超過でtransportFailedになるべき: \(run.outcome)")
         }
