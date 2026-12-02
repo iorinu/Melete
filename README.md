@@ -22,7 +22,7 @@ Body weight, goals, notifications, and synchronization are not implemented.
 
 ## AI chat (experimental)
 
-The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion, and can propose changes to recent workouts ("change set 2 of yesterday's bench press to 65 kg", "delete today's rowing"). It is experimental and has only been checked manually in a limited setup (sign-in, model selection, follow-up questions, a suggestion for registered exercises with review and cancel, a new exercise suggestion with review, cancel, and approval, and token refresh). Edits and deletions proposed by the AI have only been checked with automated tests on synthetic data.
+The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion, and can propose changes to recent workouts ("change set 2 of yesterday's bench press to 65 kg", "delete today's rowing"). It is experimental and has only been checked manually in a limited setup (sign-in, model selection, follow-up questions, a suggestion for registered exercises with review and cancel, a new exercise suggestion with review, cancel, and approval, and token refresh). For edits and deletions proposed by the AI, only a value edit with workouts sent via the checkbox, its review screen, and cancel have been checked manually; the rest has only been checked with automated tests on synthetic data.
 
 ### Using it
 
