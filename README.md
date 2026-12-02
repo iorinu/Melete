@@ -21,7 +21,7 @@ Goals, analytics, notifications, and synchronization are not implemented.
 
 ## AI chat (experimental)
 
-The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion. It is experimental and has only been checked manually in a limited setup (sign-in, model selection, follow-up questions, a new exercise suggestion with review, cancel, and approval, and token refresh).
+The "チャットで記録" (Record by chat) screen can turn a message such as "Bench press 60 kg, 10 reps, 3 sets today" into a workout suggestion. It is experimental and has only been checked manually in a limited setup (sign-in, model selection, follow-up questions, a suggestion for registered exercises with review and cancel, a new exercise suggestion with review, cancel, and approval, and token refresh).
 
 ### Using it
 
