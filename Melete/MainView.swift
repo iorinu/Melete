@@ -145,7 +145,7 @@ struct MainView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 14)
                     .padding(.bottom, 8)
-                ForEach(["ホーム", "記録", "種目", "チャットで記録"], id: \.self) { item in
+                ForEach(["ホーム", "記録", "分析", "種目", "チャットで記録"], id: \.self) { item in
                     Button {
                         selection = item
                     } label: {
@@ -174,6 +174,8 @@ struct MainView: View {
                 if selection == "ホーム" { home }
                 else if selection == "チャットで記録" { chatPane }
                 else if selection == "種目" { exerciseList }
+                // 分析は読むだけで変更しないので、V2検証用の起動でも同じ画面を使う
+                else if selection == "分析" { AnalysisView(exercises: exercises, workouts: workouts) }
                 else { history }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -289,7 +291,7 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
 
-                Text("目標・分析・設定は未実装です。AIチャットは外部通信なしのデモのみです。")
+                Text("目標・体重の記録・通知は未実装です。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -305,6 +307,7 @@ struct MainView: View {
         switch item {
         case "ホーム": "house"
         case "記録": "calendar"
+        case "分析": "chart.xyaxis.line"
         case "チャットで記録": "bubble.left.and.bubble.right"
         default: "dumbbell"
         }
@@ -730,7 +733,7 @@ struct MainView: View {
         return "\(value.name): \(NSDecimalNumber(decimal: number).stringValue)\(value.unit)"
     }
 
-    private static func displayDay(_ day: String) -> String {
+    static func displayDay(_ day: String) -> String {
         guard let date = Workout.dayFormatter.date(from: day) else { return day }
         let formatter = DateFormatter()
         formatter.locale = Locale.current
