@@ -59,7 +59,7 @@ final class AIWorkoutRecordChangeTests: XCTestCase {
     private func makeSession(_ object: [String: Any], coordinator given: AIWorkoutProposalCoordinator? = nil)
         throws -> AIWorkoutProposalCoordinator.ReviewSession {
         let coordinator = given ?? AIWorkoutProposalCoordinator()
-        let request = try coordinator.beginRequest(in: context, now: now, calendar: calendar)
+        let request = try coordinator.beginRequest(in: context, now: now, calendar: calendar, includeRecentWorkouts: true)
         return try coordinator.reviewSession(for: request.id, proposal: AIWorkoutProposal.decode(from: data(object)),
                                              in: context, calendar: calendar, now: now)
     }
@@ -87,7 +87,7 @@ final class AIWorkoutRecordChangeTests: XCTestCase {
         try saveWorkout(day: 28, month: 2, sets: [("40", "4")])               // 15日前（含めない）
         let latest = try saveWorkout(day: 13, sets: [("62.5", "8")])
 
-        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar)
+        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar, includeRecentWorkouts: true)
         XCTAssertEqual(catalog.recentWorkouts.map(\.id), [latest.id, boundary.id], "新しい日付が先")
         XCTAssertFalse(catalog.recentWorkoutsTruncated)
         let values = try XCTUnwrap(catalog.recentWorkouts.first?.records.first?.sets.first?.values)
@@ -105,7 +105,7 @@ final class AIWorkoutRecordChangeTests: XCTestCase {
         try saveWorkout(day: 2, sets: manySets)
         let small = try saveWorkout(day: 10, sets: [("20", "2")])
 
-        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar)
+        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar, includeRecentWorkouts: true)
         XCTAssertEqual(catalog.recentWorkouts.map(\.id), [small.id])
         XCTAssertTrue(catalog.recentWorkoutsTruncated, "省いたことをAIに伝える")
     }
@@ -197,7 +197,7 @@ final class AIWorkoutRecordChangeTests: XCTestCase {
         let workout = try saveWorkout(day: 13, sets: [("60", "10")])
         let valueID = value(sortedSets(workout)[0], weight).id
         let coordinator = AIWorkoutProposalCoordinator()
-        let request = try coordinator.beginRequest(in: context, now: now, calendar: calendar)
+        let request = try coordinator.beginRequest(in: context, now: now, calendar: calendar, includeRecentWorkouts: true)
         // AIへ送った後、応答を受け取る前に別の場所で値が変わった
         try changeValueElsewhere(valueID, to: 61_000)
         XCTAssertThrowsError(try coordinator.reviewSession(
@@ -228,7 +228,7 @@ final class AIWorkoutRecordChangeTests: XCTestCase {
     func testChangeReviewCannotBeSavedThroughCreateOnlyApprove() throws {
         let workout = try saveWorkout(day: 13, sets: [("60", "10")])
         let coordinator = AIWorkoutProposalCoordinator()
-        let request = try coordinator.beginRequest(in: context, now: now, calendar: calendar)
+        let request = try coordinator.beginRequest(in: context, now: now, calendar: calendar, includeRecentWorkouts: true)
         _ = try coordinator.reviewSession(for: request.id, proposal: AIWorkoutProposal.decode(from: data(
             ["kind": "editWorkout", "workoutID": workout.id.uuidString, "newDay": "2026-03-10"])), in: context, calendar: calendar, now: now)
         XCTAssertThrowsError(try coordinator.approve(request.id, in: context)) { error in

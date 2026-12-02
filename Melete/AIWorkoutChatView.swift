@@ -34,6 +34,7 @@ private enum AIWorkoutChatStyle {
     // 送信ボタンとEnterで同じ条件を使う（空欄・送信中・取消中・確認画面を開いている間は送らない）
     private var canSubmit: Bool {
         !presentation.isSending && !presentation.isCancelling && presentation.reviewSession == nil
+            && !presentation.isAwaitingRecentWorkoutsPermission
             && !presentation.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -127,6 +128,9 @@ private enum AIWorkoutChatStyle {
 
             Divider()
             VStack(alignment: .leading, spacing: 10) {
+                if presentation.isAwaitingRecentWorkoutsPermission {
+                    recentWorkoutsPermissionBanner
+                }
                 if presentation.pendingQuestion != nil {
                     Text("質問への回答を入力")
                         .font(.caption.weight(.semibold))
@@ -139,7 +143,8 @@ private enum AIWorkoutChatStyle {
                     ), axis: .vertical)
                         .lineLimit(1...5)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(presentation.isSending || presentation.isCancelling || presentation.reviewSession != nil)
+                        .disabled(presentation.isSending || presentation.isCancelling || presentation.reviewSession != nil
+                                  || presentation.isAwaitingRecentWorkoutsPermission)
                         // Shift+Enterは改行にする（Enterだけなら下のonSubmitで送信）
                         .onKeyPress(.return, phases: .down) { press in
                             guard press.modifiers.contains(.shift) else { return .ignored }
@@ -181,6 +186,7 @@ private enum AIWorkoutChatStyle {
                         .accessibilityIdentifier("submitChatButton")
                     }
                 }
+                recentWorkoutsToggle
                 Text(isDemo
                      ? "デモのため外部へは送信しません。記録は確認画面で承認した場合にのみ、デモ用メモリへ保存されます。"
                      : "送信内容はAI接続先に送られます。記録は確認画面で承認した場合にのみ保存されます。")
@@ -207,6 +213,49 @@ private enum AIWorkoutChatStyle {
                 ? "デモ: 数値は固定の合成値で、チャットの入力内容は反映されていません。承認するとこのウィンドウ内のデモ用メモリにだけ保存し、通常の履歴には反映されません。ウィンドウを閉じると消えます。"
                 : nil)
         }
+    }
+
+    // 直近の記録を付けるかのスイッチ。デモは外部へ送らないので出さない
+    @ViewBuilder private var recentWorkoutsToggle: some View {
+        if !isDemo {
+            Toggle(isOn: Binding(
+                get: { presentation.includeRecentWorkouts },
+                set: { presentation.includeRecentWorkouts = $0 }
+            )) {
+                Text("直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の記録を送る（記録の修正・削除を頼むとき）")
+                    .font(.caption)
+            }
+            .toggleStyle(.checkbox)
+            .disabled(presentation.isSending || presentation.isCancelling || presentation.reviewSession != nil
+                      || presentation.isAwaitingRecentWorkoutsPermission)
+            .help("オンにした送信にだけ、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を付けます。送信するとオフに戻ります。")
+            .accessibilityIdentifier("includeRecentWorkoutsToggle")
+        }
+    }
+
+    // AIが直近の記録を求めたときの確認。「送る」を押したときだけ、記録を付けて同じ依頼を送り直す
+    private var recentWorkoutsPermissionBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("AIが直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を求めています", systemImage: "questionmark.folder")
+                .font(.subheadline.weight(.semibold))
+            Text("記録の修正・削除のために、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットの値と単位・記録のID）を送ってよいか選んでください。送らない場合は何も送らず、何も保存しません。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("送らない") { presentation.declineRecentWorkouts() }
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("declineRecentWorkoutsButton")
+                Button("記録を送る") { Task { await presentation.sendRecentWorkouts() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("sendRecentWorkoutsButton")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
+        .accessibilityIdentifier("recentWorkoutsPermissionBanner")
     }
 
     private func demoBanner(isV2Route: Bool) -> some View {

@@ -21,6 +21,12 @@ import SwiftData
     }
 
     var inputText = ""
+    // 次の送信に直近の運動記録を付けるか（入力欄のスイッチ）。初期値はオフで、送信に成功したらオフに戻す
+    var includeRecentWorkouts = false
+    // AIが直近の記録を求め、送るかどうかを利用者が選ぶのを待っているか
+    private(set) var isAwaitingRecentWorkoutsPermission = false
+    // 記録を求められた依頼の入力文。送り直しに成功したら会話の履歴に加え、断ったら入力欄に戻す
+    private var recentWorkoutsRequestText: String?
     private(set) var messages: [Message] = []
     private(set) var pendingQuestion: String?
     private(set) var reviewSession: AIWorkoutProposalCoordinator.ReviewSession?
@@ -51,24 +57,17 @@ import SwiftData
         isSending = true
         errorMessage = nil
         let answeringQuestion = coordinator.pendingQuestion
+        let includeRecent = includeRecentWorkouts
         do {
             let outcome: AIWorkoutChatCoordinator.Outcome
             if answeringQuestion != nil {
-                outcome = try await coordinator.answer(text, in: context, calendar: calendar)
+                outcome = try await coordinator.answer(text, includeRecentWorkouts: includeRecent, in: context, calendar: calendar)
             } else {
-                outcome = try await coordinator.send(text, in: context, calendar: calendar)
+                outcome = try await coordinator.send(text, includeRecentWorkouts: includeRecent, in: context, calendar: calendar)
             }
-
-            // 履歴には成功した依頼だけを加える。入力中に編集された場合は新しい入力を消さない。
-            messages.append(Message(role: .user, text: text))
-            switch outcome {
-            case let .question(question):
-                pendingQuestion = question
-                messages.append(Message(role: .assistant, text: question))
-            case let .review(session):
-                pendingQuestion = nil
-                reviewSession = session
-            }
+            // 記録を付けるのは1回の送信ごとに選ぶ。付けたまま次の依頼を送らないよう、送信できたらオフに戻す
+            includeRecentWorkouts = false
+            show(outcome, for: text)
             if inputText == text { inputText = "" }
         } catch let error as AIWorkoutChatError {
             errorMessage = error.localizedDescription
@@ -77,6 +76,62 @@ import SwiftData
             errorMessage = AIWorkoutChatError.unexpected.localizedDescription
         }
         isSending = false
+    }
+
+    // AIが記録を求めたので、直近の記録を付けて同じ依頼を送り直す（利用者が「送る」を選んだとき）
+    func sendRecentWorkouts() async {
+        guard !isSending, isAwaitingRecentWorkoutsPermission else { return }
+        isSending = true
+        errorMessage = nil
+        let text = recentWorkoutsRequestText ?? ""
+        do {
+            let outcome = try await coordinator.resendWithRecentWorkouts(in: context, calendar: calendar)
+            recentWorkoutsRequestText = nil
+            isAwaitingRecentWorkoutsPermission = false
+            show(outcome, for: text)
+        } catch let error as AIWorkoutChatError {
+            errorMessage = error.localizedDescription
+        } catch {
+            errorMessage = AIWorkoutChatError.unexpected.localizedDescription
+        }
+        // 送り直しが失敗・取り消しで終わったら許可待ちも終わる。入力文は入力欄に戻して、もう一度送れるようにする
+        if !coordinator.isAwaitingRecentWorkoutsPermission && isAwaitingRecentWorkoutsPermission {
+            isAwaitingRecentWorkoutsPermission = false
+            restoreRecentWorkoutsRequestText()
+        }
+        isSending = false
+    }
+
+    // 直近の記録を送らない（利用者が「送らない」を選んだとき）。何も送らず、入力文を入力欄に戻す
+    func declineRecentWorkouts() {
+        guard isAwaitingRecentWorkoutsPermission, !isSending else { return }
+        coordinator.declineRecentWorkouts()
+        isAwaitingRecentWorkoutsPermission = false
+        restoreRecentWorkoutsRequestText()
+        errorMessage = "直近の記録を送らずに取り消しました。何も保存していません。"
+    }
+
+    private func restoreRecentWorkoutsRequestText() {
+        if let text = recentWorkoutsRequestText, inputText.isEmpty { inputText = text }
+        recentWorkoutsRequestText = nil
+    }
+
+    // 送信の結果を画面の状態に反映する。履歴には成功した依頼だけを加える
+    private func show(_ outcome: AIWorkoutChatCoordinator.Outcome, for text: String) {
+        switch outcome {
+        case let .question(question):
+            messages.append(Message(role: .user, text: text))
+            pendingQuestion = question
+            messages.append(Message(role: .assistant, text: question))
+        case let .review(session):
+            messages.append(Message(role: .user, text: text))
+            pendingQuestion = nil
+            reviewSession = session
+        case .recentWorkoutsRequested:
+            // まだ依頼は終わっていないので履歴には加えない。送るかどうかを選んでもらう
+            recentWorkoutsRequestText = text
+            isAwaitingRecentWorkoutsPermission = true
+        }
     }
 
     func approveReview() -> AIWorkoutProposalReviewFormAction.Outcome? {
@@ -112,6 +167,11 @@ import SwiftData
     func cancel() {
         do {
             try coordinator.cancelCurrent()
+            // 記録の許可待ちだけがある場合は、取り消しで許可待ちも終わる（何も送らない）
+            if isAwaitingRecentWorkoutsPermission && !coordinator.isAwaitingRecentWorkoutsPermission {
+                isAwaitingRecentWorkoutsPermission = false
+                restoreRecentWorkoutsRequestText()
+            }
             // 送信中の取消ではproviderの停止確認までisSendingを維持する。
             // 確認画面の取消はsessionを閉じ、回答待ち会話の取消は質問履歴も破棄する。
             if !isSending {

@@ -131,10 +131,18 @@ final class AIWorkoutProposalTests: XCTestCase {
         recentEntry.sets[0].values = [fixture.weight.id: "45.5", fixture.reps.id: "9"]
         let recent = try WorkoutCreationV1.save(day: .now, entries: [recentEntry], in: fixture.context)
 
-        let catalog = try AIWorkoutCatalog.make(in: fixture.context)
+        // 既定では記録を一切付けない
+        let withoutRecords = try AIWorkoutCatalog.make(in: fixture.context)
+        XCTAssertFalse(withoutRecords.recentWorkoutsIncluded)
+        XCTAssertTrue(withoutRecords.recentWorkouts.isEmpty)
+        let withoutText = try XCTUnwrap(String(data: withoutRecords.requestPayloadJSON(), encoding: .utf8))
+        XCTAssertFalse(withoutText.contains("45.5"), "既定では直近の記録も送らない")
+
+        let catalog = try AIWorkoutCatalog.make(in: fixture.context, includeRecentWorkouts: true)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: catalog.requestPayloadJSON()) as? [String: Any])
 
-        XCTAssertEqual(Set(json.keys), ["exercises", "recentWorkouts", "recentWorkoutsTruncated"])
+        XCTAssertEqual(Set(json.keys), ["exercises", "recentWorkoutsIncluded", "recentWorkouts", "recentWorkoutsTruncated"])
+        XCTAssertEqual(json["recentWorkoutsIncluded"] as? Bool, true)
         let recentWorkouts = try XCTUnwrap(json["recentWorkouts"] as? [[String: Any]])
         XCTAssertEqual(recentWorkouts.map { $0["id"] as? String }, [recent.id.uuidString], "直近の記録だけを送る")
         XCTAssertEqual(Set(try XCTUnwrap(recentWorkouts.first).keys), ["id", "day", "records"], "比較用のスナップショットは送らない")

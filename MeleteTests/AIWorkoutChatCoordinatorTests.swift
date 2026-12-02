@@ -100,6 +100,7 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
     private enum SentOutcome: Equatable, Sendable {
         case review(requestID: UUID)
         case question(String)
+        case recentWorkoutsRequested
     }
 
     // 確認画面の組が返ったときだけ取り出す。質問が返ったら UnexpectedOutcome を投げる
@@ -112,6 +113,7 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         switch outcome {
         case let .review(session): .review(requestID: session.requestID)
         case let .question(text): .question(text)
+        case .recentWorkoutsRequested: .recentWorkoutsRequested
         }
     }
 

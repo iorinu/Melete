@@ -144,13 +144,27 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         let question: String
     }
 
-    // providerの応答を読んだ結果。質問か、まだ検証していない記録候補
+    // providerの応答を読んだ結果。質問か、直近の記録の要求か、まだ検証していない記録候補
     private enum Reply {
         case question(String)
+        case recentWorkoutsRequested
         case proposal(AIWorkoutProposal)
     }
 
     private static let askQuestionKind = "askQuestion"
+    // 直近の記録を付けずに送った依頼で、AIが記録の修正・削除などのために記録を求めるときの応答。"kind" だけを持つ
+    private static let requestRecentWorkoutsKind = "requestRecentWorkouts"
+
+    // AIが直近の記録を求め、利用者の許可を待っている依頼。許可されたら同じ入力文・履歴を、直近の記録を付けて送り直す。
+    // メモリにだけ持ち、保存しない
+    private struct RecentWorkoutsRequest {
+        let message: String
+        let history: [AIWorkoutChatTurn]
+        // 答えていた会話（新しい会話ならnil）。送り直しでも同じ会話として扱う
+        let continuing: Conversation?
+        // 依頼を始めたcontextのcontainer。送り直しは同じcontainerのcontextでだけ受け付ける
+        let container: ModelContainer
+    }
 
     private enum Active {
         // providerの応答を待っている。call はproviderを呼んでいるタスクで、取り消し時に止めるために持つ
@@ -162,10 +176,12 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case reviewing(AIWorkoutProposalCoordinator.ReviewSession)
     }
 
-    // 1回の送信の結果。完全な候補なら確認画面の組、不足があればAIからの質問（保存もreviewも作らない）
+    // 1回の送信の結果。完全な候補なら確認画面の組、不足があればAIからの質問（保存もreviewも作らない）、
+    // AIが直近の記録を求めたなら許可待ち（送り直すか断るかを利用者が選ぶ）
     enum Outcome {
         case review(AIWorkoutProposalCoordinator.ReviewSession)
         case question(String)
+        case recentWorkoutsRequested
     }
 
     private let provider: any AIWorkoutChatProvider
@@ -177,6 +193,8 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     private var cancellationMarks: Set<UUID> = []
     // 回答待ちの質問があるときだけ値を持つ。回答の送信中も、答えている質問として持ち続ける
     private var conversation: Conversation?
+    // AIが直近の記録を求め、利用者の許可を待っているときだけ値を持つ
+    private var recentWorkoutsRequest: RecentWorkoutsRequest?
     // 今の時刻を読む関数。テストでは進め方を決められる時計を渡し、通常は実際の時計を使う。
     // coordinatorと同じ MainActor で呼ぶので、MainActor上の時計（テストの TestClock など）も安全に読める
     private let now: @MainActor () -> Date
@@ -217,6 +235,11 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         conversation?.question
     }
 
+    // AIが直近の記録を求め、送るかどうかの利用者の判断を待っているか
+    var isAwaitingRecentWorkoutsPermission: Bool {
+        recentWorkoutsRequest != nil
+    }
+
     // 送信中・キャンセル中・確認中の依頼があるか。回答待ちの質問があるだけなら busy ではない
     var isBusy: Bool {
         sendingRequestID != nil || isCancelling || currentReviewSession != nil
@@ -233,14 +256,18 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     // 回答待ちの質問がある間は、会話を黙って捨てないよう questionPending で拒否する。
     // 呼び出し元のタスクの取り消しは、結果を公開した直後の確認までを反映する（それ以後の取り消しは成功として返す）。
     // context は、承認時にも使う store（container）の、未保存の変更がない context を渡す
-    func send(_ message: String, in context: ModelContext, calendar: Calendar = .current) async throws -> Outcome {
+    // includeRecentWorkouts: 直近の運動記録をカタログに付けるか。既定では付けない（利用者が入力欄で選んだときだけ付ける）
+    func send(_ message: String, includeRecentWorkouts: Bool = false, in context: ModelContext,
+              calendar: Calendar = .current) async throws -> Outcome {
         guard !Self.isBlank(message) else { throw AIWorkoutChatError.emptyMessage }
         guard !isBusy else { throw AIWorkoutChatError.busy }
+        guard recentWorkoutsRequest == nil else { throw AIWorkoutChatError.recentWorkoutsPermissionPending }
         guard conversation == nil else { throw AIWorkoutChatError.questionPending }
         // 呼び出し元のタスクが既に取り消されていれば、何も送らない
         guard !Task.isCancelled else { throw AIWorkoutChatError.cancelled }
         try Self.checkLimits(history: [], message: message)
-        return try await perform(message: message, history: [], continuing: nil, in: context, calendar: calendar)
+        return try await perform(message: message, history: [], continuing: nil, includeRecentWorkouts: includeRecentWorkouts,
+                                 in: context, calendar: calendar)
     }
 
     // 回答待ちの質問への答えを、同じ会話の直前までのやりとり（history）と一緒に送る。
@@ -248,9 +275,11 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     // 送信が失敗・取り消しで終わったら、直前の質問と履歴はそのまま残る（失敗した回答は履歴に入れない）。
     // 履歴の件数・文の長さが上限を超えるときは送らず、会話を終えて conversationLimitExceeded を投げる。
     // context は会話を始めたときと同じ store（container）のものでなければならない
-    func answer(_ text: String, in context: ModelContext, calendar: Calendar = .current) async throws -> Outcome {
+    func answer(_ text: String, includeRecentWorkouts: Bool = false, in context: ModelContext,
+                calendar: Calendar = .current) async throws -> Outcome {
         guard !Self.isBlank(text) else { throw AIWorkoutChatError.emptyMessage }
         guard !isBusy else { throw AIWorkoutChatError.busy }
+        guard recentWorkoutsRequest == nil else { throw AIWorkoutChatError.recentWorkoutsPermissionPending }
         guard let current = conversation else { throw AIWorkoutChatError.noPendingQuestion }
         // 別の保存先の定義をカタログとして送らないよう、カタログを作る前に止める（質問は残す）
         guard context.container === current.container else { throw AIWorkoutChatError.request(.storeMismatch) }
@@ -262,12 +291,30 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
             conversation = nil
             throw error
         }
-        return try await perform(message: text, history: current.history, continuing: current, in: context, calendar: calendar)
+        return try await perform(message: text, history: current.history, continuing: current,
+                                 includeRecentWorkouts: includeRecentWorkouts, in: context, calendar: calendar)
+    }
+
+    // AIが直近の記録を求めた依頼を、利用者の許可を受けて、同じ入力文・履歴に直近の記録を付けて新しい依頼として送り直す。
+    // 送信が失敗・取り消しで終わったら許可待ちは終わる（会話は答える前のまま残る）
+    func resendWithRecentWorkouts(in context: ModelContext, calendar: Calendar = .current) async throws -> Outcome {
+        guard !isBusy else { throw AIWorkoutChatError.busy }
+        guard let request = recentWorkoutsRequest else { throw AIWorkoutChatError.noRecentWorkoutsRequest }
+        guard context.container === request.container else { throw AIWorkoutChatError.request(.storeMismatch) }
+        guard !Task.isCancelled else { throw AIWorkoutChatError.cancelled }
+        recentWorkoutsRequest = nil
+        return try await perform(message: request.message, history: request.history, continuing: request.continuing,
+                                 includeRecentWorkouts: true, in: context, calendar: calendar)
+    }
+
+    // 直近の記録を送らないことにする。何も送らず、許可待ちだけを終える（答えていた会話の質問は残る）
+    func declineRecentWorkouts() {
+        recentWorkoutsRequest = nil
     }
 
     // send / answer の共通部分。1つの依頼IDで送り、応答を質問か確認画面の組にする。
     // continuing は答えている会話（新しい会話ならnil）。失敗・取り消しのときは会話を continuing のまま変えない
-    private func perform(message: String, history: [AIWorkoutChatTurn], continuing: Conversation?,
+    private func perform(message: String, history: [AIWorkoutChatTurn], continuing: Conversation?, includeRecentWorkouts: Bool,
                          in context: ModelContext, calendar: Calendar) async throws -> Outcome {
         // 時計は依頼ごとに1回だけ読む。送る today・直近の記録の範囲と、応答の未来日判定をすべてこの時刻で行い、
         // 応答待ちの間に日付が変わっても、AIに伝えた「今日」と判定の基準が食い違わないようにする。
@@ -277,7 +324,8 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         let request: AIWorkoutProposalCoordinator.Request
         do {
             // カタログ作成に失敗したら（未保存の変更・定義の食い違いなど）、何も送らない
-            request = try proposals.beginRequest(in: context, now: requestedAt, calendar: requestCalendar)
+            request = try proposals.beginRequest(in: context, now: requestedAt, calendar: requestCalendar,
+                                                 includeRecentWorkouts: includeRecentWorkouts)
         } catch {
             throw Self.chatError(from: error)
         }
@@ -371,6 +419,14 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case let .question(question):
             return try publishQuestion(question, message: message, history: history, continuing: continuing,
                                        requestID: request.id, container: context.container)
+        case .recentWorkoutsRequested:
+            // 記録を付けて送ったのに、また求めるのは想定外。送り直しを繰り返さないよう、ここで終える
+            guard !includeRecentWorkouts else {
+                finish(request.id)
+                throw AIWorkoutChatError.recentWorkoutsAlreadySent
+            }
+            return try publishRecentWorkoutsRequest(message: message, history: history, continuing: continuing,
+                                                    requestID: request.id, container: context.container)
         case let .proposal(proposal):
             return try publishReview(proposal, continuing: continuing, requestID: request.id, in: context,
                                      calendar: calendar, requestedAt: requestedAt)
@@ -398,6 +454,23 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         guard Task.isCancelled || cancelledWhilePublishing else { return .question(question) }
         // 取り消された質問は採用せず、答える前の会話（新しい会話ならなし）に戻す
         if conversation?.id == next.id { conversation = continuing }
+        throw AIWorkoutChatError.cancelled
+    }
+
+    // AIが直近の記録を求めたことを、利用者の許可待ちとして返す。保存もreviewもせず、この依頼IDは終了する。
+    // 会話（答えていた質問）は変えず、許可されたら resendWithRecentWorkouts で同じ入力文を送り直す
+    private func publishRecentWorkoutsRequest(message: String, history: [AIWorkoutChatTurn], continuing: Conversation?,
+                                              requestID: UUID, container: ModelContainer) throws -> Outcome {
+        let pending = RecentWorkoutsRequest(message: message, history: history, continuing: continuing, container: container)
+        recentWorkoutsRequest = pending
+        finish(requestID)
+        // 公開中に cancelCurrent で取り消された場合、providerは既に戻っているので、ここでキャンセル中を解放する
+        let markedCancelled = cancellationMarks.remove(requestID) != nil
+        let cancelledWhilePublishing = cancellingRequestID == requestID || markedCancelled
+        if cancelledWhilePublishing { active = nil }
+        guard Task.isCancelled || cancelledWhilePublishing else { return .recentWorkoutsRequested }
+        // 取り消された要求は採用しない
+        recentWorkoutsRequest = nil
         throw AIWorkoutChatError.cancelled
     }
 
@@ -451,6 +524,7 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     func cancelCurrent() throws {
         switch active {
         case nil:
+            recentWorkoutsRequest = nil
             conversation = nil
         case let .sending(requestID, call):
             call.cancel()
@@ -501,9 +575,15 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         // JSONの解析は全体を一度に読み込むので、どちらの形でも解析を始める前に大きさを確かめる
         guard data.count <= AIWorkoutProposalLimits.maxResponseBytes else { throw AIWorkoutProposalError.limitExceeded(.responseSize) }
         // try? で、JSONとして読めない応答は質問ではないものとして扱う（下の記録候補の読み込みで malformed になる）
-        if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-           object["kind"] as? String == askQuestionKind {
-            return .question(try question(from: object))
+        if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            if object["kind"] as? String == askQuestionKind {
+                return .question(try question(from: object))
+            }
+            if object["kind"] as? String == requestRecentWorkoutsKind {
+                // "kind" 以外のキーは受け付けない（理由などの文章を受け取って表示しない）
+                guard object.keys.count == 1 else { throw AIWorkoutProposalError.malformed }
+                return .recentWorkoutsRequested
+            }
         }
         return .proposal(try AIWorkoutProposal.decode(from: data))
     }
@@ -553,10 +633,19 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
     case questionPending
     // 会話の履歴・文の長さが（暫定の安全）上限を超えた。古い発言を捨てて続けることはしない
     case conversationLimitExceeded
+    // AIが直近の記録を求めていて、送るかどうかを選んでいない
+    case recentWorkoutsPermissionPending
+    // 送り直す、記録を求めた依頼がない
+    case noRecentWorkoutsRequest
+    // 直近の記録を付けて送ったのに、AIがまた記録を求めた
+    case recentWorkoutsAlreadySent
     case unexpected
 
     var errorDescription: String? {
         switch self {
+        case .recentWorkoutsPermissionPending: "AIが直近の記録を求めています。送るか送らないかを選んでから、次の依頼をしてください。"
+        case .noRecentWorkoutsRequest: "直近の記録を求めている依頼はありません。新しく依頼してください。"
+        case .recentWorkoutsAlreadySent: "直近の記録を送りましたが、AIが対象を見つけられませんでした。何も保存していません。直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は、記録画面で編集してください。"
         case .invalidQuestion: "AIからの質問を読み込めませんでした。何も保存していません。もう一度依頼してください。"
         case .noPendingQuestion: "回答する質問がありません。新しく依頼してください。"
         case .questionPending: "AIからの質問に回答していません。回答するか、キャンセルして会話を破棄してから新しく依頼してください。"

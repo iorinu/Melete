@@ -11,8 +11,9 @@ import SwiftData
 
 // MARK: - AIへ送る定義カタログ
 
-// 依頼時にAIへ渡す情報。種目名と有効な項目定義、直近の運動記録（AIWorkoutProposalLimits.recentWorkoutDays日分）を持つ。
-// 直近の記録は、AIが既存の記録の修正・削除を提案するときに、対象をIDで指定するために送る。それより前の記録は送らない
+// 依頼時にAIへ渡す情報。種目名と有効な項目定義と、付けると決めたときだけ直近の運動記録（AIWorkoutProposalLimits.recentWorkoutDays日分）を持つ。
+// 直近の記録は、AIが既存の記録の修正・削除を提案するときに、対象をIDで指定するために送る。
+// 利用者が入力欄で選んだとき、またはAIが求めて利用者が許可したときだけ付ける。それより前の記録は送らない
 struct AIWorkoutCatalog: Encodable, Equatable {
     struct MetricSummary: Encodable, Equatable {
         let id: UUID
@@ -69,13 +70,17 @@ struct AIWorkoutCatalog: Encodable, Equatable {
     }
 
     let exercises: [ExerciseSummary]
-    // 新しい日付が先。量の上限を超える分は古い日付から省く
+    // 直近の記録を付けたか。付けていなければ、AIは記録を求める応答（requestRecentWorkouts）を返せる
+    let recentWorkoutsIncluded: Bool
+    // 新しい日付が先。量の上限を超える分は古い日付から省く。付けていなければ空
     let recentWorkouts: [RecentWorkout]
     // 量の上限で古い記録を省いたか（AIに、送っていない記録があることを伝える）
     let recentWorkoutsTruncated: Bool
 
-    init(exercises: [ExerciseSummary], recentWorkouts: [RecentWorkout] = [], recentWorkoutsTruncated: Bool = false) {
+    init(exercises: [ExerciseSummary], recentWorkoutsIncluded: Bool = false, recentWorkouts: [RecentWorkout] = [],
+         recentWorkoutsTruncated: Bool = false) {
         self.exercises = exercises
+        self.recentWorkoutsIncluded = recentWorkoutsIncluded
         self.recentWorkouts = recentWorkouts
         self.recentWorkoutsTruncated = recentWorkoutsTruncated
     }
@@ -85,8 +90,10 @@ struct AIWorkoutCatalog: Encodable, Equatable {
     }
 
     // 未保存の変更がある context からは作らない（未確定の名前や定義を外部へ送らないため）。
-    // now・calendarは依頼時の時刻と暦で、直近の記録の範囲（今日を含むrecentWorkoutDays日）を決めるのに使う
-    @MainActor static func make(in context: ModelContext, now: Date = .now, calendar: Calendar = .current) throws -> AIWorkoutCatalog {
+    // now・calendarは依頼時の時刻と暦で、直近の記録の範囲（今日を含むrecentWorkoutDays日）を決めるのに使う。
+    // includeRecentWorkouts が false（既定）なら記録を一切読まず、付けない
+    @MainActor static func make(in context: ModelContext, now: Date = .now, calendar: Calendar = .current,
+                                includeRecentWorkouts: Bool = false) throws -> AIWorkoutCatalog {
         guard !context.hasChanges else { throw AIWorkoutProposalError.unsavedContext }
         // 呼び出し元contextの登録済みモデルは、別contextで保存された変更を反映していないことがある。
         // 送る内容は新しいcontextから読んだ保存済みの定義にする。呼び出し元contextの定義と食い違う種目は承認時に必ず拒否されるが、
@@ -140,8 +147,10 @@ struct AIWorkoutCatalog: Encodable, Equatable {
             if $0.name == $1.name { return $0.id.uuidString < $1.id.uuidString }
             return $0.name < $1.name
         }
+        guard includeRecentWorkouts else { return AIWorkoutCatalog(exercises: summaries) }
         let recent = try recentWorkouts(in: storeContext, now: now, calendar: calendar)
-        return AIWorkoutCatalog(exercises: summaries, recentWorkouts: recent.workouts, recentWorkoutsTruncated: recent.truncated)
+        return AIWorkoutCatalog(exercises: summaries, recentWorkoutsIncluded: true, recentWorkouts: recent.workouts,
+                                recentWorkoutsTruncated: recent.truncated)
     }
 
     // 保存済みの記録から、今日を含む直近recentWorkoutDays日の運動記録を新しい順に集める。
@@ -1207,8 +1216,9 @@ enum AIWorkoutProposalReviewError: LocalizedError, Equatable {
 
     // カタログを作り、新しいリクエストIDと結び付ける。IDはcoordinatorだけが発行する
     // （呼び出し側が任意のIDを作れると、再生成のたびに新しいIDを使って管理を迂回できてしまうため）
-    func beginRequest(in context: ModelContext, now: Date = .now, calendar: Calendar = .current) throws -> Request {
-        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar)
+    func beginRequest(in context: ModelContext, now: Date = .now, calendar: Calendar = .current,
+                      includeRecentWorkouts: Bool = false) throws -> Request {
+        let catalog = try AIWorkoutCatalog.make(in: context, now: now, calendar: calendar, includeRecentWorkouts: includeRecentWorkouts)
         let id = UUID()
         slots[id] = Slot(container: context.container, catalog: catalog)
         return Request(id: id, catalog: catalog)

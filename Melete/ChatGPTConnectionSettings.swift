@@ -38,7 +38,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     static let dataSharingConsentVersionDefaultsKey = "MeleteChatGPTDataSharingConsentVersion"
     // 版を持つ前の同意（版1）。読むのは「以前に同意していたか」の判定だけ
     static let legacyDataSharingConsentDefaultsKey = "MeleteChatGPTDataSharingConsent"
-    // 2: 直近の運動記録を送るようになった（2026-12-02）
+    // 2: 選んだとき・許可したときだけ、直近の運動記録を送るようになった（2026-12-02）
     static let currentDataSharingConsentVersion = 2
     private let defaults: UserDefaults?
 
@@ -415,8 +415,9 @@ struct ChatGPTDataSharingDisclosure: View {
     private let items: [(title: String, body: String)] = [
         ("送信先", "OpenAI（api.openai.com）。ログインしたChatGPTアカウントのプランの利用枠を使います。"),
         ("目的", "入力した文章から、運動記録の候補や、直近の記録の修正・削除の提案を作るためです。"),
-        ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットごとの値と単位・記録のID）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
-        ("送らないもの", "直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は送りません。"),
+        ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
+        ("直近の記録", "チャットの入力欄で「直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の記録を送る」をオンにして送ったとき、またはAIが求めて「記録を送る」を選んだときだけ、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットごとの値と単位・記録のID）を送ります。"),
+        ("送らないもの", "上の場合以外は、記録を送りません。直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は送りません。"),
         ("OpenAIでの保存", "応答を保存しないよう指定して送ります（store: false）。OpenAIでの扱いはOpenAIのポリシーに従います。"),
         ("記録の保存", "AIはデータの書き込み、コマンドの実行、ファイルへのアクセスができません。記録の作成・修正・削除の提案は、確認画面で承認したときだけ保存します。"),
     ]
