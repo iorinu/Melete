@@ -24,12 +24,12 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/AIGoalCoaching.swift`, `Melete/GoalCoachingView.swift`: ホームの「今日の声かけ」（FR-11）と見通し（FR-12）。設定でオンのときの起動後1回、またはボタンで、目標・進み・関係する記録を送る。当日分だけを送る内容のハッシュと一緒にUserDefaultsに保存して使い回す
 - `Melete/AIMenuRecommendation.swift`, `Melete/MenuRecommendationView.swift`: ホームのおすすめメニュー（FR-10）。ボタンを押したときだけ、利用目的・条件・種目・直近14日の運動記録・目標の一覧を送り、結果は表示するだけで保存しない
 - `Melete/AIResponses*.swift`, `Melete/ChatGPT*.swift`: Sign in with ChatGPTによる接続（ログイン・認証情報の保存・モデル一覧・Responses APIへの送信）と設定画面の「AI接続」
-- `docs/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録
+- `docs/ja/implementation/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録
 - `MeleteTests/MeleteTests.swift`: 単体テスト
 - `MeleteUITests/WorkoutFlowUITests.swift`: 隔離ストアでの画面フローのテスト
 - `MeleteUITests/WindowProbeSmokeUITests.swift`: 保存操作なしで起動ウィンドウと隔離ストアを確認するスモークテスト
 - `MeleteUITests/ScratchProbeUITests.swift`: scratch隔離UIテストの未検証スキャフォールド。`setUpWithError`でfixture作成・アプリ起動より前に無条件skipする。GUIフローは自動的に検証済みとは扱わない。
-- `docs/design-doc.md`: ユーザー確認待ちの設計案。実装済み仕様とは区別する
+- `docs/ja/design/design-doc.md`: ユーザー確認待ちの設計案。実装済み仕様とは区別する
 
 ## 生成物とコマンド
 
@@ -59,6 +59,15 @@ UIテストを実行するときの注意:
 - テストはアプリを強制終了するため、macOSが「ウィンドウなし」の状態を復元して最初のウィンドウが開かないことがあります。UIテストの起動引数には `-ApplePersistenceIgnoreState YES` を付けてください。
 - 実行中はMacを操作しないでください。ほかのアプリを使っていると、macOSがテスト中のアプリを前面に出さず、クリックが届きません。テストが合成したクリックは、その位置の一番手前にあるウィンドウに届くため、ほかのアプリを誤って操作するおそれもあります。
 
+## ドキュメント配置
+
+- `docs/ja/design/`: 設計案・計画。現行実装の仕様として扱わない
+- `docs/ja/specs/`: 機能要件・仕様
+- `docs/ja/implementation/`: 実装状況・確認記録
+- `docs/ja/operations/`: 運用・復旧手順
+- `docs/prototypes/`: プロトタイプ素材。既存リンク維持のため共有素材として現状の場所に置く
+- 目次と分類の説明は `docs/README.md` と `docs/ja/README.md` を参照。設計案と現状の区別を維持し、移動時はリポジトリ内参照も更新する
+
 ## CI・リリース
 
 - mainへの直接pushは行わないでください。機能追加・修正・リリース準備を含む変更はブランチで行い、プルリクエスト（PR）を通じてmainに取り込んでください。
@@ -73,7 +82,7 @@ UIテストを実行するときの注意:
 - 専用ストア引数が存在するが不正な場合、アプリは起動エラーになります。UIテスト起動時は引数と「隔離ストア使用中」表示・ストアマーカーを必ず確認し、いずれかが欠けていたら操作を中断してください。通常ストアへのfallbackを許可しないでください。
 - 実APIに個人データを送信しないでください。外部接続の検証にはダミーデータを使い、必要な場合もユーザーの明示的な許可なしに実データを送らないでください。
 - AIが提案する変更は、内容を画面で確認し、ユーザーが承認してから適用する設計です。実装済みなのは、チャットでの運動記録の作成（新しい種目1つを含む場合あり）と、直近14日の運動記録の編集（値の修正・セットの追加・日付の変更）・削除の承認、体重1件の記録・上書き・削除の承認（`AIBodyWeightProposal.swift`。体重の記録はAIへ送らず、日付で対象を決める）、目標1件の作成・修正・削除の承認（`AIGoalProposal.swift`。目標の一覧はAIが `requestGoals` で求めて利用者が許可したときだけ送る）です。それ以外の承認フローは未実装なので、実装済みとして仮定しないでください。
-- 実際のAIへ送るのは、ユーザーが送る内容の説明に同意したあとだけです。送る内容を変える場合は、`ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion` を上げて同意を取り直し、チャット画面と設定画面の説明（`ChatGPTDataSharingDisclosure`）、README、`docs/ai-conversation-recording.md` も合わせて更新してください。
+- 実際のAIへ送るのは、ユーザーが送る内容の説明に同意したあとだけです。送る内容を変える場合は、`ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion` を上げて同意を取り直し、チャット画面と設定画面の説明（`ChatGPTDataSharingDisclosure`）、README、`docs/ja/implementation/ai-conversation-recording.md` も合わせて更新してください。
 - ログ、テストデータ、コミットに個人情報、実記録、認証情報、秘密情報を含めないでください。
 
 ## 保存の排他（対象とする範囲）
@@ -84,4 +93,4 @@ UIテストを実行するときの注意:
 
 ## 設計案と現状
 
-`docs/design-doc.md` は設計案（ユーザー確認待ち）です。AI接続、目標、分析、通知、同期、バックアップ等の記述は、コードで実装を確認できない限り未実装または未確定として扱ってください。設計案の候補や検討結果を確定仕様として記述せず、変更時は現行コードと設計案のどちらに基づくかを明確にしてください。
+`docs/ja/design/design-doc.md` は設計案（ユーザー確認待ち）です。AI接続、目標、分析、通知、同期、バックアップ等の記述は、コードで実装を確認できない限り未実装または未確定として扱ってください。設計案の候補や検討結果を確定仕様として記述せず、変更時は現行コードと設計案のどちらに基づくかを明確にしてください。

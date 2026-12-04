@@ -7,7 +7,7 @@ import SwiftData
 // 「リクエストIDごとのreviewの一元管理（同一アプリセッション内の二重登録防止）」。
 // 未登録の種目は、候補に新しい種目の定義（1つまで）を含めて、記録と一緒に承認・保存できる。
 // 新しい種目は確認中どこにも保存せず、承認時に通常V1の保存境界で記録と同じ1回の保存で確定する
-// （docs/ai-conversation-recording.md の設計メモ参照）。
+// （docs/ja/implementation/ai-conversation-recording.md の設計メモ参照）。
 
 // MARK: - AIへ送る定義カタログ
 
@@ -215,7 +215,7 @@ struct AIWorkoutCatalog: Encodable, Equatable {
 
 // AIの応答は信頼できない入力なので、読み込む大きさに上限を設ける。
 // ここの値はメモリ枯渇や巨大な確認画面を防ぐための「実装上の安全上限」で、1日に記録できる量の仕様として
-// 決めたものではない（数値の上限などの利用上の仕様は docs/design-doc.md で未確定のまま）。
+// 決めたものではない（数値の上限などの利用上の仕様は docs/ja/design/design-doc.md で未確定のまま）。
 // 各値の根拠:
 // - maxValueBytes: MetricInput は千倍した値を Int64 に収めるので、整数部は最大16桁。小数点と小数3桁を足した20バイトを
 //   超える文字列は、先頭に0を並べた場合を除いて解釈できない
