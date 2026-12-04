@@ -1778,7 +1778,9 @@ final class AIResponsesHTTPTransportTests: XCTestCase {
                 stopObservedWhileBlocked = controller.waitForStop(timeout: 0.8)
             })
 
-        let outcome = await runIsolatedReceive(transport, timeout: 1, reclaimTimeout: 1,
+        // MainActorを最大0.95秒塞ぐので、全体の制限時間には余裕を持たせる（遅いCIの実行環境で1秒を超えて失敗したため）。
+        // deadlineがMainActorと関係なく効くことは、塞いでいる間にstopLoadingを確認できたか（stopObservedWhileBlocked）で確かめる
+        let outcome = await runIsolatedReceive(transport, timeout: 5, reclaimTimeout: 5,
                                                markLeaked: { controller.markLeaked() }, onChunk: { _ in
             XCTFail("無応答protocolから本文は届かない")
         })
