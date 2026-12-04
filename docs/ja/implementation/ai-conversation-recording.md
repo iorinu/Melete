@@ -1,7 +1,7 @@
 # 会話から運動記録を作る仕組み（設計メモ）
 
 状態: 設計メモ（ユーザー確認待ち）。実装済み仕様ではない。
-基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesRequestBuilder.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTSignInService.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/design-doc.md` 第7章（ユーザー確認待ちの設計案）
+基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesRequestBuilder.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTSignInService.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/ja/design/design-doc.md` 第7章（ユーザー確認待ちの設計案）
 作成日: 2026-11-23
 更新日: 2026-12-04（体重・目標の提案、おすすめメニュー、目標の声かけを反映）
 
@@ -142,7 +142,7 @@ AIの候補を保存するときに再利用を目指す部分なので、現行
 
 ## 2. 全体の流れ
 
-以下は `docs/design-doc.md` の設計案を説明する概念フローです。現行アプリでは、接続・モデル選択・同意が済んでいれば、この流れ（送信・聞き返し・検証・確認画面・承認時の再検証と保存）を実際のAIで使えます。ただし細部は現行実装と異なります。たとえば現行は依頼内容で送る種目を絞らず、アーカイブしていない種目と項目の定義をすべて送り、記録の変更・削除のために、選んだとき・許可したときだけ直近14日の運動記録も送ります（1.3節、7章の2）。
+以下は `docs/ja/design/design-doc.md` の設計案を説明する概念フローです。現行アプリでは、接続・モデル選択・同意が済んでいれば、この流れ（送信・聞き返し・検証・確認画面・承認時の再検証と保存）を実際のAIで使えます。ただし細部は現行実装と異なります。たとえば現行は依頼内容で送る種目を絞らず、アーカイブしていない種目と項目の定義をすべて送り、記録の変更・削除のために、選んだとき・許可したときだけ直近14日の運動記録も送ります（1.3節、7章の2）。
 
 例として、利用者が「今日ベンチプレス60kgで10回3セット」と入力した場合を考えます。
 
@@ -282,7 +282,7 @@ flowchart TD
 
 ## 6. AIの接続方式について
 
-`docs/design-doc.md` 7.1節の2つの方式のうち、Sign in with ChatGPTによる直接接続（Responses API）を実装しました。ログイン・保存・ログアウト・tokenの更新・モデル一覧・推論は、利用者の環境で確認済みです（冒頭の範囲）。Codex CLI経由は調査の結果見送り（2026-12-04、design-doc 7.1節）、設定で接続方式を選ぶ機能も作りません。直接接続は利用者自身のChatGPTプランの利用枠を使います。このメモでは料金や利用条件を推測・判断しません。
+`docs/ja/design/design-doc.md` 7.1節の2つの方式のうち、Sign in with ChatGPTによる直接接続（Responses API）を実装しました。ログイン・保存・ログアウト・tokenの更新・モデル一覧・推論は、利用者の環境で確認済みです（冒頭の範囲）。Codex CLI経由は調査の結果見送り（2026-12-04、design-doc 7.1節）、設定で接続方式を選ぶ機能も作りません。直接接続は利用者自身のChatGPTプランの利用枠を使います。このメモでは料金や利用条件を推測・判断しません。
 
 構造化候補の検証・確認画面・保存は接続方式に依存させず、共通の仕組みにする方針です（design-doc 4章「AIアダプター」）。
 
