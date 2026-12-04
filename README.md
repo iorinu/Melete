@@ -13,7 +13,12 @@ Melete is a macOS app for recording strength workouts and other exercise session
 Melete runs on macOS 14 or later (Apple silicon and Intel).
 
 1. Download `Melete-<version>.zip` from [Releases](https://github.com/iorinu/Melete/releases), open it, and move `Melete.app` to the Applications folder. You can check the download against the `.sha256` file on the same page (`shasum -a 256 Melete-<version>.zip`).
-2. Melete is not signed with an Apple Developer ID or notarized, so the first time you open it macOS says it cannot be opened. After trying once, go to System Settings → Privacy & Security, click "Open Anyway" near the bottom, and open it again.
+2. Melete is not signed with an Apple Developer ID or notarized, so the first time you open it macOS shows "“Melete.app” Not Opened" (Apple could not verify that it is free of malware). Open it as follows:
+   1. Click "Done" (do not click "Move to Trash").
+   2. Open System Settings → Privacy & Security, scroll down, and click "Open Anyway" next to the line about Melete (you may be asked for your password or Touch ID).
+   3. Open `Melete.app` again and click "Open Anyway" in the confirmation. After that it opens normally.
+
+   On macOS 15 and later, right-clicking the app in Finder and choosing "Open" no longer allows it.
 3. To update, quit Melete and replace `Melete.app` with the new one. Your data is stored separately and is kept. Because the app is unsigned, macOS may ask for permission to access the keychain when Melete reads your ChatGPT credentials after an update; choose "Always Allow" to stop being asked for that version.
 
 See [CHANGELOG.md](CHANGELOG.md) for the release history.

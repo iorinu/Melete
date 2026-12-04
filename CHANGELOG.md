@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-04)
 
 最初の配布版です。Apple の Developer ID による署名・公証はしていません（インストール手順は README を参照）。
 The first release. It is not signed with an Apple Developer ID or notarized (see the README for install steps).

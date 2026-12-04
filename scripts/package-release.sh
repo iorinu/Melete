@@ -16,8 +16,9 @@ fi
 
 build_root="$repo_root/build/release"
 rm -rf "$build_root"
+# 行き先を「どのMacでも」にして、Apple シリコンとIntelの両方を含むビルドにする
 xcodebuild -project Melete.xcodeproj -scheme Melete -configuration Release \
-  -derivedDataPath "$build_root" build >/dev/null
+  -destination 'generic/platform=macOS' -derivedDataPath "$build_root" build >/dev/null
 app="$build_root/Build/Products/Release/Melete.app"
 [[ -d "$app" ]] || { echo "ビルドしたアプリが見つかりません: $app" >&2; exit 1; }
 
