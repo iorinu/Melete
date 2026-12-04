@@ -705,7 +705,9 @@ private struct ScratchUIFixture {
     static let rootMarker = ".melete-ui-test-root"
     static let storeMarker = ".melete-ui-test-store"
     static let rootMarkerContents = "Melete UI test root v1"
-    static let storeFileNames = ["Melete.store", "Melete.store-wal", "Melete.store-shm"]
+    // 体重のストア（MeleteBodyWeight.store）も隔離storeの中に作られる
+    static let storeFileNames = ["Melete.store", "Melete.store-wal", "Melete.store-shm",
+                                 "MeleteBodyWeight.store", "MeleteBodyWeight.store-wal", "MeleteBodyWeight.store-shm"]
 
     let root: URL
     let store: URL

@@ -125,6 +125,8 @@ struct MainView: View {
     @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
     // 運動の通知。最後の運動日が変わるたびに予約し直す
     @ObservedObject var workoutReminder: WorkoutReminderModel
+    // 体重のストア（運動記録とは別のファイル）。体重画面とホームの最新の体重で使う
+    let bodyWeightStore: BodyWeightStoreStatus
 
     private struct LiveChat {
         let model: String
@@ -132,10 +134,11 @@ struct MainView: View {
         let transport: ChatGPTCredentialedResponsesTransport
     }
 
-    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel, workoutReminder: WorkoutReminderModel) {
+    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel, workoutReminder: WorkoutReminderModel, bodyWeightStore: BodyWeightStoreStatus) {
         self.storeMode = storeMode
         self.aiConnection = aiConnection
         self.workoutReminder = workoutReminder
+        self.bodyWeightStore = bodyWeightStore
     }
 
     // 最後の運動の実施日。workoutsは実施日の新しい順なので先頭（未来日付は登録できない）
@@ -153,7 +156,7 @@ struct MainView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 14)
                     .padding(.bottom, 8)
-                ForEach(["ホーム", "記録", "分析", "種目", "チャットで記録"], id: \.self) { item in
+                ForEach(["ホーム", "記録", "体重", "分析", "種目", "チャットで記録"], id: \.self) { item in
                     Button {
                         selection = item
                     } label: {
@@ -182,6 +185,7 @@ struct MainView: View {
                 if selection == "ホーム" { home }
                 else if selection == "チャットで記録" { chatPane }
                 else if selection == "種目" { exerciseList }
+                else if selection == "体重" { bodyWeightPane }
                 // 分析は読むだけで変更しないので、V2検証用の起動でも同じ画面を使う
                 else if selection == "分析" { AnalysisView(exercises: exercises, workouts: workouts) }
                 else { history }
@@ -314,7 +318,10 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
 
-                Text("目標・体重の記録は未実装です。")
+                if case .available(let weightContainer) = bodyWeightStore {
+                    BodyWeightLatestSummary().modelContainer(weightContainer)
+                }
+                Text("目標の記録は未実装です。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -331,8 +338,21 @@ struct MainView: View {
         case "ホーム": "house"
         case "記録": "calendar"
         case "分析": "chart.xyaxis.line"
+        case "体重": "scalemass"
         case "チャットで記録": "bubble.left.and.bubble.right"
         default: "dumbbell"
+        }
+    }
+
+    // 体重のストアを開けなかったときは、運動の記録は使えることを伝え、体重の画面だけ使えなくする
+    @ViewBuilder
+    private var bodyWeightPane: some View {
+        switch bodyWeightStore {
+        case .available(let weightContainer):
+            BodyWeightView().modelContainer(weightContainer)
+        case .unavailable:
+            ContentUnavailableView("体重のデータを開けませんでした", systemImage: "externaldrive.badge.exclamationmark",
+                                   description: Text("体重のデータは初期化していません。運動の記録はそのまま使えます。アプリを終了して再度起動してください。"))
         }
     }
 
