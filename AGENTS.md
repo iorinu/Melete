@@ -61,9 +61,10 @@ UIテストを実行するときの注意:
 
 ## CI・リリース
 
+- mainへの直接pushは行わないでください。機能追加・修正・リリース準備を含む変更はブランチで行い、プルリクエスト（PR）を通じてmainに取り込んでください。
 - `.github/workflows/ci.yml`: mainへのpushとプルリクエストで、`project.yml` と `Melete.xcodeproj` の一致（XcodeGen 2.46.0、ダウンロードはSHA-256で確認）、単体テスト（`MeleteTests`）、Releaseビルドを行う。UIテストは動かさない。Xcodeは実行環境に入っている一番新しい正式版（`scripts/ci-select-xcode.sh`）
 - `.github/workflows/release.yml`: `v*` のタグをpushすると、`scripts/release-check.sh`（タグと `MARKETING_VERSION` の一致、CHANGELOG.md のその版が unreleased でないこと）→ 単体テスト → `scripts/package-release.sh` → GitHub Releaseの公開（zipとSHA-256を添付）を行う
-- リリースの手順: `project.yml` の `MARKETING_VERSION`・`CURRENT_PROJECT_VERSION` を上げて `xcodegen generate` → CHANGELOG.md にその版の節を書き、日付を入れる → コミットしてmainへpush → `git tag vX.Y.Z && git push origin vX.Y.Z`。タグのpushで公開まで進むので、タグを作る前にユーザーに確認する
+- リリースの手順: ブランチ上で `project.yml` の `MARKETING_VERSION`・`CURRENT_PROJECT_VERSION` を上げて `xcodegen generate` → CHANGELOG.md にその版の節を書き、日付を入れる → PRを作成してmainにマージする → main上でバージョン変更とCHANGELOGが含まれるマージ済みコミットを確認する → ユーザーの明示確認を得てから `vX.Y.Z` タグを作成し、`git push origin vX.Y.Z` でタグをpushする。タグのpushで公開まで進むため、明示確認前にタグを作成・pushしない
 - 依存を変えたら `scripts/update-third-party-notices.sh` で `THIRD_PARTY_NOTICES.md` を作り直してコミットする
 
 ## データとプライバシー
