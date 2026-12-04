@@ -34,7 +34,7 @@ private enum AIWorkoutChatStyle {
     // 送信ボタンとEnterで同じ条件を使う（空欄・送信中・取消中・確認画面を開いている間は送らない）
     private var canSubmit: Bool {
         !presentation.isSending && !presentation.isCancelling && !presentation.hasOpenReview
-            && !presentation.isAwaitingRecentWorkoutsPermission
+            && !presentation.isAwaitingPermission
             && !presentation.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -75,7 +75,7 @@ private enum AIWorkoutChatStyle {
                             } description: {
                                 Text(isDemo
                                      ? "依頼を入力すると、固定の台本で質問し、合成値の記録候補を確認画面に表示します。入力内容は読み取りません。"
-                                     : "運動や体重の記録・修正・削除を入力すると、必要に応じて質問し、候補を確認画面に表示します。体重の記録はAIへ送りません。")
+                                     : "運動や体重の記録、目標の作成と、それらの修正・削除を入力すると、必要に応じて質問し、候補を確認画面に表示します。体重の記録はAIへ送りません。")
                             }
                             .frame(maxWidth: .infinity, minHeight: 220)
                         }
@@ -97,6 +97,12 @@ private enum AIWorkoutChatStyle {
                             AIBodyWeightReviewCard(review: review,
                                                    onApprove: { presentation.approveBodyWeightReview() },
                                                    onCancel: { presentation.cancel() })
+                                .id(review.id)
+                        }
+                        if let review = presentation.goalReview {
+                            AIGoalReviewCard(review: review,
+                                             onApprove: { presentation.approveGoalReview() },
+                                             onCancel: { presentation.cancel() })
                                 .id(review.id)
                         }
                         if let notice = presentation.noticeMessage {
@@ -144,20 +150,23 @@ private enum AIWorkoutChatStyle {
                 if presentation.isAwaitingRecentWorkoutsPermission {
                     recentWorkoutsPermissionBanner
                 }
+                if presentation.isAwaitingGoalsPermission {
+                    goalsPermissionBanner
+                }
                 if presentation.pendingQuestion != nil {
                     Text("質問への回答を入力")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .bottom, spacing: 10) {
-                    TextField(isDemo ? "運動内容を入力…" : "運動・体重の内容を入力…", text: Binding(
+                    TextField(isDemo ? "運動内容を入力…" : "運動・体重・目標の内容を入力…", text: Binding(
                         get: { presentation.inputText },
                         set: { presentation.inputText = $0 }
                     ), axis: .vertical)
                         .lineLimit(1...5)
                         .textFieldStyle(.roundedBorder)
                         .disabled(presentation.isSending || presentation.isCancelling || presentation.hasOpenReview
-                                  || presentation.isAwaitingRecentWorkoutsPermission)
+                                  || presentation.isAwaitingPermission)
                         // Shift+Enterは改行にする（Enterだけなら下のonSubmitで送信）
                         .onKeyPress(.return, phases: .down) { press in
                             guard press.modifiers.contains(.shift) else { return .ignored }
@@ -240,7 +249,7 @@ private enum AIWorkoutChatStyle {
             }
             .toggleStyle(.checkbox)
             .disabled(presentation.isSending || presentation.isCancelling || presentation.hasOpenReview
-                      || presentation.isAwaitingRecentWorkoutsPermission)
+                      || presentation.isAwaitingPermission)
             .help("オンにした送信にだけ、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を付けます。送信するとオフに戻ります。")
             .accessibilityIdentifier("includeRecentWorkoutsToggle")
         }
@@ -269,6 +278,31 @@ private enum AIWorkoutChatStyle {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
         .accessibilityIdentifier("recentWorkoutsPermissionBanner")
+    }
+
+    // AIが目標の一覧を求めたときの確認。「目標を送る」を押したときだけ、目標の一覧を付けて同じ依頼を送り直す
+    private var goalsPermissionBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("AIが目標の一覧を求めています", systemImage: "questionmark.folder")
+                .font(.subheadline.weight(.semibold))
+            Text("目標の修正・削除のために、目標の一覧（種類・種目名・項目・目標の値と単位・期限・週の日数・月数・ID）を送ってよいか選んでください。達成の状況と体重の記録は送りません。送らない場合は何も送らず、何も保存しません。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("送らない") { presentation.declineGoals() }
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("declineGoalsButton")
+                Button("目標を送る") { Task { await presentation.sendGoals() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("sendGoalsButton")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
+        .accessibilityIdentifier("goalsPermissionBanner")
     }
 
     private func demoBanner(isV2Route: Bool) -> some View {
@@ -480,6 +514,68 @@ private struct AIWorkoutChatDemoSavedCount: View {
         .frame(maxWidth: 520, alignment: .leading)
         .background(AIWorkoutChatStyle.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityIdentifier("bodyWeightReviewCard")
+    }
+
+    private var isDeletion: Bool {
+        if case .delete = review.change { return true }
+        return false
+    }
+}
+
+// MARK: - 目標の確認カード
+
+// AIが提案した目標の作成・修正・削除を、チャットの中で確認する。承認したときだけ保存・削除する
+@MainActor private struct AIGoalReviewCard: View {
+    let review: AIGoalReview
+    let onApprove: () -> Void
+    let onCancel: () -> Void
+
+    // 目標の内容の行（名前と、期限・期間）
+    @ViewBuilder private func goalLines(_ goal: GoalSnapshot) -> some View {
+        Text(GoalText.title(goal)).fontWeight(.semibold)
+        if goal.kind == .continuation, let start = goal.startDay, let deadline = goal.deadline {
+            Text("期間：\(MainView.displayDay(start))〜\(MainView.displayDay(deadline))").font(.subheadline).foregroundStyle(.secondary)
+        } else if let deadline = goal.deadline {
+            Text("期限：\(MainView.displayDay(deadline))").font(.subheadline).foregroundStyle(.secondary)
+        } else if goal.kind == .frequency {
+            Text("期限なし").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch review.change {
+            case .create:
+                Label("目標を作成", systemImage: "target").font(.headline)
+                if let preview = review.preview { goalLines(preview) }
+                Text("作成した後に入力した記録で、達成したかを判定します。").font(.caption).foregroundStyle(.secondary)
+            case let .update(original, _):
+                Label("目標を修正", systemImage: "target").font(.headline)
+                Text("変更前").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                goalLines(original)
+                Text("変更後").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if let preview = review.preview { goalLines(preview) }
+                Text("判定に使う記録（目標を作った後に入力したもの）は変わりません。").font(.caption).foregroundStyle(.secondary)
+            case let .delete(target):
+                Label("目標を削除", systemImage: "trash").font(.headline)
+                goalLines(target)
+                Text("運動や体重の記録は削除されません。削除した目標は元に戻せません。").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("キャンセル", action: onCancel)
+                    .disabled(review.state != .pending)
+                    .accessibilityIdentifier("cancelGoalReviewButton")
+                Button(isDeletion ? "承認して削除" : "承認して保存", role: isDeletion ? .destructive : nil, action: onApprove)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(review.state != .pending)
+                    .accessibilityIdentifier("approveGoalReviewButton")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 520, alignment: .leading)
+        .background(AIWorkoutChatStyle.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("goalReviewCard")
     }
 
     private var isDeletion: Bool {

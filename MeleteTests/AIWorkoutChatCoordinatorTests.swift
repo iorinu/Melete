@@ -90,8 +90,9 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         init(_ now: Date) { self.now = now }
     }
 
-    // 送信JSONのトップレベルに許すキー。history は同じ会話の直前までのやりとり（新しい会話では空の配列）
-    private static let payloadKeys: Set<String> = ["message", "catalog", "today", "timeZone", "history"]
+    // 送信JSONのトップレベルに許すキー。history は同じ会話の直前までのやりとり（新しい会話では空の配列）。
+    // goalsIncluded・goals は目標の一覧を付けたかとその中身（AIが求めて利用者が許可したときだけ中身があり、それ以外は false と空の配列）
+    private static let payloadKeys: Set<String> = ["message", "catalog", "today", "timeZone", "history", "goalsIncluded", "goals"]
 
     // 確認画面の組でも質問でもない結果が返ったときに投げる（テストを失敗にするため）
     private struct UnexpectedOutcome: Error {}
@@ -102,6 +103,8 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         case question(String)
         case recentWorkoutsRequested
         case bodyWeightReview
+        case goalReview
+        case goalsRequested
     }
 
     // 確認画面の組が返ったときだけ取り出す。質問が返ったら UnexpectedOutcome を投げる
@@ -116,6 +119,8 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         case let .question(text): .question(text)
         case .recentWorkoutsRequested: .recentWorkoutsRequested
         case .bodyWeightReview: .bodyWeightReview
+        case .goalReview: .goalReview
+        case .goalsRequested: .goalsRequested
         }
     }
 
@@ -306,6 +311,9 @@ final class AIWorkoutChatCoordinatorTests: XCTestCase {
         let payload = try request.payloadJSON()
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
         XCTAssertEqual(Set(json.keys), Self.payloadKeys)
+        // 目標の一覧は、AIが求めて利用者が許可したときだけ付ける
+        XCTAssertEqual(json["goalsIncluded"] as? Bool, false)
+        XCTAssertEqual((json["goals"] as? [Any])?.count, 0)
         // 新しい会話の最初の依頼なので、会話の履歴は空
         XCTAssertEqual(try sentHistory(request), [])
         let text = try XCTUnwrap(String(data: payload, encoding: .utf8))

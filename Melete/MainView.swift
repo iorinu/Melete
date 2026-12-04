@@ -489,7 +489,10 @@ struct MainView: View {
         guard liveChat?.model != model else { return }
         var weightContainer: ModelContainer?
         if case .available(let container) = bodyWeightStore { weightContainer = container }
-        let made = ChatGPTWorkoutChatSession.make(service: service, model: model, context: context, bodyWeightContainer: weightContainer)
+        var goalContainer: ModelContainer?
+        if case .available(let container) = goalStore { goalContainer = container }
+        let made = ChatGPTWorkoutChatSession.make(service: service, model: model, context: context,
+                                                  bodyWeightContainer: weightContainer, goalContainer: goalContainer)
         liveChat = LiveChat(model: model, presentation: made.presentation, transport: made.transport)
     }
 

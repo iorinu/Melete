@@ -36,6 +36,7 @@
 		3536A2B7C09E6379CF6F7C67 /* ChatGPTOAuthLoopbackListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB740F996BCC9E7DB76FC573 /* ChatGPTOAuthLoopbackListener.swift */; };
 		35F0FE0FAF970CDA6C7C1CA0 /* AIWorkoutProposalNewExerciseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CCA20AA2DF4A8C3159D4D9E /* AIWorkoutProposalNewExerciseTests.swift */; };
 		389429AF91C67B2C58B48433 /* AIWorkoutChatPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC2965F5949A51EE04F250E /* AIWorkoutChatPresentationTests.swift */; };
+		3B02B7356EB3FCF08CA03B9B /* AIGoalProposal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086250F39CAE3481EC97C5F7 /* AIGoalProposal.swift */; };
 		3C6FBC99C783EA47F35887F9 /* ScratchEvidencePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA33783CC164E616DF7AA67C /* ScratchEvidencePolicyTests.swift */; };
 		42171F39E17A269D08A1B2FB /* ChatGPTCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A8ADC2E422026909659102 /* ChatGPTCredentialStore.swift */; };
 		4261AAD9FD8EEC790CD8C01D /* WorkoutCreationV1StaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B746F260EB3958DAD3DD3837 /* WorkoutCreationV1StaleTests.swift */; };
@@ -96,6 +97,7 @@
 		AD8851FFAD75522FC647013C /* SQLiteMemoryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F674BE6419749A0E6C424EDA /* SQLiteMemoryBackup.swift */; };
 		B512D76E67121DEBA8B97FEC /* ChatGPTOAuthAuthorizationRequestBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C134267169B31D63EF5ED95 /* ChatGPTOAuthAuthorizationRequestBuilder.swift */; };
 		B5C4E8ABC43C57B80ED4D52A /* ScratchStoreIsolationSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C871CAE169789FECB4314785 /* ScratchStoreIsolationSafetyTests.swift */; };
+		BBF58A5B125DD66486A0E400 /* AIGoalChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688578BC0944155171A44B87 /* AIGoalChatTests.swift */; };
 		BF4B030182707FAD079F8321 /* ChatGPTOAuthLoopbackResponseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C02D0501C2E389367EE7EB /* ChatGPTOAuthLoopbackResponseTests.swift */; };
 		C02FF2F6162E940CA8631AC8 /* WorkoutValueEditingV1StaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FBF3A14BF576582DF8D4F2 /* WorkoutValueEditingV1StaleTests.swift */; };
 		C1334C724424A09CE17E29E7 /* WorkoutCreationV2ScratchReopenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3200BD67C58695CF4EDA18E /* WorkoutCreationV2ScratchReopenTests.swift */; };
@@ -149,6 +151,7 @@
 /* Begin PBXFileReference section */
 		02CF2836E0B70B22EFFA764A /* MetricDefinitionEditingV1ScratchSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDefinitionEditingV1ScratchSafetyTests.swift; sourceTree = "<group>"; };
 		060EE2CD5220532F134E4EEA /* MeleteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MeleteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		086250F39CAE3481EC97C5F7 /* AIGoalProposal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIGoalProposal.swift; sourceTree = "<group>"; };
 		099BE77771820601CF811F1C /* AIWorkoutChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutChatView.swift; sourceTree = "<group>"; };
 		09A668B135A02E89C0038575 /* ChatGPTConnectionSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTConnectionSettings.swift; sourceTree = "<group>"; };
 		0E57268F0D19C71E685E844D /* WorkoutAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutAnalysis.swift; sourceTree = "<group>"; };
@@ -187,6 +190,7 @@
 		5D6B1484FC27A3335E49FBA0 /* WorkoutReminderSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutReminderSettingsView.swift; sourceTree = "<group>"; };
 		60BB3001EE7252032D140113 /* StoreWriteLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreWriteLock.swift; sourceTree = "<group>"; };
 		62E0853B07361D673A7EF141 /* WorkoutSetAdditionV2BaselineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSetAdditionV2BaselineTests.swift; sourceTree = "<group>"; };
+		688578BC0944155171A44B87 /* AIGoalChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIGoalChatTests.swift; sourceTree = "<group>"; };
 		6C134267169B31D63EF5ED95 /* ChatGPTOAuthAuthorizationRequestBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthAuthorizationRequestBuilder.swift; sourceTree = "<group>"; };
 		6C93E033143F0FE406E7B55F /* SQLiteMemoryBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteMemoryBackupTests.swift; sourceTree = "<group>"; };
 		6CF962D605474639676D0CA1 /* AIResponsesChatProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesChatProviderTests.swift; sourceTree = "<group>"; };
@@ -293,6 +297,7 @@
 			isa = PBXGroup;
 			children = (
 				D80E7F468B67B0DE2CFEF2FD /* AIBodyWeightChatTests.swift */,
+				688578BC0944155171A44B87 /* AIGoalChatTests.swift */,
 				6CF962D605474639676D0CA1 /* AIResponsesChatProviderTests.swift */,
 				4ED3663FA5F63AF338F59F93 /* AIResponsesHTTPTransportTests.swift */,
 				AB6C4495CF259785AE3445BA /* AIResponsesRequestBuilderTests.swift */,
@@ -404,6 +409,7 @@
 			isa = PBXGroup;
 			children = (
 				F448CF3108702CFB279FC2C8 /* AIBodyWeightProposal.swift */,
+				086250F39CAE3481EC97C5F7 /* AIGoalProposal.swift */,
 				8FA3E0E4963C97A5DE9BE350 /* AIResponsesChatProvider.swift */,
 				983B3DB81B46A969C25607C6 /* AIResponsesHTTPTransport.swift */,
 				125AE9CD302CEDDCED1F2D79 /* AIResponsesRequestBuilder.swift */,
@@ -583,6 +589,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				733C092F5C289747F24003AE /* AIBodyWeightChatTests.swift in Sources */,
+				BBF58A5B125DD66486A0E400 /* AIGoalChatTests.swift in Sources */,
 				949C14B27CE259AC39C2F9A3 /* AIResponsesChatProviderTests.swift in Sources */,
 				0E05CB58DAC21F9AAFE19DCE /* AIResponsesHTTPTransportTests.swift in Sources */,
 				76DD4E6F96240CEFAFBD43DA /* AIResponsesRequestBuilderTests.swift in Sources */,
@@ -656,6 +663,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FAC23A4A2F4E23EB0DDC68CC /* AIBodyWeightProposal.swift in Sources */,
+				3B02B7356EB3FCF08CA03B9B /* AIGoalProposal.swift in Sources */,
 				138EB9F4E5B9F6A60006AFE8 /* AIResponsesChatProvider.swift in Sources */,
 				4E10B2B2731CD9CF3954AF1C /* AIResponsesHTTPTransport.swift in Sources */,
 				00ACA143FD17BB6BCFFB6C25 /* AIResponsesRequestBuilder.swift in Sources */,

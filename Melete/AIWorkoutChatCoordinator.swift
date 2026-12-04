@@ -44,14 +44,21 @@ struct AIWorkoutChatRequest: Encodable, Equatable {
     let timeZone: String
     // 同じ会話の直前までのやりとり（利用者の入力とAIの質問を古い順に）。新しい会話の最初の依頼では空
     let history: [AIWorkoutChatTurn]
+    // 目標の一覧を付けたか。付けていなければ、AIは目標の一覧を求める応答（requestGoals）を返せる
+    let goalsIncluded: Bool
+    // 目標の一覧。AIが求めて利用者が許可したときだけ付ける。付けていなければ空
+    let goals: [AIGoalSummary]
 
     // 作るのはこのファイルの AIWorkoutChatCoordinator だけ（カタログは beginRequest で作ったものに限るため）
-    fileprivate init(message: String, catalog: AIWorkoutCatalog, today: String, timeZone: String, history: [AIWorkoutChatTurn]) {
+    fileprivate init(message: String, catalog: AIWorkoutCatalog, today: String, timeZone: String, history: [AIWorkoutChatTurn],
+                     goals: [AIGoalSummary]? = nil) {
         self.message = message
         self.catalog = catalog
         self.today = today
         self.timeZone = timeZone
         self.history = history
+        goalsIncluded = goals != nil
+        self.goals = goals ?? []
     }
 
     // 送信用JSON。キー順を固定する。カタログの定義比較用の値(metricSnapshots)は含まれない
@@ -150,11 +157,15 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case recentWorkoutsRequested
         case proposal(AIWorkoutProposal)
         case bodyWeight(AIBodyWeightProposal)
+        case goalsRequested
+        case goal(AIGoalProposal)
     }
 
     private static let askQuestionKind = "askQuestion"
     // 直近の記録を付けずに送った依頼で、AIが記録の修正・削除などのために記録を求めるときの応答。"kind" だけを持つ
     private static let requestRecentWorkoutsKind = "requestRecentWorkouts"
+    // 目標の修正・削除のために、AIが目標の一覧を求めるときの応答。"kind" だけを持つ
+    private static let requestGoalsKind = "requestGoals"
 
     // AIが直近の記録を求め、利用者の許可を待っている依頼。許可されたら同じ入力文・履歴を、直近の記録を付けて送り直す。
     // メモリにだけ持ち、保存しない
@@ -177,6 +188,8 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case reviewing(AIWorkoutProposalCoordinator.ReviewSession)
         // 体重の確認カードを出している。保存・キャンセルの状態は review が持つ
         case reviewingBodyWeight(AIBodyWeightReview)
+        // 目標の確認カードを出している。保存・キャンセルの状態は review が持つ
+        case reviewingGoal(AIGoalReview)
     }
 
     // 1回の送信の結果。完全な候補なら確認画面の組、不足があればAIからの質問（保存もreviewも作らない）、
@@ -184,8 +197,10 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     enum Outcome {
         case review(AIWorkoutProposalCoordinator.ReviewSession)
         case bodyWeightReview(AIBodyWeightReview)
+        case goalReview(AIGoalReview)
         case question(String)
         case recentWorkoutsRequested
+        case goalsRequested
     }
 
     private let provider: any AIWorkoutChatProvider
@@ -199,15 +214,21 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     private var conversation: Conversation?
     // AIが直近の記録を求め、利用者の許可を待っているときだけ値を持つ
     private var recentWorkoutsRequest: RecentWorkoutsRequest?
+    // AIが目標の一覧を求め、利用者の許可を待っているときだけ値を持つ（中身は直近の記録の要求と同じ）
+    private var goalsRequest: RecentWorkoutsRequest?
     // 今の時刻を読む関数。テストでは進め方を決められる時計を渡し、通常は実際の時計を使う。
     // coordinatorと同じ MainActor で呼ぶので、MainActor上の時計（テストの TestClock など）も安全に読める
     private let now: @MainActor () -> Date
     // 体重のストア（運動記録とは別のファイル）。開けていない・デモではnilで、体重の提案はunavailableで拒否する
     private let bodyWeightContainer: ModelContainer?
+    // 目標のストア。開けていない・デモではnilで、目標の提案・一覧の送信はunavailableで拒否する
+    private let goalContainer: ModelContainer?
 
-    init(provider: any AIWorkoutChatProvider, bodyWeightContainer: ModelContainer? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
+    init(provider: any AIWorkoutChatProvider, bodyWeightContainer: ModelContainer? = nil, goalContainer: ModelContainer? = nil,
+         now: @escaping @MainActor () -> Date = { Date() }) {
         self.provider = provider
         self.bodyWeightContainer = bodyWeightContainer
+        self.goalContainer = goalContainer
         self.now = now
         proposals = AIWorkoutProposalCoordinator()
     }
@@ -242,6 +263,17 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         return nil
     }
 
+    // 確認中（承認・キャンセルされていない）の目標の確認カード。保存処理中も含む。なければnil
+    var currentGoalReview: AIGoalReview? {
+        if case let .reviewingGoal(review) = active, review.state == .pending || review.state == .saving { return review }
+        return nil
+    }
+
+    // AIが目標の一覧を求め、送るかどうかの利用者の判断を待っているか
+    var isAwaitingGoalsPermission: Bool {
+        goalsRequest != nil
+    }
+
     // 回答待ちのAIの質問。なければnil。
     // 回答の送信中・その取り消し中も、答えている質問として返す（送信中かどうかは isBusy で分かる）
     var pendingQuestion: String? {
@@ -255,7 +287,7 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
 
     // 送信中・キャンセル中・確認中の依頼があるか。回答待ちの質問があるだけなら busy ではない
     var isBusy: Bool {
-        sendingRequestID != nil || isCancelling || currentReviewSession != nil || currentBodyWeightReview != nil
+        sendingRequestID != nil || isCancelling || currentReviewSession != nil || currentBodyWeightReview != nil || currentGoalReview != nil
     }
 
     // このcoordinatorで始めた依頼の状態（取り消し・失敗した依頼は cancelled になる）
@@ -275,6 +307,7 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         guard !Self.isBlank(message) else { throw AIWorkoutChatError.emptyMessage }
         guard !isBusy else { throw AIWorkoutChatError.busy }
         guard recentWorkoutsRequest == nil else { throw AIWorkoutChatError.recentWorkoutsPermissionPending }
+        guard goalsRequest == nil else { throw AIWorkoutChatError.goalsPermissionPending }
         guard conversation == nil else { throw AIWorkoutChatError.questionPending }
         // 呼び出し元のタスクが既に取り消されていれば、何も送らない
         guard !Task.isCancelled else { throw AIWorkoutChatError.cancelled }
@@ -293,6 +326,7 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         guard !Self.isBlank(text) else { throw AIWorkoutChatError.emptyMessage }
         guard !isBusy else { throw AIWorkoutChatError.busy }
         guard recentWorkoutsRequest == nil else { throw AIWorkoutChatError.recentWorkoutsPermissionPending }
+        guard goalsRequest == nil else { throw AIWorkoutChatError.goalsPermissionPending }
         guard let current = conversation else { throw AIWorkoutChatError.noPendingQuestion }
         // 別の保存先の定義をカタログとして送らないよう、カタログを作る前に止める（質問は残す）
         guard context.container === current.container else { throw AIWorkoutChatError.request(.storeMismatch) }
@@ -325,10 +359,27 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         recentWorkoutsRequest = nil
     }
 
+    // AIが目標の一覧を求めた依頼を、利用者の許可を受けて、同じ入力文・履歴に目標の一覧を付けて新しい依頼として送り直す。
+    // 送信が失敗・取り消しで終わったら許可待ちは終わる（会話は答える前のまま残る）
+    func resendWithGoals(in context: ModelContext, calendar: Calendar = .current) async throws -> Outcome {
+        guard !isBusy else { throw AIWorkoutChatError.busy }
+        guard let request = goalsRequest else { throw AIWorkoutChatError.noGoalsRequest }
+        guard context.container === request.container else { throw AIWorkoutChatError.request(.storeMismatch) }
+        guard !Task.isCancelled else { throw AIWorkoutChatError.cancelled }
+        goalsRequest = nil
+        return try await perform(message: request.message, history: request.history, continuing: request.continuing,
+                                 includeRecentWorkouts: false, includeGoals: true, in: context, calendar: calendar)
+    }
+
+    // 目標の一覧を送らないことにする。何も送らず、許可待ちだけを終える（答えていた会話の質問は残る）
+    func declineGoals() {
+        goalsRequest = nil
+    }
+
     // send / answer の共通部分。1つの依頼IDで送り、応答を質問か確認画面の組にする。
     // continuing は答えている会話（新しい会話ならnil）。失敗・取り消しのときは会話を continuing のまま変えない
     private func perform(message: String, history: [AIWorkoutChatTurn], continuing: Conversation?, includeRecentWorkouts: Bool,
-                         in context: ModelContext, calendar: Calendar) async throws -> Outcome {
+                         includeGoals: Bool = false, in context: ModelContext, calendar: Calendar) async throws -> Outcome {
         // 時計は依頼ごとに1回だけ読む。送る today・直近の記録の範囲と、応答の未来日判定をすべてこの時刻で行い、
         // 応答待ちの間に日付が変わっても、AIに伝えた「今日」と判定の基準が食い違わないようにする。
         // 暦は候補の日付の解釈と同じく、呼び出し元calendarのタイムゾーンだけを引き継いだグレゴリオ暦にする
@@ -342,12 +393,24 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         } catch {
             throw Self.chatError(from: error)
         }
+        // 目標の一覧は、AIが求めて利用者が許可したときだけ付ける。読めなければ何も送らない
+        var sentGoals: [AIGoalSummary]?
+        if includeGoals {
+            do {
+                guard let goalContainer else { throw AIGoalError.unavailable }
+                sentGoals = try AIGoalSummary.make(in: goalContainer.mainContext)
+            } catch {
+                try? proposals.cancel(request.id)
+                throw Self.chatError(from: error)
+            }
+        }
         let chatRequest = AIWorkoutChatRequest(
             message: message,
             catalog: request.catalog,
             today: Workout.dayString(from: requestedAt, calendar: requestCalendar),
             timeZone: requestCalendar.timeZone.identifier,
-            history: history
+            history: history,
+            goals: sentGoals
         )
         // 種目カタログを含む実際の送信JSON全体を、providerを呼ぶ前に制限する。
         // カタログを省略せず、上限超過なら今回作った未使用requestだけを終了する。
@@ -446,7 +509,71 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case let .bodyWeight(proposal):
             return try publishBodyWeightReview(proposal, continuing: continuing, requestID: request.id,
                                                calendar: calendar, requestedAt: requestedAt)
+        case .goalsRequested:
+            // 目標の一覧を付けて送ったのに、また求めるのは想定外。送り直しを繰り返さないよう、ここで終える
+            guard !includeGoals else {
+                finish(request.id)
+                throw AIWorkoutChatError.goalsAlreadySent
+            }
+            return try publishGoalsRequest(message: message, history: history, continuing: continuing,
+                                           requestID: request.id, container: context.container)
+        case let .goal(proposal):
+            return try publishGoalReview(proposal, catalog: request.catalog, sentGoals: sentGoals, continuing: continuing,
+                                         requestID: request.id, calendar: calendar, requestedAt: requestedAt)
         }
+    }
+
+    // AIが目標の一覧を求めたことを、利用者の許可待ちとして返す。保存もreviewもせず、この依頼IDは終了する
+    private func publishGoalsRequest(message: String, history: [AIWorkoutChatTurn], continuing: Conversation?,
+                                     requestID: UUID, container: ModelContainer) throws -> Outcome {
+        let pending = RecentWorkoutsRequest(message: message, history: history, continuing: continuing, container: container)
+        goalsRequest = pending
+        finish(requestID)
+        let markedCancelled = cancellationMarks.remove(requestID) != nil
+        let cancelledWhilePublishing = cancellingRequestID == requestID || markedCancelled
+        if cancelledWhilePublishing { active = nil }
+        guard Task.isCancelled || cancelledWhilePublishing else { return .goalsRequested }
+        goalsRequest = nil
+        throw AIWorkoutChatError.cancelled
+    }
+
+    // 目標の提案を検証し、確認カードを返す。会話はここで終わる（体重の確認カードと同じ流れ）
+    private func publishGoalReview(_ proposal: AIGoalProposal, catalog: AIWorkoutCatalog, sentGoals: [AIGoalSummary]?, continuing: Conversation?,
+                                   requestID: UUID, calendar: Calendar, requestedAt: Date) throws -> Outcome {
+        let review: AIGoalReview
+        do {
+            guard let goalContainer else { throw AIGoalError.unavailable }
+            // 体重目標の「開始時の体重」は体重のストアの最新の記録（AIには送らない）。読めなければ記録なしとして扱う
+            let latestWeight = bodyWeightContainer.flatMap { container in
+                (try? container.mainContext.fetch(FetchDescriptor<BodyWeight>()))?.max { $0.day < $1.day }?.scaledValue
+            }
+            review = try AIGoalReview.make(for: proposal, catalog: catalog, sentGoals: sentGoals, in: goalContainer.mainContext,
+                                           latestWeight: latestWeight, calendar: calendar, now: requestedAt)
+        } catch {
+            finish(requestID)
+            throw Self.chatError(from: error)
+        }
+        try? proposals.cancel(requestID)
+        active = .reviewingGoal(review)
+        conversation = nil
+        let markedCancelled = cancellationMarks.remove(requestID) != nil
+        guard Task.isCancelled || markedCancelled || review.state != .pending else { return .goalReview(review) }
+        try? review.cancel()
+        if case let .reviewingGoal(current) = active, current === review { active = nil }
+        if conversation == nil { conversation = continuing }
+        throw AIWorkoutChatError.cancelled
+    }
+
+    // 目標の確認カードを承認して保存・削除する。保存できたら、または確認した後に目標が変わっていたら依頼を終える
+    func approveGoal(now: Date = .now) throws {
+        guard case let .reviewingGoal(review) = active, let goalContainer else { throw AIGoalError.notPending }
+        do {
+            try review.approve(in: goalContainer.mainContext, now: now)
+        } catch {
+            if review.state == .cancelled { active = nil }
+            throw Self.chatError(from: error)
+        }
+        active = nil
     }
 
     // 体重の提案を検証し、確認カードを返す。会話はここで終わる。
@@ -579,6 +706,7 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         switch active {
         case nil:
             recentWorkoutsRequest = nil
+            goalsRequest = nil
             conversation = nil
         case let .sending(requestID, call):
             call.cancel()
@@ -592,6 +720,9 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
             active = nil
         case let .reviewingBodyWeight(review):
             // 保存処理中はキャンセルできない（エラーを投げて状態は変えない）
+            if review.state == .pending || review.state == .saving { try review.cancel() }
+            active = nil
+        case let .reviewingGoal(review):
             if review.state == .pending || review.state == .saving { try review.cancel() }
             active = nil
         }
@@ -645,6 +776,14 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
             if AIBodyWeightProposal.isBodyWeightKind(object["kind"] as? String) {
                 return .bodyWeight(try AIBodyWeightProposal.decode(from: object))
             }
+            if object["kind"] as? String == requestGoalsKind {
+                // "kind" 以外のキーは受け付けない
+                guard object.keys.count == 1 else { throw AIWorkoutProposalError.malformed }
+                return .goalsRequested
+            }
+            if AIGoalProposal.isGoalKind(object["kind"] as? String) {
+                return .goal(try AIGoalProposal.decode(from: object))
+            }
         }
         return .proposal(try AIWorkoutProposal.decode(from: data))
     }
@@ -666,6 +805,8 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case let error as AIWorkoutProposalError: return .proposal(error)
         case let error as AIWorkoutProposalCoordinatorError: return .request(error)
         case let error as AIBodyWeightError: return .bodyWeight(error)
+        case let error as AIGoalError: return .goal(error)
+        case let error as GoalWritingError: return .goalWriting(error)
         // 体重の保存の入口のエラー（未来の日付・別のMeleteが保存中など）。内容はアプリが作った固定の文
         case let error as BodyWeightWritingError: return .bodyWeightWriting(error)
         case let error as StoreWriteLockError: return .storeLock(error)
@@ -692,6 +833,15 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
     case bodyWeight(AIBodyWeightError)
     case bodyWeightWriting(BodyWeightWritingError)
     case storeLock(StoreWriteLockError)
+    // 目標の提案の検証・承認で拒否された
+    case goal(AIGoalError)
+    case goalWriting(GoalWritingError)
+    // AIが目標の一覧を求めていて、送るかどうかを選んでいない
+    case goalsPermissionPending
+    // 送り直す、目標の一覧を求めた依頼がない
+    case noGoalsRequest
+    // 目標の一覧を付けて送ったのに、AIがまた求めた
+    case goalsAlreadySent
     // 依頼の管理（保存先の不一致など）で拒否された
     case request(AIWorkoutProposalCoordinatorError)
     // AIの質問が不正（文字列でない・空・長すぎる・余分な項目がある）
@@ -739,6 +889,11 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
         case let .bodyWeight(error): error.errorDescription
         case let .bodyWeightWriting(error): error.errorDescription
         case let .storeLock(error): error.errorDescription
+        case let .goal(error): error.errorDescription
+        case let .goalWriting(error): error.errorDescription
+        case .goalsPermissionPending: "AIが目標の一覧を求めています。送るか送らないかを選んでから、次の依頼をしてください。"
+        case .noGoalsRequest: "目標の一覧を求めている依頼はありません。新しく依頼してください。"
+        case .goalsAlreadySent: "目標の一覧を送りましたが、AIが対象を見つけられませんでした。何も保存していません。目標の画面で編集してください。"
         case let .request(error): error.errorDescription
         case .unexpected: "依頼を処理できませんでした。何も保存していません。"
         }

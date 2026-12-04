@@ -27,11 +27,17 @@ import SwiftData
     private(set) var isAwaitingRecentWorkoutsPermission = false
     // 記録を求められた依頼の入力文。送り直しに成功したら会話の履歴に加え、断ったら入力欄に戻す
     private var recentWorkoutsRequestText: String?
+    // AIが目標の一覧を求め、送るかどうかを利用者が選ぶのを待っているか
+    private(set) var isAwaitingGoalsPermission = false
+    // 目標の一覧を求められた依頼の入力文（直近の記録の要求と同じ扱い）
+    private var goalsRequestText: String?
     private(set) var messages: [Message] = []
     private(set) var pendingQuestion: String?
     private(set) var reviewSession: AIWorkoutProposalCoordinator.ReviewSession?
     // 体重の確認カード。承認・キャンセルするまで表示する
     private(set) var bodyWeightReview: AIBodyWeightReview?
+    // 目標の確認カード。承認・キャンセルするまで表示する
+    private(set) var goalReview: AIGoalReview?
     // 体重を保存・削除したときの知らせ。次の送信で消す
     private(set) var noticeMessage: String?
     private(set) var errorMessage: String?
@@ -40,7 +46,10 @@ import SwiftData
     var isCancelling: Bool { coordinator.isCancelling }
 
     // 運動記録の確認画面か体重の確認カードを出していて、まだ終わっていないか。この間は次の依頼を送れない
-    var hasOpenReview: Bool { reviewSession != nil || bodyWeightReview != nil }
+    var hasOpenReview: Bool { reviewSession != nil || bodyWeightReview != nil || goalReview != nil }
+
+    // AIがデータ（直近の記録・目標の一覧）を求め、利用者の判断を待っているか。この間は次の依頼を送れない
+    var isAwaitingPermission: Bool { isAwaitingRecentWorkoutsPermission || isAwaitingGoalsPermission }
 
     private let coordinator: AIWorkoutChatCoordinator
     private let context: ModelContext
@@ -119,6 +128,44 @@ import SwiftData
         errorMessage = "直近の記録を送らずに取り消しました。何も保存していません。"
     }
 
+    // AIが目標の一覧を求めたので、目標の一覧を付けて同じ依頼を送り直す（利用者が「送る」を選んだとき）
+    func sendGoals() async {
+        guard !isSending, isAwaitingGoalsPermission else { return }
+        isSending = true
+        errorMessage = nil
+        let text = goalsRequestText ?? ""
+        do {
+            let outcome = try await coordinator.resendWithGoals(in: context, calendar: calendar)
+            goalsRequestText = nil
+            isAwaitingGoalsPermission = false
+            show(outcome, for: text)
+        } catch let error as AIWorkoutChatError {
+            errorMessage = error.localizedDescription
+        } catch {
+            errorMessage = AIWorkoutChatError.unexpected.localizedDescription
+        }
+        // 送り直しが失敗・取り消しで終わったら許可待ちも終わる。入力文は入力欄に戻して、もう一度送れるようにする
+        if !coordinator.isAwaitingGoalsPermission && isAwaitingGoalsPermission {
+            isAwaitingGoalsPermission = false
+            restoreGoalsRequestText()
+        }
+        isSending = false
+    }
+
+    // 目標の一覧を送らない（利用者が「送らない」を選んだとき）。何も送らず、入力文を入力欄に戻す
+    func declineGoals() {
+        guard isAwaitingGoalsPermission, !isSending else { return }
+        coordinator.declineGoals()
+        isAwaitingGoalsPermission = false
+        restoreGoalsRequestText()
+        errorMessage = "目標の一覧を送らずに取り消しました。何も保存していません。"
+    }
+
+    private func restoreGoalsRequestText() {
+        if let text = goalsRequestText, inputText.isEmpty { inputText = text }
+        goalsRequestText = nil
+    }
+
     private func restoreRecentWorkoutsRequestText() {
         if let text = recentWorkoutsRequestText, inputText.isEmpty { inputText = text }
         recentWorkoutsRequestText = nil
@@ -139,6 +186,14 @@ import SwiftData
             messages.append(Message(role: .user, text: text))
             pendingQuestion = nil
             bodyWeightReview = review
+        case let .goalReview(review):
+            messages.append(Message(role: .user, text: text))
+            pendingQuestion = nil
+            goalReview = review
+        case .goalsRequested:
+            // まだ依頼は終わっていないので履歴には加えない。送るかどうかを選んでもらう
+            goalsRequestText = text
+            isAwaitingGoalsPermission = true
         case .recentWorkoutsRequested:
             // まだ依頼は終わっていないので履歴には加えない。送るかどうかを選んでもらう
             recentWorkoutsRequestText = text
@@ -182,6 +237,26 @@ import SwiftData
         }
     }
 
+    // 目標の確認カードを承認する。保存・削除はcoordinator（=AIGoalReview.approve）だけが行う
+    func approveGoalReview() {
+        guard let review = goalReview else { return }
+        do {
+            try coordinator.approveGoal()
+            goalReview = nil
+            errorMessage = nil
+            switch review.change {
+            case .create: noticeMessage = "目標を作成しました。"
+            case .update: noticeMessage = "目標を修正しました。"
+            case .delete: noticeMessage = "目標を削除しました。"
+            }
+        } catch let error as AIWorkoutChatError {
+            errorMessage = error.localizedDescription
+            if review.state == .cancelled { goalReview = nil }
+        } catch {
+            errorMessage = AIWorkoutChatError.unexpected.localizedDescription
+        }
+    }
+
     private static func savedNotice(for change: AIBodyWeightReview.Change) -> String {
         switch change {
         case let .record(day, scaledValue, previous):
@@ -213,11 +288,16 @@ import SwiftData
                 isAwaitingRecentWorkoutsPermission = false
                 restoreRecentWorkoutsRequestText()
             }
+            if isAwaitingGoalsPermission && !coordinator.isAwaitingGoalsPermission {
+                isAwaitingGoalsPermission = false
+                restoreGoalsRequestText()
+            }
             // 送信中の取消ではproviderの停止確認までisSendingを維持する。
             // 確認画面の取消はsessionを閉じ、回答待ち会話の取消は質問履歴も破棄する。
             if !isSending {
                 reviewSession = nil
                 bodyWeightReview = nil
+                goalReview = nil
                 if pendingQuestion != nil { messages = [] }
                 pendingQuestion = nil
             }

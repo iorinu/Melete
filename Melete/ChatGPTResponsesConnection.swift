@@ -160,15 +160,17 @@ enum ChatGPTWorkoutChatSession {
         service: ChatGPTSignInService,
         model: String,
         context: ModelContext,
-        bodyWeightContainer: ModelContainer? = nil
+        bodyWeightContainer: ModelContainer? = nil,
+        goalContainer: ModelContainer? = nil
     ) -> (presentation: AIWorkoutChatPresentation, transport: ChatGPTCredentialedResponsesTransport) {
         let transport = ChatGPTCredentialedResponsesTransport(credentialSource: {
             try await service.currentAccessCredential()
         })
         let provider = ChatGPTWorkoutChatProvider(
             base: AIResponsesChatProvider(model: model, transport: transport), transport: transport)
-        // 体重の提案は、体重のストア（運動記録とは別のファイル）を開けているときだけ受け付ける
-        let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider, bodyWeightContainer: bodyWeightContainer),
+        // 体重・目標の提案は、それぞれのストア（運動記録とは別のファイル）を開けているときだけ受け付ける
+        let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider, bodyWeightContainer: bodyWeightContainer,
+                                                                                            goalContainer: goalContainer),
                                                      context: context)
         return (presentation, transport)
     }
