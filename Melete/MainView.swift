@@ -127,6 +127,10 @@ struct MainView: View {
     @ObservedObject var workoutReminder: WorkoutReminderModel
     // 体重のストア（運動記録とは別のファイル）。体重画面とホームの最新の体重で使う
     let bodyWeightStore: BodyWeightStoreStatus
+    // 目標のストア（運動記録・体重とは別のファイル）。目標画面とホームの進行中の目標で使う
+    let goalStore: GoalStoreStatus
+    // 利用目的。初回の案内のシートとホームの表示で使う
+    @ObservedObject var userPurpose: UserPurposeModel
 
     private struct LiveChat {
         let model: String
@@ -134,11 +138,14 @@ struct MainView: View {
         let transport: ChatGPTCredentialedResponsesTransport
     }
 
-    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel, workoutReminder: WorkoutReminderModel, bodyWeightStore: BodyWeightStoreStatus) {
+    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel, workoutReminder: WorkoutReminderModel, bodyWeightStore: BodyWeightStoreStatus,
+         goalStore: GoalStoreStatus, userPurpose: UserPurposeModel) {
         self.storeMode = storeMode
         self.aiConnection = aiConnection
         self.workoutReminder = workoutReminder
         self.bodyWeightStore = bodyWeightStore
+        self.goalStore = goalStore
+        self.userPurpose = userPurpose
     }
 
     // 最後の運動の実施日。workoutsは実施日の新しい順なので先頭（未来日付は登録できない）
@@ -156,7 +163,7 @@ struct MainView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 14)
                     .padding(.bottom, 8)
-                ForEach(["ホーム", "記録", "体重", "分析", "種目", "チャットで記録"], id: \.self) { item in
+                ForEach(["ホーム", "記録", "体重", "目標", "分析", "種目", "チャットで記録"], id: \.self) { item in
                     Button {
                         selection = item
                     } label: {
@@ -186,6 +193,7 @@ struct MainView: View {
                 else if selection == "チャットで記録" { chatPane }
                 else if selection == "種目" { exerciseList }
                 else if selection == "体重" { bodyWeightPane }
+                else if selection == "目標" { goalsPane }
                 // 分析は読むだけで変更しないので、V2検証用の起動でも同じ画面を使う
                 else if selection == "分析" { AnalysisView(exercises: exercises, workouts: workouts) }
                 else { history }
@@ -210,6 +218,10 @@ struct MainView: View {
         }
         .background(.clear)
         .tint(MeleteStyle.accent)
+        // 初めて起動したときに利用目的を選んでもらう（スキップできる）
+        .sheet(isPresented: Binding(get: { userPurpose.needsOnboarding }, set: { _ in })) {
+            UserPurposeOnboardingView(model: userPurpose)
+        }
         .sheet(isPresented: $showingExerciseForm) {
             ExerciseForm { name, metrics in saveExercise(name: name, metrics: metrics) }
         }
@@ -318,10 +330,15 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
 
+                if case .available(let goalContainer) = goalStore {
+                    withBodyWeights { weights in
+                        GoalsHomeSummary(workouts: workouts, weights: weights).modelContainer(goalContainer)
+                    }
+                }
                 if case .available(let weightContainer) = bodyWeightStore {
                     BodyWeightLatestSummary().modelContainer(weightContainer)
                 }
-                Text("目標の記録は未実装です。")
+                Text(userPurpose.summary.map { "利用目的：\($0)（設定の「利用目的」で変更できます）" } ?? "利用目的は未設定です（設定の「利用目的」で選べます）。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -339,8 +356,34 @@ struct MainView: View {
         case "記録": "calendar"
         case "分析": "chart.xyaxis.line"
         case "体重": "scalemass"
+        case "目標": "target"
         case "チャットで記録": "bubble.left.and.bubble.right"
         default: "dumbbell"
+        }
+    }
+
+    // 目標のストアを開けなかったときは、運動の記録は使えることを伝え、目標の画面だけ使えなくする
+    @ViewBuilder
+    private var goalsPane: some View {
+        switch goalStore {
+        case .available(let goalContainer):
+            withBodyWeights { weights in
+                GoalsView(exercises: exercises, workouts: workouts, weights: weights).modelContainer(goalContainer)
+            }
+        case .unavailable:
+            ContentUnavailableView("目標のデータを開けませんでした", systemImage: "externaldrive.badge.exclamationmark",
+                                   description: Text("目標のデータは初期化していません。運動の記録はそのまま使えます。アプリを終了して再度起動してください。"))
+        }
+    }
+
+    // 体重の記録を読んで渡す。体重のストアを開けていなければnilを渡す
+    @ViewBuilder
+    private func withBodyWeights<Content: View>(@ViewBuilder _ content: @escaping ([BodyWeight]?) -> Content) -> some View {
+        switch bodyWeightStore {
+        case .available(let weightContainer):
+            BodyWeightEntriesReader { entries in content(entries) }.modelContainer(weightContainer)
+        case .unavailable:
+            content(nil)
         }
     }
 

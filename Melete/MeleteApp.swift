@@ -12,10 +12,14 @@ struct MeleteApp: App {
     private let scratchProcessMarker: String?
     // 体重のストア（運動記録とは別のファイル）。開けなくても運動記録は使えるよう、起動エラーにはしない
     private let bodyWeightStore: BodyWeightStoreStatus
+    // 目標のストア（運動記録・体重とは別のファイル）。開けなくても運動記録は使えるよう、起動エラーにはしない
+    private let goalStore: GoalStoreStatus
     // 設定画面「AI接続」の状態。UIテスト用の隔離ストアでは保存先に触れない無効な状態で作る
     @StateObject private var aiConnectionSettings: ChatGPTConnectionSettingsModel
     // 運動の通知。UIテスト用の隔離ストア・起動エラーでは予約しない無効な状態で作る
     @StateObject private var workoutReminder: WorkoutReminderModel
+    // 利用目的。UIテスト用の隔離ストア・起動エラーでは保存せず、初回の案内も出さない
+    @StateObject private var userPurpose: UserPurposeModel
 
     init() {
         do {
@@ -25,6 +29,7 @@ struct MeleteApp: App {
             var resolvedScratchProcessMarker: String?
             // 体重のストアの場所。隔離ストアで起動したときは、隔離ストアと同じフォルダに置く
             var resolvedBodyWeightURL: URL?
+            var resolvedGoalURL: URL?
             let arguments = ProcessInfo.processInfo.arguments
 #if DEBUG
             let isolatedStoreURL = Self.isolatedStoreURLFromLaunchArguments(arguments: arguments)
@@ -79,6 +84,7 @@ struct MeleteApp: App {
                 }
                 usingIsolatedStore = true
                 resolvedBodyWeightURL = isolatedStoreURL.deletingLastPathComponent().appendingPathComponent(BodyWeightStore.fileName)
+                resolvedGoalURL = isolatedStoreURL.deletingLastPathComponent().appendingPathComponent(GoalStore.fileName)
             } else if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil || NSClassFromString("XCTestCase") != nil {
                 throw StartupError.invalidUITestStore
             } else {
@@ -90,6 +96,7 @@ struct MeleteApp: App {
                 configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
                 resolvedContainer = try ModelContainer(for: schema, configurations: [configuration])
                 resolvedBodyWeightURL = BodyWeightStore.defaultURL
+                resolvedGoalURL = GoalStore.defaultURL
 #endif
             }
 #else
@@ -97,6 +104,7 @@ struct MeleteApp: App {
             configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
             resolvedContainer = try ModelContainer(for: schema, configurations: [configuration])
             resolvedBodyWeightURL = BodyWeightStore.defaultURL
+            resolvedGoalURL = GoalStore.defaultURL
 #endif
             resolvedIsolatedStoreActive = usingIsolatedStore
             resolvedStoreMode = selectedMode
@@ -110,6 +118,11 @@ struct MeleteApp: App {
             } else {
                 bodyWeightStore = .unavailable
             }
+            if let resolvedGoalURL, let goalContainer = try? GoalStore.makeContainer(url: resolvedGoalURL) {
+                goalStore = .available(goalContainer)
+            } else {
+                goalStore = .unavailable
+            }
         } catch {
             container = nil
             isolatedStoreActive = false
@@ -117,6 +130,7 @@ struct MeleteApp: App {
             scratchProcessMarker = nil
             startupError = error.localizedDescription
             bodyWeightStore = .unavailable
+            goalStore = .unavailable
         }
         // StateObjectの初期値はautoclosureで遅れて評価されるため、selfを捕まえないよう先に値を取り出す
         let settingsModel = ChatGPTConnectionSettingsModel.makeProduction(
@@ -125,6 +139,9 @@ struct MeleteApp: App {
         let reminderModel = WorkoutReminderModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _workoutReminder = StateObject(wrappedValue: reminderModel)
+        let purposeModel = UserPurposeModel.makeProduction(
+            isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
+        _userPurpose = StateObject(wrappedValue: purposeModel)
     }
 
 #if DEBUG
@@ -185,7 +202,8 @@ struct MeleteApp: App {
                         }
 #endif
 #endif
-                        MainView(storeMode: storeMode, aiConnection: aiConnectionSettings, workoutReminder: workoutReminder, bodyWeightStore: bodyWeightStore)
+                        MainView(storeMode: storeMode, aiConnection: aiConnectionSettings, workoutReminder: workoutReminder,
+                                 bodyWeightStore: bodyWeightStore, goalStore: goalStore, userPurpose: userPurpose)
                             .modelContainer(container)
                     }
                 } else {
@@ -205,7 +223,7 @@ struct MeleteApp: App {
         .windowResizability(.contentSize)
 
         Settings {
-            MeleteSettingsView(aiConnection: aiConnectionSettings, workoutReminder: workoutReminder)
+            MeleteSettingsView(aiConnection: aiConnectionSettings, workoutReminder: workoutReminder, userPurpose: userPurpose)
         }
     }
 }
@@ -383,11 +401,13 @@ enum UITestStoreIsolation {
 
     private static func validStoreContents(_ contents: [String], in directory: URL, manager: FileManager) -> Bool {
         // 書き込みロックのファイル（StoreWriteLock）は、保存したことのある隔離ストアに残る
-        // 体重のストア（BodyWeightStore）も同じフォルダに置く
+        // 体重のストア（BodyWeightStore）・目標のストア（GoalStore）も同じフォルダに置く
         let allowedNames: Set<String> = [storeMarker, "Melete.store", "Melete.store-wal", "Melete.store-shm",
                                          "Melete.store" + StoreWriteLock.lockFileSuffix,
                                          BodyWeightStore.fileName, BodyWeightStore.fileName + "-wal", BodyWeightStore.fileName + "-shm",
-                                         BodyWeightStore.fileName + StoreWriteLock.lockFileSuffix]
+                                         BodyWeightStore.fileName + StoreWriteLock.lockFileSuffix,
+                                         GoalStore.fileName, GoalStore.fileName + "-wal", GoalStore.fileName + "-shm",
+                                         GoalStore.fileName + StoreWriteLock.lockFileSuffix]
         guard Set(contents).isSubset(of: allowedNames), contents.contains(storeMarker) else { return false }
         for name in contents where name != storeMarker {
             let url = directory.appendingPathComponent(name)

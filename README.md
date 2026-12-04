@@ -22,7 +22,10 @@ V2 data handling is experimental and intended for isolated validation, not ordin
 
 - Body weight: on the "体重" (Body weight) screen, record one weight per day in kg (up to two decimal places), edit or delete entries, and view the trend chart. The latest weight appears on Home. Weights are stored in a separate file (`MeleteBodyWeight.store` in Application Support) from workouts, do not count as workout days, and are not sent to the AI. You can also ask the AI chat to record, change, or delete a weight (see "AI chat" below).
 
-Goals and synchronization are not implemented.
+- Purpose: choose any of weight loss, strength, and general health. You are asked on first launch (you can skip) and can change it later in Settings (⌘,) → "利用目的" (Purpose). Changing it does not delete records or goals.
+- Goals: on the "目標" (Goals) screen, create, edit, or delete goals for an exercise (one metric at or above a target, optionally with one more condition on another metric in the same set, such as weight ≥ 100 kg with reps ≥ 1), body weight (lose or gain), frequency (N days a week, no deadline), or continuation (N days a week for M months). Only records entered after a goal was created count, and goals are grouped as in progress, achieved, or expired. Weeks run Monday to Sunday, several workouts on one day count as one day, and weight-only days do not count. A continuation goal starts on the day it is created if that is a Monday, otherwise on the next Monday. A goal achieved after its deadline still counts as achieved. Home shows goals in progress. Goals are stored in a separate file (`MeleteGoals.store` in Application Support) and are not sent to the AI.
+
+Synchronization is not implemented.
 
 ## AI chat (experimental)
 

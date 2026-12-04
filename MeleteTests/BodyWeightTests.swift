@@ -202,8 +202,11 @@ final class BodyWeightTests: XCTestCase {
         try manager.createDirectory(at: store, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         XCTAssertTrue(manager.createFile(atPath: store.appendingPathComponent(UITestStoreIsolation.storeMarker).path,
                                          contents: Data(UUID().uuidString.utf8), attributes: [.posixPermissions: 0o600]))
+        // 目標のストア（GoalStore）も同じフォルダに作られる
         for name in [BodyWeightStore.fileName, BodyWeightStore.fileName + "-wal", BodyWeightStore.fileName + "-shm",
-                     BodyWeightStore.fileName + StoreWriteLock.lockFileSuffix] {
+                     BodyWeightStore.fileName + StoreWriteLock.lockFileSuffix,
+                     GoalStore.fileName, GoalStore.fileName + "-wal", GoalStore.fileName + "-shm",
+                     GoalStore.fileName + StoreWriteLock.lockFileSuffix] {
             XCTAssertTrue(manager.createFile(atPath: store.appendingPathComponent(name).path, contents: Data(), attributes: [.posixPermissions: 0o600]))
         }
         let arguments = ["--melete-ui-test-root", root.path, "--melete-ui-test-store", store.path]
