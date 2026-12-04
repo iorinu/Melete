@@ -13,7 +13,7 @@ Melete is a macOS app for recording strength workouts and other exercise session
 - Create, rename, archive, and restore exercises.
 - Define numeric exercise metrics with units, integer or decimal input (up to three decimal places), and required or optional values. Metrics can be enabled or hidden from future entry forms.
 - Record multiple exercises and sets on a date, with separate values per set; review, edit, and delete workouts, exercise records, or sets in the calendar-based history.
-- Review progress in the "分析" (Analysis) screen: pick an exercise and a metric to see every recorded set as a point over time and the personal best (maximum). Renaming a metric or changing its unit starts a separate series, so values are never mixed or converted.
+- Review progress in the "分析" (Analysis) screen: pick an exercise and a metric to see every recorded set as a point over time and the personal best (maximum). Renaming a metric or changing its unit starts a separate series, so values are never mixed or converted. Switching to "体重" (Body weight) shows the body weight trend with the latest, lowest, and highest values and the change over the period.
 - Store ordinary workout and exercise data locally with SwiftData. There is no app feature for cloud sync, backup, export, or import.
 
 V2 data handling is experimental and intended for isolated validation, not ordinary use with the app's real data.

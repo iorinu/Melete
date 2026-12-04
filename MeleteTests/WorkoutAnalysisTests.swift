@@ -115,3 +115,12 @@ final class WorkoutAnalysisTests: XCTestCase {
         XCTAssertNil(WorkoutAnalysis.chartDate(for: "不正"))
     }
 }
+
+/// 分析画面の体重の変化量の表示（FR-07）
+final class AnalysisBodyWeightTextTests: XCTestCase {
+    func testSignedWeightChange() {
+        XCTAssertEqual(AnalysisView.signedWeight(-1_200), "-1.2kg")
+        XCTAssertEqual(AnalysisView.signedWeight(500), "+0.5kg")
+        XCTAssertEqual(AnalysisView.signedWeight(0), "±0kg")
+    }
+}

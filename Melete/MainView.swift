@@ -212,7 +212,9 @@ struct MainView: View {
                 else if selection == "体重" { bodyWeightPane }
                 else if selection == "目標" { goalsPane }
                 // 分析は読むだけで変更しないので、V2検証用の起動でも同じ画面を使う
-                else if selection == "分析" { AnalysisView(exercises: exercises, workouts: workouts) }
+                else if selection == "分析" {
+                    withBodyWeights { weights in AnalysisView(exercises: exercises, workouts: workouts, weights: weights) }
+                }
                 else { history }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

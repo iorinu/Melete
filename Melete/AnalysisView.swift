@@ -2,10 +2,23 @@ import Charts
 import SwiftUI
 
 // 分析画面（FR-07）。種目と系列（項目の名前・単位の組）を選び、自己ベストと全セットの推移を表示する。
+// 「体重」に切り替えると、体重の推移と最新・最小・最大・期間の変化を表示する。
 // 計算はWorkoutAnalysisに任せ、この画面は選択と表示だけを持つ。データは読むだけで変更しない
 struct AnalysisView: View {
+    enum Subject: String, CaseIterable, Identifiable {
+        case exercise
+        case bodyWeight
+
+        var id: String { rawValue }
+        var title: String { self == .exercise ? "種目" : "体重" }
+    }
+
     let exercises: [Exercise]
     let workouts: [Workout]
+    /// 体重の記録。体重のストアを開けていないときはnil
+    var weights: [BodyWeight]? = nil
+
+    @State private var subject: Subject = .exercise
 
     @State private var selectedExerciseID: UUID?
     @State private var selectedSeriesKey: WorkoutAnalysisSeriesKey?
@@ -34,11 +47,19 @@ struct AnalysisView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("分析")
                         .font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text("種目の項目を選んで、自己ベストと記録の推移を確認できます。")
+                    Text("種目の項目を選んで、自己ベストと記録の推移を確認できます。体重の推移も確認できます。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                if orderedExercises.isEmpty {
+                Picker("対象", selection: $subject) {
+                    ForEach(Subject.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 240)
+                .accessibilityIdentifier("analysisSubjectPicker")
+                if subject == .bodyWeight {
+                    bodyWeightDetail
+                } else if orderedExercises.isEmpty {
                     ContentUnavailableView {
                         Label("種目がありません", systemImage: "chart.xyaxis.line")
                     } description: {
@@ -135,6 +156,75 @@ struct AnalysisView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    // 体重の推移。値は体重の記録のまま（1日1件、kg）で、集約しない
+    @ViewBuilder
+    private var bodyWeightDetail: some View {
+        if let weights {
+            let entries = weights.sorted { $0.day < $1.day }
+            if let first = entries.first, let latest = entries.last,
+               let minimum = entries.min(by: { $0.scaledValue < $1.scaledValue }),
+               let maximum = entries.max(by: { $0.scaledValue < $1.scaledValue }) {
+                HStack(alignment: .top, spacing: 28) {
+                    weightStat("最新", value: latest.scaledValue, day: latest.day)
+                    weightStat("最小", value: minimum.scaledValue, day: minimum.day)
+                    weightStat("最大", value: maximum.scaledValue, day: maximum.day)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("期間の変化").font(.subheadline).foregroundStyle(.secondary)
+                        Text(Self.signedWeight(latest.scaledValue - first.scaledValue))
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .accessibilityIdentifier("analysisWeightChange")
+                        Text("\(MainView.displayDay(first.day))から").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("推移").font(.headline)
+                    Chart(entries) { entry in
+                        if let date = WorkoutAnalysis.chartDate(for: entry.day) {
+                            let value = NSDecimalNumber(decimal: Decimal(entry.scaledValue) / Decimal(1000)).doubleValue
+                            LineMark(x: .value("測定日", date, unit: .day), y: .value("体重（kg）", value))
+                                .foregroundStyle(Color.accentColor.opacity(0.6))
+                            PointMark(x: .value("測定日", date, unit: .day), y: .value("体重（kg）", value))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartYAxisLabel("体重（kg）")
+                    .frame(height: 260)
+                    .accessibilityIdentifier("analysisWeightChart")
+                    Text("体重は1日1件です。運動の記録とは別に保存し、運動した日には数えません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("体重の記録はまだありません", systemImage: "scalemass")
+                } description: {
+                    Text("サイドバーの「体重」から記録すると、ここで推移を確認できます。")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
+            }
+        } else {
+            Text("体重のデータを開けていないため、体重の推移は表示できません。")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func weightStat(_ title: String, value: Int64, day: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text("\(BodyWeightInput.formatted(value))\(BodyWeightInput.unit)")
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+            Text(MainView.displayDay(day)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// 変化量を符号付きで（例: -1.2kg、+0.5kg、±0kg）
+    static func signedWeight(_ scaled: Int64) -> String {
+        let text = "\(BodyWeightInput.formatted(abs(scaled)))\(BodyWeightInput.unit)"
+        return scaled > 0 ? "+\(text)" : (scaled < 0 ? "-\(text)" : "±\(text)")
     }
 
     // 同じ項目に複数の系列がある（名前か単位を変えた）ときは、記録した期間を添えて見分けられるようにする
