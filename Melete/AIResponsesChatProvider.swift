@@ -29,7 +29,22 @@ import Foundation
         } catch {
             throw AIResponsesChatProviderError.requestFailed
         }
+        return AIWorkoutChatResponse(json: try await receive(body: body))
+    }
 
+    // 指示文と利用者データを指定して送り、応答の文（JSONのはず。中身は信頼しない）を返す。おすすめメニューで使う
+    func complete(instructions: String, userContent: String) async throws -> Data {
+        let body: Data
+        do {
+            body = try builder.build(instructions: instructions, userContent: userContent, model: model)
+        } catch {
+            throw AIResponsesChatProviderError.requestFailed
+        }
+        return try await receive(body: body)
+    }
+
+    // 送信してストリームを読み、完了した応答の文を返す
+    private func receive(body: Data) async throws -> Data {
         var parser = AIResponsesStreamParser()
         do {
             try await transport.receive(body: body) { chunk in
@@ -66,7 +81,7 @@ import Foundation
             guard let json = text.data(using: .utf8) else {
                 throw AIResponsesChatProviderError.invalidOutput
             }
-            return AIWorkoutChatResponse(json: json)
+            return json
         case .failure(let failure):
             throw failure
         }

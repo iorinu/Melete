@@ -132,6 +132,15 @@ struct MainView: View {
     // 利用目的。初回の案内のシートとホームの表示で使う
     @ObservedObject var userPurpose: UserPurposeModel
 
+    // ホームのおすすめメニュー。接続済み・モデル選択済み・同意済みのときだけ作り、モデルが変わったら作り直す。
+    // 結果はこの中のメモリにだけ持つ（アプリを閉じると消える）
+    @State private var menuRecommendation: MenuRecommendationSlot?
+
+    private struct MenuRecommendationSlot {
+        let model: String
+        let recommender: MenuRecommendationModel
+    }
+
     private struct LiveChat {
         let model: String
         let presentation: AIWorkoutChatPresentation
@@ -330,6 +339,13 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
 
+                MenuRecommendationCard(recommender: currentMenuRecommender, unavailableReason: menuUnavailableReason) {
+                    guard let recommender = currentMenuRecommender else { return }
+                    let purposes = userPurpose.purposes
+                    Task { await recommender.generate(purposes: purposes, in: context) }
+                }
+                .onAppear(perform: prepareMenuRecommendation)
+                .onChange(of: aiConnection.chatConfiguration?.model) { prepareMenuRecommendation() }
                 if case .available(let goalContainer) = goalStore {
                     withBodyWeights { weights in
                         GoalsHomeSummary(workouts: workouts, weights: weights).modelContainer(goalContainer)
@@ -482,6 +498,31 @@ struct MainView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { prepareLiveChat(service: service, model: model) }
         .onChange(of: model) { _, newModel in prepareLiveChat(service: service, model: newModel) }
+    }
+
+    // おすすめメニューは、チャットと同じく通常V1ストアで、接続済み・モデル選択済み・同意済みのときだけ使う
+    private var currentMenuRecommender: MenuRecommendationModel? {
+        guard storeMode == .v1, let configuration = aiConnection.chatConfiguration,
+              menuRecommendation?.model == configuration.model else { return nil }
+        return menuRecommendation?.recommender
+    }
+
+    private var menuUnavailableReason: String {
+        if storeMode != .v1 { return "V2検証用の起動では使えません。" }
+        if aiConnection.needsDataSharingConsent { return "「チャットで記録」を開いて、送る内容の説明に同意すると使えます。" }
+        return "設定（⌘,）の「AI接続」でChatGPTに接続してモデルを選び、送る内容の説明に同意すると使えます。"
+    }
+
+    private func prepareMenuRecommendation() {
+        guard storeMode == .v1, let configuration = aiConnection.chatConfiguration else { return }
+        // モデルが同じなら結果を保つ。変わったときだけ作り直す
+        guard menuRecommendation?.model != configuration.model else { return }
+        var goalContainer: ModelContainer?
+        if case .available(let container) = goalStore { goalContainer = container }
+        menuRecommendation = MenuRecommendationSlot(
+            model: configuration.model,
+            recommender: MenuRecommendationModel(provider: ChatGPTMenuRecommendationProvider(service: configuration.service, model: configuration.model),
+                                                 goalContainer: goalContainer))
     }
 
     private func prepareLiveChat(service: ChatGPTSignInService, model: String) {

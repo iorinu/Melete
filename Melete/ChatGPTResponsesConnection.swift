@@ -175,3 +175,33 @@ enum ChatGPTWorkoutChatSession {
         return (presentation, transport)
     }
 }
+
+// おすすめメニュー（FR-10）を実際のAI（ChatGPT）で作る接続先。失敗の分類はチャットと同じ
+@MainActor final class ChatGPTMenuRecommendationProvider: AIMenuRecommendationProvider {
+    private let base: AIResponsesChatProvider
+    private let transport: ChatGPTCredentialedResponsesTransport
+
+    init(service: ChatGPTSignInService, model: String) {
+        transport = ChatGPTCredentialedResponsesTransport(credentialSource: {
+            try await service.currentAccessCredential()
+        })
+        base = AIResponsesChatProvider(model: model, transport: transport)
+    }
+
+    func recommend(instructions: String, userContent: String) async throws -> Data {
+        do {
+            return try await base.complete(instructions: instructions, userContent: userContent)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if let failed = error as? AIResponsesFailedWithCode {
+                transport.noteResponseErrorCode(failed.code)
+            }
+            if let failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: transport.lastCredentialError,
+                                                                 httpDiagnostic: transport.lastHTTPDiagnostic) {
+                throw failure
+            }
+            throw error
+        }
+    }
+}
