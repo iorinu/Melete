@@ -252,11 +252,14 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
 
 struct MeleteSettingsView: View {
     @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
+    @ObservedObject var workoutReminder: WorkoutReminderModel
 
     var body: some View {
         TabView {
             ChatGPTConnectionSettingsView(model: aiConnection)
                 .tabItem { Label("AI接続", systemImage: "bubble.left.and.text.bubble.right") }
+            WorkoutReminderSettingsView(model: workoutReminder)
+                .tabItem { Label("通知", systemImage: "bell") }
         }
         .frame(width: 460)
     }

@@ -1,0 +1,305 @@
+import Foundation
+import UserNotifications
+
+// 運動の通知（FR-13）。最後の運動日から設定日数が空いたら、次の運動記録まで毎日、設定時刻に通知する。
+// macOSの予約には「N日後から毎日」を1件で表す方法が無いため、次の組み合わせで予約する（利用者と合意）:
+// - 通知を出し始める日がまだ先: その日から1日ずつの単発の予約を最大 maxOneShotDays 日分入れる
+// - 出し始める日を過ぎてから予約し直す（アプリを開いた・記録を変えた等）: 毎日の繰り返し予約1件にする（期限なく届く）
+// 通知が始まる前から maxOneShotDays 日以上アプリを開かないと、単発の予約が尽きて通知が止まる。
+// 通知の文面には設定した日数だけを入れ、種目名や記録の値は入れない（ロック画面にも表示されるため）
+
+struct WorkoutReminderSettings: Equatable {
+    var isEnabled = false
+    // 最後の運動日から何日空いたら通知するか。例: 1日に運動して7日なら、最初の通知は8日
+    var daysAfterLastWorkout = 7
+    var hour = 20
+    var minute = 0
+
+    static let allowedDays = 1...60
+
+    private static let enabledKey = "MeleteWorkoutReminderEnabled"
+    private static let daysKey = "MeleteWorkoutReminderDays"
+    private static let hourKey = "MeleteWorkoutReminderHour"
+    private static let minuteKey = "MeleteWorkoutReminderMinute"
+
+    // 保存されていない・範囲外の値は初期値にする
+    init(defaults: UserDefaults) {
+        isEnabled = defaults.bool(forKey: Self.enabledKey)
+        if let days = defaults.object(forKey: Self.daysKey) as? Int, Self.allowedDays.contains(days) { daysAfterLastWorkout = days }
+        if let hour = defaults.object(forKey: Self.hourKey) as? Int, (0...23).contains(hour) { self.hour = hour }
+        if let minute = defaults.object(forKey: Self.minuteKey) as? Int, (0...59).contains(minute) { self.minute = minute }
+    }
+
+    init() {}
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(isEnabled, forKey: Self.enabledKey)
+        defaults.set(daysAfterLastWorkout, forKey: Self.daysKey)
+        defaults.set(hour, forKey: Self.hourKey)
+        defaults.set(minute, forKey: Self.minuteKey)
+    }
+}
+
+// 予約の計算。時計と暦を引数で受け取る純粋な関数にして、固定した時刻・タイムゾーンで単体テストする
+enum WorkoutReminderSchedule {
+    // 単発の予約の最大日数。macOSの1アプリあたりの予約上限（64件）より少なくする
+    static let maxOneShotDays = 60
+
+    struct Plan: Equatable {
+        // 単発の予約の日付（年・月・日）。毎日の繰り返しにするなら空
+        let oneShotDays: [DateComponents]
+        let repeatsDaily: Bool
+        // 次に通知する日時（画面の表示用）。予約しないならnil
+        let nextFireDate: Date?
+
+        static let none = Plan(oneShotDays: [], repeatsDaily: false, nextFireDate: nil)
+    }
+
+    /// lastWorkoutDay は最後の運動の実施日（yyyy-MM-dd）。運動の記録が無ければnil（通知しない）
+    static func plan(lastWorkoutDay: String?, settings: WorkoutReminderSettings, now: Date, calendar: Calendar) -> Plan {
+        guard settings.isEnabled, let lastWorkoutDay,
+              WorkoutReminderSettings.allowedDays.contains(settings.daysAfterLastWorkout),
+              let lastDay = day(from: lastWorkoutDay, calendar: calendar),
+              let startDay = calendar.date(byAdding: .day, value: settings.daysAfterLastWorkout, to: lastDay) else {
+            return .none
+        }
+        let today = calendar.startOfDay(for: now)
+        if startDay <= today {
+            // 出し始める日を過ぎている: 毎日の繰り返し。今日の時刻を過ぎていれば次は明日
+            guard let todayFire = fireDate(on: today, settings: settings, calendar: calendar) else { return .none }
+            let next = todayFire > now ? todayFire : calendar.date(byAdding: .day, value: 1, to: todayFire)
+            return Plan(oneShotDays: [], repeatsDaily: true, nextFireDate: next)
+        }
+        // まだ先: 出し始める日から1日ずつ単発で予約する
+        let days = (0..<maxOneShotDays).compactMap { offset -> DateComponents? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: startDay) else { return nil }
+            return calendar.dateComponents([.year, .month, .day], from: date)
+        }
+        return Plan(oneShotDays: days, repeatsDaily: false, nextFireDate: fireDate(on: startDay, settings: settings, calendar: calendar))
+    }
+
+    static func day(from text: String, calendar: Calendar) -> Date? {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    private static func fireDate(on day: Date, settings: WorkoutReminderSettings, calendar: Calendar) -> Date? {
+        calendar.date(bySettingHour: settings.hour, minute: settings.minute, second: 0, of: day)
+    }
+}
+
+// MARK: - 通知センター
+
+// UNUserNotificationCenterのうち、ここで使う操作だけ。テストでは偽物に差し替える
+@MainActor protocol WorkoutReminderNotificationCenter {
+    func authorizationStatus() async -> UNAuthorizationStatus
+    func requestAuthorization() async throws -> Bool
+    func pendingRequestIdentifiers() async -> [String]
+    func removePendingRequests(withIdentifiers identifiers: [String])
+    func add(_ request: UNNotificationRequest) async throws
+}
+
+@MainActor final class SystemWorkoutReminderNotificationCenter: WorkoutReminderNotificationCenter {
+    private let center = UNUserNotificationCenter.current()
+
+    init() {
+        // Meleteを開いている間に通知の時刻になっても表示されるようにする（既定では前面のアプリの通知は表示されない）
+        center.delegate = WorkoutReminderForegroundPresenter.shared
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await center.notificationSettings().authorizationStatus
+    }
+
+    func requestAuthorization() async throws -> Bool {
+        try await center.requestAuthorization(options: [.alert, .sound])
+    }
+
+    func pendingRequestIdentifiers() async -> [String] {
+        await center.pendingNotificationRequests().map(\.identifier)
+    }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func add(_ request: UNNotificationRequest) async throws {
+        try await center.add(request)
+    }
+}
+
+// Meleteの運動の通知だけを、アプリが前面にあるときも表示する
+final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = WorkoutReminderForegroundPresenter()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions {
+        notification.request.identifier.hasPrefix(WorkoutReminderModel.identifierPrefix) ? [.banner, .sound] : []
+    }
+}
+
+// MARK: - 設定と予約の管理
+
+@MainActor final class WorkoutReminderModel: ObservableObject {
+    enum Permission: Equatable {
+        case unknown
+        case notDetermined
+        case allowed
+        case denied
+    }
+
+    // Meleteが予約する通知のIDの先頭。作り直すときは、これで始まる予約だけを消す
+    nonisolated static let identifierPrefix = "jp.iorinu.Melete.workoutReminder."
+
+    @Published private(set) var settings: WorkoutReminderSettings
+    @Published private(set) var permission: Permission = .unknown
+    @Published private(set) var plan: WorkoutReminderSchedule.Plan = .none
+    // 予約できなかった・許可が無いなどの理由。値や記録の内容は含めない固定の文言
+    @Published private(set) var message: String?
+    // 最後に渡された最後の運動日。設定を変えたときの予約し直しに使う
+    @Published private(set) var lastWorkoutDay: String?
+    // nilなら操作できない（UIテスト用の隔離ストアなど）
+    let disabledReason: String?
+
+    private let center: (any WorkoutReminderNotificationCenter)?
+    private let defaults: UserDefaults?
+    private let now: @MainActor () -> Date
+    private let calendar: () -> Calendar
+
+    init(center: any WorkoutReminderNotificationCenter, defaults: UserDefaults,
+         now: @escaping @MainActor () -> Date = { Date() }, calendar: @escaping () -> Calendar = { Calendar.current }) {
+        self.center = center
+        self.defaults = defaults
+        self.now = now
+        self.calendar = calendar
+        settings = WorkoutReminderSettings(defaults: defaults)
+        disabledReason = nil
+    }
+
+    init(disabledReason: String) {
+        center = nil
+        defaults = nil
+        now = { Date() }
+        calendar = { Calendar.current }
+        settings = WorkoutReminderSettings()
+        self.disabledReason = disabledReason
+    }
+
+    /// 本番の構成。UIテスト用の隔離ストアや起動エラーのときは予約しない
+    static func makeProduction(isolatedStoreActive: Bool, startupFailed: Bool) -> WorkoutReminderModel {
+        if isolatedStoreActive { return WorkoutReminderModel(disabledReason: "UIテスト用の起動では通知を使えません。") }
+        if startupFailed { return WorkoutReminderModel(disabledReason: "データを開けなかったため、通知を使えません。") }
+        return WorkoutReminderModel(center: SystemWorkoutReminderNotificationCenter(), defaults: .standard)
+    }
+
+    var isAvailable: Bool { center != nil }
+
+    // 通知をオンにする。まだ許可を求めていなければmacOSの許可を求め、許可されなければオフのままにする
+    func setEnabled(_ enabled: Bool) async {
+        guard let center else { return }
+        message = nil
+        if enabled {
+            var status = await center.authorizationStatus()
+            if status == .notDetermined {
+                _ = try? await center.requestAuthorization()
+                status = await center.authorizationStatus()
+            }
+            permission = Self.permission(from: status)
+            guard permission == .allowed else {
+                message = "macOSで通知が許可されていないため、オンにできません。システム設定の「通知」でMeleteを許可してください。"
+                return
+            }
+        }
+        update { $0.isEnabled = enabled }
+        await reschedule()
+    }
+
+    func setDays(_ days: Int) async {
+        guard WorkoutReminderSettings.allowedDays.contains(days) else { return }
+        update { $0.daysAfterLastWorkout = days }
+        await reschedule()
+    }
+
+    func setTime(hour: Int, minute: Int) async {
+        guard (0...23).contains(hour), (0...59).contains(minute) else { return }
+        update {
+            $0.hour = hour
+            $0.minute = minute
+        }
+        await reschedule()
+    }
+
+    /// 最後の運動日が変わった（記録の追加・日付の修正・削除）とき、起動時、日付・タイムゾーンが変わったときに呼ぶ
+    func workoutsChanged(lastWorkoutDay: String?) async {
+        self.lastWorkoutDay = lastWorkoutDay
+        await reschedule()
+    }
+
+    func refreshPermission() async {
+        guard let center else { return }
+        permission = Self.permission(from: await center.authorizationStatus())
+    }
+
+    // Meleteの古い予約をすべて消してから、今の設定と最後の運動日で予約し直す。
+    // オフ・許可なし・記録なしなら、消すだけで予約しない（古い通知を残さない）
+    func reschedule() async {
+        guard let center else { return }
+        let ownIdentifiers = await center.pendingRequestIdentifiers().filter { $0.hasPrefix(Self.identifierPrefix) }
+        center.removePendingRequests(withIdentifiers: ownIdentifiers)
+        permission = Self.permission(from: await center.authorizationStatus())
+        guard settings.isEnabled, permission == .allowed else {
+            plan = .none
+            return
+        }
+        let newPlan = WorkoutReminderSchedule.plan(lastWorkoutDay: lastWorkoutDay, settings: settings, now: now(), calendar: calendar())
+        do {
+            for request in Self.requests(for: newPlan, settings: settings) {
+                try await center.add(request)
+            }
+            plan = newPlan
+        } catch {
+            // 一部だけ予約された状態を残さない
+            let added = await center.pendingRequestIdentifiers().filter { $0.hasPrefix(Self.identifierPrefix) }
+            center.removePendingRequests(withIdentifiers: added)
+            plan = .none
+            message = "通知を予約できませんでした。設定を開き直してもう一度お試しください。"
+        }
+    }
+
+    static func requests(for plan: WorkoutReminderSchedule.Plan, settings: WorkoutReminderSettings) -> [UNNotificationRequest] {
+        let content = UNMutableNotificationContent()
+        content.title = "Melete"
+        content.body = "最後の運動から\(settings.daysAfterLastWorkout)日以上たちました。運動したら記録しましょう。"
+        content.sound = .default
+        // 日付・時刻はタイムゾーンを付けずに指定し、その時点の端末の暦で配信させる（タイムゾーンを変えても現地の時刻に届く）
+        if plan.repeatsDaily {
+            let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: settings.hour, minute: settings.minute), repeats: true)
+            return [UNNotificationRequest(identifier: identifierPrefix + "daily", content: content, trigger: trigger)]
+        }
+        return plan.oneShotDays.map { day in
+            var components = day
+            components.hour = settings.hour
+            components.minute = settings.minute
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            let id = String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+            return UNNotificationRequest(identifier: identifierPrefix + id, content: content, trigger: trigger)
+        }
+    }
+
+    private func update(_ change: (inout WorkoutReminderSettings) -> Void) {
+        var next = settings
+        change(&next)
+        settings = next
+        if let defaults { next.save(to: defaults) }
+    }
+
+    private static func permission(from status: UNAuthorizationStatus) -> Permission {
+        switch status {
+        case .authorized, .provisional: .allowed
+        case .denied: .denied
+        case .notDetermined: .notDetermined
+        @unknown default: .unknown
+        }
+    }
+}

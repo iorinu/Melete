@@ -123,6 +123,8 @@ struct MainView: View {
     @State private var liveChat: LiveChat?
     // 設定画面「AI接続」の状態。接続済み・モデル選択済みなら実際のAI、そうでなければデモを開く
     @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
+    // 運動の通知。最後の運動日が変わるたびに予約し直す
+    @ObservedObject var workoutReminder: WorkoutReminderModel
 
     private struct LiveChat {
         let model: String
@@ -130,9 +132,15 @@ struct MainView: View {
         let transport: ChatGPTCredentialedResponsesTransport
     }
 
-    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel) {
+    init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel, workoutReminder: WorkoutReminderModel) {
         self.storeMode = storeMode
         self.aiConnection = aiConnection
+        self.workoutReminder = workoutReminder
+    }
+
+    // 最後の運動の実施日。workoutsは実施日の新しい順なので先頭（未来日付は登録できない）
+    private var lastWorkoutDay: String? {
+        workouts.first?.day
     }
 
     var body: some View {
@@ -181,6 +189,21 @@ struct MainView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 810, minHeight: 440)
+        // 記録の追加・日付の修正・削除で最後の運動日が変わったら（起動時も）、通知を予約し直す
+        .onChange(of: lastWorkoutDay, initial: true) { _, day in
+            Task { await workoutReminder.workoutsChanged(lastWorkoutDay: day) }
+        }
+        // 日付・タイムゾーンが変わったとき、アプリを開いたときも予約し直す。
+        // 通知が始まった後に開けば、単発の予約から毎日の繰り返しに切り替わる
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            Task { await workoutReminder.reschedule() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            Task { await workoutReminder.reschedule() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await workoutReminder.reschedule() }
+        }
         .background(.clear)
         .tint(MeleteStyle.accent)
         .sheet(isPresented: $showingExerciseForm) {
@@ -291,7 +314,7 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
 
-                Text("目標・体重の記録・通知は未実装です。")
+                Text("目標・体重の記録は未実装です。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)

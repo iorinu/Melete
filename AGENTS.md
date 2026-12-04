@@ -12,6 +12,8 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/MainView.swift`: 履歴・種目画面と保存操作
 - `Melete/Forms.swift`, `Melete/MetricInput.swift`: 入力フォームと数値検証
 - `Melete/StoreWriteLock.swift`: 保存の照合から `save()` までを、プロセスをまたいで1つずつにするロック
+- `Melete/WorkoutReminder*.swift`: 運動の通知（FR-13）の予約の計算・macOSへの予約・設定画面の「通知」タブ。テストは偽の通知センターを使い、実際の通知センターには触れない
+- `Melete/WorkoutAnalysis.swift`, `Melete/AnalysisView.swift`: 分析画面（推移と自己ベスト）
 - `Melete/AIWorkout*.swift`: AIチャットの候補検証・確認画面・聞き返し・チャット画面
 - `Melete/AIResponses*.swift`, `Melete/ChatGPT*.swift`: Sign in with ChatGPTによる接続（ログイン・認証情報の保存・モデル一覧・Responses APIへの送信）と設定画面の「AI接続」
 - `docs/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録

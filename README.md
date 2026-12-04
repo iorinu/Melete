@@ -18,7 +18,9 @@ Melete is a macOS app for recording strength workouts and other exercise session
 
 V2 data handling is experimental and intended for isolated validation, not ordinary use with the app's real data.
 
-Body weight, goals, notifications, and synchronization are not implemented.
+- Workout reminders (off by default): in Settings → "通知" (Notifications), turn on a daily macOS notification that starts a set number of days (default 7) after your last workout, at a set time (default 20:00), and continues every day until you record a workout. Nothing is sent before your first workout. The notification shows only the number of days. Because macOS cannot schedule "every day starting N days from now" in one request, Melete schedules up to 60 single-day notifications before reminders start and switches to one daily repeating notification when you open the app after they start; if you do not open Melete for 60 days or more before reminders start, they stop. Delivery while the Mac is asleep, off, or in a Focus mode has not been verified.
+
+Body weight, goals, and synchronization are not implemented.
 
 ## AI chat (experimental)
 

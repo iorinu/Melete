@@ -12,6 +12,8 @@ struct MeleteApp: App {
     private let scratchProcessMarker: String?
     // 設定画面「AI接続」の状態。UIテスト用の隔離ストアでは保存先に触れない無効な状態で作る
     @StateObject private var aiConnectionSettings: ChatGPTConnectionSettingsModel
+    // 運動の通知。UIテスト用の隔離ストア・起動エラーでは予約しない無効な状態で作る
+    @StateObject private var workoutReminder: WorkoutReminderModel
 
     init() {
         do {
@@ -107,6 +109,9 @@ struct MeleteApp: App {
         let settingsModel = ChatGPTConnectionSettingsModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _aiConnectionSettings = StateObject(wrappedValue: settingsModel)
+        let reminderModel = WorkoutReminderModel.makeProduction(
+            isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
+        _workoutReminder = StateObject(wrappedValue: reminderModel)
     }
 
 #if DEBUG
@@ -167,7 +172,8 @@ struct MeleteApp: App {
                         }
 #endif
 #endif
-                        MainView(storeMode: storeMode, aiConnection: aiConnectionSettings).modelContainer(container)
+                        MainView(storeMode: storeMode, aiConnection: aiConnectionSettings, workoutReminder: workoutReminder)
+                            .modelContainer(container)
                     }
                 } else {
                     ContentUnavailableView("データを開けませんでした", systemImage: "externaldrive.badge.exclamationmark", description: Text("データは初期化されていません。アプリを終了して再度起動してください。\n\(startupError ?? "")"))
@@ -186,7 +192,7 @@ struct MeleteApp: App {
         .windowResizability(.contentSize)
 
         Settings {
-            MeleteSettingsView(aiConnection: aiConnectionSettings)
+            MeleteSettingsView(aiConnection: aiConnectionSettings, workoutReminder: workoutReminder)
         }
     }
 }
