@@ -1,1 +1,4 @@
 /.hermes/
+# 配布物の作成（scripts/package-release.sh）で作るフォルダ
+/build/
+/dist/

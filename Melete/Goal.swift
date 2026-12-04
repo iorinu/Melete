@@ -149,9 +149,9 @@ enum GoalSchemaV1: VersionedSchema {
 enum GoalStore {
     static let fileName = "MeleteGoals.store"
 
-    /// 通常の保存場所。運動記録のストア（default.store）と同じApplication Supportに置く
+    /// 通常の保存場所。運動記録のストアと同じ専用のフォルダに置く
     static var defaultURL: URL {
-        URL.applicationSupportDirectory.appendingPathComponent(fileName)
+        MeleteStoreLocation.production.goalStoreURL
     }
 
     static func makeContainer(url: URL) throws -> ModelContainer {

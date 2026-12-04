@@ -11,10 +11,13 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/Models.swift`: SwiftDataモデル、スキーマ、運動記録削除
 - `Melete/MainView.swift`: 履歴・種目画面と保存操作
 - `Melete/Forms.swift`, `Melete/MetricInput.swift`: 入力フォームと数値検証
+- `Melete/StoreLocation.swift`: 通常のデータの保存場所（`~/Library/Application Support/jp.iorinu.Melete/`）と、以前の場所（Application Support直下の `default.store` など）からの一度だけのコピー。以前の場所のファイルは消さず、変更もしない
+- `scripts/package-release.sh`: 配布用zip（簡易署名、Apple シリコンとIntelの両方）とSHA-256を `dist/` に作る。公開はしない
+- `scripts/update-third-party-notices.sh`: 依存のライセンスから `THIRD_PARTY_NOTICES.md` を作り直す。依存を変えたら実行する
 - `Melete/StoreWriteLock.swift`: 保存の照合から `save()` までを、プロセスをまたいで1つずつにするロック
 - `Melete/WorkoutReminder*.swift`: 運動の通知（FR-13）の予約の計算・macOSへの予約・設定画面の「通知」タブ。テストは偽の通知センターを使い、実際の通知センターには触れない
-- `Melete/BodyWeight.swift`, `Melete/BodyWeightView.swift`: 体重（FR-04）。運動記録のV1ストアとは別のストアファイル（`MeleteBodyWeight.store`、隔離起動時は隔離ストアと同じフォルダ）に保存し、1日1件・kgのみ。保存・削除は `BodyWeightWriting` を入口にし、`StoreWriteLock` で囲む
-- `Melete/Goal.swift`, `Melete/GoalsView.swift`: 目標（FR-06）。運動記録・体重とは別のストアファイル（`MeleteGoals.store`、隔離起動時は隔離ストアと同じフォルダ）に保存し、達成の状態は保存せず画面に出すたびに `GoalEvaluation` で記録から判定する。保存・削除は `GoalWriting` を入口にし、`StoreWriteLock` で囲む
+- `Melete/BodyWeight.swift`, `Melete/BodyWeightView.swift`: 体重（FR-04）。運動記録のV1ストアとは別のストアファイル（`MeleteBodyWeight.store`。通常は保存場所のフォルダ、隔離起動時は隔離ストアと同じフォルダ）に保存し、1日1件・kgのみ。保存・削除は `BodyWeightWriting` を入口にし、`StoreWriteLock` で囲む
+- `Melete/Goal.swift`, `Melete/GoalsView.swift`: 目標（FR-06）。運動記録・体重とは別のストアファイル（`MeleteGoals.store`。通常は保存場所のフォルダ、隔離起動時は隔離ストアと同じフォルダ）に保存し、達成の状態は保存せず画面に出すたびに `GoalEvaluation` で記録から判定する。保存・削除は `GoalWriting` を入口にし、`StoreWriteLock` で囲む
 - `Melete/UserPurpose.swift`: 利用目的（FR-05）。UserDefaultsに保存し、初回の案内シートと設定画面の「利用目的」タブを持つ。UIテスト用の起動では保存せず、案内も出さない
 - `Melete/WorkoutAnalysis.swift`, `Melete/AnalysisView.swift`: 分析画面（種目の推移と自己ベスト、体重の推移）
 - `Melete/AIWorkout*.swift`: AIチャットの候補検証・確認画面・聞き返し・チャット画面

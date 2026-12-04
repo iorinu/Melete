@@ -8,6 +8,16 @@ English | [日本語](README.ja.md)
 
 Melete is a macOS app for recording strength workouts and other exercise sessions. It lets you define exercises and the numeric values tracked for each one, then review workout history by date.
 
+## Install
+
+Melete runs on macOS 14 or later (Apple silicon and Intel).
+
+1. Download `Melete-<version>.zip` from [Releases](https://github.com/iorinu/Melete/releases), open it, and move `Melete.app` to the Applications folder. You can check the download against the `.sha256` file on the same page (`shasum -a 256 Melete-<version>.zip`).
+2. Melete is not signed with an Apple Developer ID or notarized, so the first time you open it macOS says it cannot be opened. After trying once, go to System Settings → Privacy & Security, click "Open Anyway" near the bottom, and open it again.
+3. To update, quit Melete and replace `Melete.app` with the new one. Your data is stored separately and is kept. Because the app is unsigned, macOS may ask for permission to access the keychain when Melete reads your ChatGPT credentials after an update; choose "Always Allow" to stop being asked for that version.
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history.
+
 ## Features
 
 - Create, rename, archive, and restore exercises.
@@ -20,10 +30,10 @@ V2 data handling is experimental and intended for isolated validation, not ordin
 
 - Workout reminders (off by default): in Settings → "通知" (Notifications), turn on a daily macOS notification that starts a set number of days (default 7) after your last workout, at a set time (default 20:00), and continues every day until you record a workout. Nothing is sent before your first workout. The notification shows only the number of days. Because macOS cannot schedule "every day starting N days from now" in one request, Melete schedules up to 60 single-day notifications before reminders start and switches to one daily repeating notification when you open the app after they start; if you do not open Melete for 60 days or more before reminders start, they stop. Delivery while the Mac is asleep, off, or in a Focus mode has not been verified.
 
-- Body weight: on the "体重" (Body weight) screen, record one weight per day in kg (up to two decimal places), edit or delete entries, and view the trend chart. The latest weight appears on Home. Weights are stored in a separate file (`MeleteBodyWeight.store` in Application Support) from workouts, do not count as workout days, and are not sent to the AI. You can also ask the AI chat to record, change, or delete a weight (see "AI chat" below).
+- Body weight: on the "体重" (Body weight) screen, record one weight per day in kg (up to two decimal places), edit or delete entries, and view the trend chart. The latest weight appears on Home. Weights are stored in a separate file (`MeleteBodyWeight.store` in the data folder) from workouts, do not count as workout days, and are not sent to the AI. You can also ask the AI chat to record, change, or delete a weight (see "AI chat" below).
 
 - Purpose: choose any of weight loss, strength, and general health. You are asked on first launch (you can skip) and can change it later in Settings (⌘,) → "利用目的" (Purpose). Changing it does not delete records or goals.
-- Goals: on the "目標" (Goals) screen, create, edit, or delete goals for an exercise (one metric at or above a target, optionally with one more condition on another metric in the same set, such as weight ≥ 100 kg with reps ≥ 1), body weight (lose or gain), frequency (N days a week, no deadline), or continuation (N days a week for M months). Only records entered after a goal was created count, and goals are grouped as in progress, achieved, or expired. Weeks run Monday to Sunday, several workouts on one day count as one day, and weight-only days do not count. A continuation goal starts on the day it is created if that is a Monday, otherwise on the next Monday. A goal achieved after its deadline still counts as achieved. Home shows goals in progress. Goals are stored in a separate file (`MeleteGoals.store` in Application Support). You can also ask the AI chat to create, change, or delete a goal; your goals are sent only when the AI asks and you allow it (see "AI chat" below).
+- Goals: on the "目標" (Goals) screen, create, edit, or delete goals for an exercise (one metric at or above a target, optionally with one more condition on another metric in the same set, such as weight ≥ 100 kg with reps ≥ 1), body weight (lose or gain), frequency (N days a week, no deadline), or continuation (N days a week for M months). Only records entered after a goal was created count, and goals are grouped as in progress, achieved, or expired. Weeks run Monday to Sunday, several workouts on one day count as one day, and weight-only days do not count. A continuation goal starts on the day it is created if that is a Monday, otherwise on the next Monday. A goal achieved after its deadline still counts as achieved. Home shows goals in progress. Goals are stored in a separate file (`MeleteGoals.store` in the data folder). You can also ask the AI chat to create, change, or delete a goal; your goals are sent only when the AI asks and you allow it (see "AI chat" below).
 
 Synchronization is not implemented.
 
@@ -97,10 +107,16 @@ Building verifies compilation; it does not run the app or validate its behavior 
 
 ## Data and limitations
 
+All data stays on this Mac in `~/Library/Application Support/jp.iorinu.Melete/`: workouts and exercises in `Melete.store`, body weight in `MeleteBodyWeight.store`, and goals in `MeleteGoals.store`. Settings such as purposes, notifications, and AI connection are stored in the app's preferences (UserDefaults), and ChatGPT credentials in the login keychain.
+
+- Development builds before 0.1.0 stored data directly in `~/Library/Application Support/` (workouts in `default.store`). When 0.1.0 first starts and the new folder has no data, it copies Melete's data from the old location after checking it. The old files are kept; you can delete them yourself once the new version works. If the copy fails, the app shows an error without opening any data.
+- There is no backup or export feature. To keep a copy, quit Melete and copy the whole data folder.
+- To uninstall, delete `Melete.app`. To remove your data as well, sign out in Settings → "AI接続" (AI connection) first, then delete the data folder.
+
 Workout and exercise data is stored locally using SwiftData. The normal app configuration is V1. The experimental V2 route is for isolated validation and should not be treated as a supported migration or ordinary real-data execution path. The app has no backup or recovery feature, so a successful build does not establish that existing data is safe to open, modify, or migrate.
 
 See [AGENTS.md](AGENTS.md) for repository-specific build and isolated-testing guidance.
 
 ## License
 
-Melete is released under the [MIT License](LICENSE).
+Melete is released under the [MIT License](LICENSE). Licenses of the libraries it uses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which is also included in the app.

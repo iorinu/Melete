@@ -92,17 +92,17 @@ struct MeleteApp: App {
                 // scratch検証ビルドは隔離ストア専用。通常ストアは開かずに起動エラーにする
                 throw StartupError.invalidUITestStore
 #else
-                let schema = Schema(versionedSchema: MeleteSchemaV1.self)
-                configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
-                resolvedContainer = try ModelContainer(for: schema, configurations: [configuration])
+                let production = try Self.productionConfiguration()
+                configuration = production.configuration
+                resolvedContainer = try ModelContainer(for: production.schema, configurations: [configuration])
                 resolvedBodyWeightURL = BodyWeightStore.defaultURL
                 resolvedGoalURL = GoalStore.defaultURL
 #endif
             }
 #else
-            let schema = Schema(versionedSchema: MeleteSchemaV1.self)
-            configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
-            resolvedContainer = try ModelContainer(for: schema, configurations: [configuration])
+            let production = try Self.productionConfiguration()
+            configuration = production.configuration
+            resolvedContainer = try ModelContainer(for: production.schema, configurations: [configuration])
             resolvedBodyWeightURL = BodyWeightStore.defaultURL
             resolvedGoalURL = GoalStore.defaultURL
 #endif
@@ -142,6 +142,15 @@ struct MeleteApp: App {
         let purposeModel = UserPurposeModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _userPurpose = StateObject(wrappedValue: purposeModel)
+    }
+
+    // 通常のストアの構成。専用のフォルダを使い、以前の場所（Application Support直下）のデータがあれば先にコピーする。
+    // コピーに失敗したら起動エラーにする（空のデータで起動して、記録が消えたように見せないため）
+    private static func productionConfiguration() throws -> (schema: Schema, configuration: ModelConfiguration) {
+        let location = MeleteStoreLocation.production
+        try LegacyStoreMigration.migrateIfNeeded(legacyDirectory: URL.applicationSupportDirectory, location: location)
+        let schema = Schema(versionedSchema: MeleteSchemaV1.self)
+        return (schema, ModelConfiguration(schema: schema, url: location.workoutStoreURL, cloudKitDatabase: .none))
     }
 
 #if DEBUG

@@ -39,6 +39,7 @@
 		389429AF91C67B2C58B48433 /* AIWorkoutChatPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC2965F5949A51EE04F250E /* AIWorkoutChatPresentationTests.swift */; };
 		3B02B7356EB3FCF08CA03B9B /* AIGoalProposal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086250F39CAE3481EC97C5F7 /* AIGoalProposal.swift */; };
 		3C6FBC99C783EA47F35887F9 /* ScratchEvidencePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA33783CC164E616DF7AA67C /* ScratchEvidencePolicyTests.swift */; };
+		3E9F44391453ACDBB5DC510B /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 253634ECA6BBD3267D9F32BF /* LICENSE */; };
 		42171F39E17A269D08A1B2FB /* ChatGPTCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A8ADC2E422026909659102 /* ChatGPTCredentialStore.swift */; };
 		4261AAD9FD8EEC790CD8C01D /* WorkoutCreationV1StaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B746F260EB3958DAD3DD3837 /* WorkoutCreationV1StaleTests.swift */; };
 		44B90AB44BC3CE9FB74D12B6 /* ChatGPTOAuthLoginFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81998890910931D2BACA8A77 /* ChatGPTOAuthLoginFlow.swift */; };
@@ -47,6 +48,7 @@
 		4E10B2B2731CD9CF3954AF1C /* AIResponsesHTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 983B3DB81B46A969C25607C6 /* AIResponsesHTTPTransport.swift */; };
 		4FD7A83BD8B37B8CC2E128AF /* WorkoutAnalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C48B3D7FECC5AD77374A069 /* WorkoutAnalysisTests.swift */; };
 		5808DA461DFD28A3ABDCBC30 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = ED81CD96367BAE31825CDAF2 /* NIOCore */; };
+		59961FBD951ACEA2E701B378 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = FB906E0C2ADA47FD1AFCD9F4 /* THIRD_PARTY_NOTICES.md */; };
 		5A0A7C3B921FEE013764C467 /* ChatGPTOAuthBoundTokenExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50593D934479F44F58FC3447 /* ChatGPTOAuthBoundTokenExchangeTests.swift */; };
 		5C084228CF861D55A4CD8040 /* MetricDefinitionEditingV2SafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5744EF0E54881543913A57EE /* MetricDefinitionEditingV2SafetyTests.swift */; };
 		5E48FF962284DB294E535545 /* MetricInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45D9505953694C4931C727E0 /* MetricInput.swift */; };
@@ -76,6 +78,7 @@
 		7E74A78EDBE3826D525697F2 /* GoalCoachingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35326DC13F212E727C14D943 /* GoalCoachingView.swift */; };
 		801D97E3CF567AC4F419394B /* ChatGPTOpenAIIDTokenVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0EE1318494B1F2442CA6E62 /* ChatGPTOpenAIIDTokenVerifier.swift */; };
 		8125A4930C657BB081E6BDFD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4C74EB6DD89F689DED4C05C4 /* Assets.xcassets */; };
+		812A8F3CCD4DB9F3C010DDEF /* StoreLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BADCBBFDCC1D68A03FFDB38D /* StoreLocation.swift */; };
 		84620E1B4636F293DFB11D96 /* UserPurpose.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440F4EDED3C26EDDDC518864 /* UserPurpose.swift */; };
 		87A827E4ABED0E651DB43332 /* SyntheticRS256Fixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84B635B159B5B861F1996AE9 /* SyntheticRS256Fixture.swift */; };
 		87CC995FEE62C189ACE5BDD0 /* AIWorkoutRecentWorkoutsRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4A7D2E4B8CE196820CAAE6 /* AIWorkoutRecentWorkoutsRequestTests.swift */; };
@@ -98,6 +101,7 @@
 		ACF31DF793A40DC1AEA50312 /* MenuRecommendationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F44451865E83541E44195C7 /* MenuRecommendationTests.swift */; };
 		ACF442A920E51E9C42CD7552 /* ChatGPTOAuthTokenResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = F486381CBF1293E75A01EE9F /* ChatGPTOAuthTokenResponse.swift */; };
 		AD8851FFAD75522FC647013C /* SQLiteMemoryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F674BE6419749A0E6C424EDA /* SQLiteMemoryBackup.swift */; };
+		B256F83914B96B6BA4E6AEE7 /* LegacyStoreMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F74CA0C274DD5E758D3CE644 /* LegacyStoreMigrationTests.swift */; };
 		B512D76E67121DEBA8B97FEC /* ChatGPTOAuthAuthorizationRequestBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C134267169B31D63EF5ED95 /* ChatGPTOAuthAuthorizationRequestBuilder.swift */; };
 		B5C4E8ABC43C57B80ED4D52A /* ScratchStoreIsolationSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C871CAE169789FECB4314785 /* ScratchStoreIsolationSafetyTests.swift */; };
 		B7CB59F210E0FE7744336FD6 /* MenuRecommendationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56086600E4EDB70A7E51EEFF /* MenuRecommendationView.swift */; };
@@ -167,6 +171,7 @@
 		1CCA20AA2DF4A8C3159D4D9E /* AIWorkoutProposalNewExerciseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutProposalNewExerciseTests.swift; sourceTree = "<group>"; };
 		1D01079DB1973F4AB20BAA97 /* Forms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Forms.swift; sourceTree = "<group>"; };
 		1D674B063855EF9B428E6DEA /* AIGoalCoaching.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIGoalCoaching.swift; sourceTree = "<group>"; };
+		253634ECA6BBD3267D9F32BF /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		259144994B35EF35E28C6AC1 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		26124DB90A8FCAE51ECBEAA6 /* ChatGPTModelList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTModelList.swift; sourceTree = "<group>"; };
 		28305B2452610AFE9FDB7B4C /* MetricDefinitionDraftCancellationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricDefinitionDraftCancellationTests.swift; sourceTree = "<group>"; };
@@ -252,6 +257,7 @@
 		B6DE6DA2D6B35AACD4B94C31 /* ChatGPTOAuthLoginFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthLoginFlowTests.swift; sourceTree = "<group>"; };
 		B746F260EB3958DAD3DD3837 /* WorkoutCreationV1StaleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCreationV1StaleTests.swift; sourceTree = "<group>"; };
 		BA75BE3154B9A775CFCFBE14 /* AIWorkoutProposalReviewForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutProposalReviewForm.swift; sourceTree = "<group>"; };
+		BADCBBFDCC1D68A03FFDB38D /* StoreLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreLocation.swift; sourceTree = "<group>"; };
 		BD4A7D2E4B8CE196820CAAE6 /* AIWorkoutRecentWorkoutsRequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutRecentWorkoutsRequestTests.swift; sourceTree = "<group>"; };
 		BDC2BEF66A1CA5721DBE0818 /* BodyWeightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightTests.swift; sourceTree = "<group>"; };
 		BDDA390E6DE88D0B22314460 /* ChatGPTOAuthLoopbackResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthLoopbackResponse.swift; sourceTree = "<group>"; };
@@ -278,7 +284,9 @@
 		F486381CBF1293E75A01EE9F /* ChatGPTOAuthTokenResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthTokenResponse.swift; sourceTree = "<group>"; };
 		F4F611B71D52033933D188D7 /* AIResponsesStreamTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesStreamTests.swift; sourceTree = "<group>"; };
 		F674BE6419749A0E6C424EDA /* SQLiteMemoryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteMemoryBackup.swift; sourceTree = "<group>"; };
+		F74CA0C274DD5E758D3CE644 /* LegacyStoreMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyStoreMigrationTests.swift; sourceTree = "<group>"; };
 		FB4BF4B72E80999FC15B7F12 /* ChatGPTResponsesConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTResponsesConnection.swift; sourceTree = "<group>"; };
+		FB906E0C2ADA47FD1AFCD9F4 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 		FC6F92A44F4E0895E41253E4 /* ChatGPTOpenAIIDTokenVerifierTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOpenAIIDTokenVerifierTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -345,6 +353,7 @@
 				6D83AC6E5281775F421E7F7E /* ExerciseNameEditingSafetyTests.swift */,
 				308DE85450C6B59A54B7D6B6 /* GoalCoachingTests.swift */,
 				D22755C2E956D5B4FA64A7DF /* GoalTests.swift */,
+				F74CA0C274DD5E758D3CE644 /* LegacyStoreMigrationTests.swift */,
 				8ABFF83F943F9BC5657E18FF /* MeleteTests.swift */,
 				7F44451865E83541E44195C7 /* MenuRecommendationTests.swift */,
 				28305B2452610AFE9FDB7B4C /* MetricDefinitionDraftCancellationTests.swift */,
@@ -383,6 +392,8 @@
 		361BD41A93D158F759476376 = {
 			isa = PBXGroup;
 			children = (
+				253634ECA6BBD3267D9F32BF /* LICENSE */,
+				FB906E0C2ADA47FD1AFCD9F4 /* THIRD_PARTY_NOTICES.md */,
 				AF6C7866463F6B9EB39E406C /* Melete */,
 				0DE0EE3FB66F7D146F5E27B7 /* MeleteTests */,
 				46ABE7F8B0AE13A910EE1199 /* MeleteUITests */,
@@ -467,6 +478,7 @@
 				45D9505953694C4931C727E0 /* MetricInput.swift */,
 				259144994B35EF35E28C6AC1 /* Models.swift */,
 				B63DFF5A9FDE17D429352999 /* StartupRoute.swift */,
+				BADCBBFDCC1D68A03FFDB38D /* StoreLocation.swift */,
 				60BB3001EE7252032D140113 /* StoreWriteLock.swift */,
 				440F4EDED3C26EDDDC518864 /* UserPurpose.swift */,
 				0E57268F0D19C71E685E844D /* WorkoutAnalysis.swift */,
@@ -585,6 +597,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				8125A4930C657BB081E6BDFD /* Assets.xcassets in Resources */,
+				3E9F44391453ACDBB5DC510B /* LICENSE in Resources */,
+				59961FBD951ACEA2E701B378 /* THIRD_PARTY_NOTICES.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -643,6 +657,7 @@
 				F2DF6AC49127AC6BEAF53B51 /* ExerciseNameEditingSafetyTests.swift in Sources */,
 				E349E9BA5035DECA58A38BE9 /* GoalCoachingTests.swift in Sources */,
 				7BEC85FDA73C06C320FCE25D /* GoalTests.swift in Sources */,
+				B256F83914B96B6BA4E6AEE7 /* LegacyStoreMigrationTests.swift in Sources */,
 				1B2D9B260F7B64EE334FE9FE /* MeleteTests.swift in Sources */,
 				ACF31DF793A40DC1AEA50312 /* MenuRecommendationTests.swift in Sources */,
 				CB9ABAA69A918A30081D8C44 /* MetricDefinitionDraftCancellationTests.swift in Sources */,
@@ -726,6 +741,7 @@
 				5E48FF962284DB294E535545 /* MetricInput.swift in Sources */,
 				8C55961FFE80344C2353CF9C /* Models.swift in Sources */,
 				91831BAFFAFA584D6E9DCABA /* StartupRoute.swift in Sources */,
+				812A8F3CCD4DB9F3C010DDEF /* StoreLocation.swift in Sources */,
 				0C6B5716AA0648753480732D /* StoreWriteLock.swift in Sources */,
 				84620E1B4636F293DFB11D96 /* UserPurpose.swift in Sources */,
 				DEC0429A436B43D2A7AB070A /* WorkoutAnalysis.swift in Sources */,
@@ -799,6 +815,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -818,7 +835,10 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Melete;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 iorinu. MIT License.";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -908,6 +928,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -921,7 +942,10 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Melete;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 iorinu. MIT License.";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = jp.iorinu.Melete;
@@ -1063,6 +1087,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1082,7 +1107,10 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Melete;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 iorinu. MIT License.";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1129,6 +1157,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1148,7 +1177,10 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Melete;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 iorinu. MIT License.";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

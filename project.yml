@@ -10,6 +10,11 @@ settings:
     PRODUCT_BUNDLE_IDENTIFIER: jp.iorinu.Melete
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: Melete
+    # 配布する版の番号（CFBundleShortVersionString）とビルド番号（CFBundleVersion）。リリースのたびに上げる
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
+    INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © 2026 iorinu. MIT License."
   configs:
     ScratchProbe:
       # scratch隔離領域を許可するのはこの検証ビルドだけ（コンパイル時の明示オプトイン）
@@ -34,6 +39,11 @@ targets:
     platform: macOS
     sources:
       - path: Melete
+      # 配布物にライセンスと使っているライブラリのライセンスを含める（Apache 2.0の条件）
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: JOSESwift
       # SwiftNIOは複数productを持つため、使うproductを個別に指定する
