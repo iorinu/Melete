@@ -144,11 +144,12 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         let question: String
     }
 
-    // providerの応答を読んだ結果。質問か、直近の記録の要求か、まだ検証していない記録候補
+    // providerの応答を読んだ結果。質問か、直近の記録の要求か、まだ検証していない記録候補（運動または体重）
     private enum Reply {
         case question(String)
         case recentWorkoutsRequested
         case proposal(AIWorkoutProposal)
+        case bodyWeight(AIBodyWeightProposal)
     }
 
     private static let askQuestionKind = "askQuestion"
@@ -174,12 +175,15 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case cancelling(requestID: UUID)
         // 確認画面に出す候補ができた。保存・キャンセルの状態は session（=AIWorkoutProposalCoordinator）が持つ
         case reviewing(AIWorkoutProposalCoordinator.ReviewSession)
+        // 体重の確認カードを出している。保存・キャンセルの状態は review が持つ
+        case reviewingBodyWeight(AIBodyWeightReview)
     }
 
     // 1回の送信の結果。完全な候補なら確認画面の組、不足があればAIからの質問（保存もreviewも作らない）、
     // AIが直近の記録を求めたなら許可待ち（送り直すか断るかを利用者が選ぶ）
     enum Outcome {
         case review(AIWorkoutProposalCoordinator.ReviewSession)
+        case bodyWeightReview(AIBodyWeightReview)
         case question(String)
         case recentWorkoutsRequested
     }
@@ -198,9 +202,12 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
     // 今の時刻を読む関数。テストでは進め方を決められる時計を渡し、通常は実際の時計を使う。
     // coordinatorと同じ MainActor で呼ぶので、MainActor上の時計（テストの TestClock など）も安全に読める
     private let now: @MainActor () -> Date
+    // 体重のストア（運動記録とは別のファイル）。開けていない・デモではnilで、体重の提案はunavailableで拒否する
+    private let bodyWeightContainer: ModelContainer?
 
-    init(provider: any AIWorkoutChatProvider, now: @escaping @MainActor () -> Date = { Date() }) {
+    init(provider: any AIWorkoutChatProvider, bodyWeightContainer: ModelContainer? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
         self.provider = provider
+        self.bodyWeightContainer = bodyWeightContainer
         self.now = now
         proposals = AIWorkoutProposalCoordinator()
     }
@@ -229,6 +236,12 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         return nil
     }
 
+    // 確認中（承認・キャンセルされていない）の体重の確認カード。保存処理中も含む。なければnil
+    var currentBodyWeightReview: AIBodyWeightReview? {
+        if case let .reviewingBodyWeight(review) = active, review.state == .pending || review.state == .saving { return review }
+        return nil
+    }
+
     // 回答待ちのAIの質問。なければnil。
     // 回答の送信中・その取り消し中も、答えている質問として返す（送信中かどうかは isBusy で分かる）
     var pendingQuestion: String? {
@@ -242,7 +255,7 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
 
     // 送信中・キャンセル中・確認中の依頼があるか。回答待ちの質問があるだけなら busy ではない
     var isBusy: Bool {
-        sendingRequestID != nil || isCancelling || currentReviewSession != nil
+        sendingRequestID != nil || isCancelling || currentReviewSession != nil || currentBodyWeightReview != nil
     }
 
     // このcoordinatorで始めた依頼の状態（取り消し・失敗した依頼は cancelled になる）
@@ -430,7 +443,48 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case let .proposal(proposal):
             return try publishReview(proposal, continuing: continuing, requestID: request.id, in: context,
                                      calendar: calendar, requestedAt: requestedAt)
+        case let .bodyWeight(proposal):
+            return try publishBodyWeightReview(proposal, continuing: continuing, requestID: request.id,
+                                               calendar: calendar, requestedAt: requestedAt)
         }
+    }
+
+    // 体重の提案を検証し、確認カードを返す。会話はここで終わる。
+    // 運動記録の依頼IDはここで終了し（同じIDから運動記録のreviewを作れない）、体重の承認・キャンセルは review が受け持つ
+    private func publishBodyWeightReview(_ proposal: AIBodyWeightProposal, continuing: Conversation?, requestID: UUID,
+                                         calendar: Calendar, requestedAt: Date) throws -> Outcome {
+        let review: AIBodyWeightReview
+        do {
+            guard let bodyWeightContainer else { throw AIBodyWeightError.unavailable }
+            // 体重画面と同じcontext（mainContext）で読み、承認でも同じcontextに保存する（画面の一覧にすぐ反映するため）
+            review = try AIBodyWeightReview.make(for: proposal, in: bodyWeightContainer.mainContext, calendar: calendar, now: requestedAt)
+        } catch {
+            finish(requestID)
+            throw Self.chatError(from: error)
+        }
+        try? proposals.cancel(requestID)
+        active = .reviewingBodyWeight(review)
+        conversation = nil
+        // 公開中に取り消されたかを、運動記録の確認画面と同じく公開した直後に確かめる
+        let markedCancelled = cancellationMarks.remove(requestID) != nil
+        guard Task.isCancelled || markedCancelled || review.state != .pending else { return .bodyWeightReview(review) }
+        try? review.cancel()
+        if case let .reviewingBodyWeight(current) = active, current === review { active = nil }
+        if conversation == nil { conversation = continuing }
+        throw AIWorkoutChatError.cancelled
+    }
+
+    // 体重の確認カードを承認して保存・削除する。保存できたら依頼を終える。
+    // 確認した後にその日の体重が変わっていた（stale）ときも、確認カードは終わるので依頼を終える
+    func approveBodyWeight(now: Date = .now) throws {
+        guard case let .reviewingBodyWeight(review) = active, let bodyWeightContainer else { throw AIBodyWeightError.notPending }
+        do {
+            try review.approve(in: bodyWeightContainer.mainContext, now: now)
+        } catch {
+            if review.state == .cancelled { active = nil }
+            throw Self.chatError(from: error)
+        }
+        active = nil
     }
 
     // AIの質問を会話に加えて返す。保存もreviewもせず、質問を受けた依頼IDは終了する（同じIDから後でreviewを作れない）
@@ -536,6 +590,10 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
             // 保存済み・キャンセル済みならもう終わっているので、状態を片付けるだけ
             if session.status == .reviewing { try session.cancel() }
             active = nil
+        case let .reviewingBodyWeight(review):
+            // 保存処理中はキャンセルできない（エラーを投げて状態は変えない）
+            if review.state == .pending || review.state == .saving { try review.cancel() }
+            active = nil
         }
     }
 
@@ -584,6 +642,9 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
                 guard object.keys.count == 1 else { throw AIWorkoutProposalError.malformed }
                 return .recentWorkoutsRequested
             }
+            if AIBodyWeightProposal.isBodyWeightKind(object["kind"] as? String) {
+                return .bodyWeight(try AIBodyWeightProposal.decode(from: object))
+            }
         }
         return .proposal(try AIWorkoutProposal.decode(from: data))
     }
@@ -604,6 +665,10 @@ enum AIWorkoutChatServiceFailure: Error, Equatable {
         case let error as AIWorkoutChatError: return error
         case let error as AIWorkoutProposalError: return .proposal(error)
         case let error as AIWorkoutProposalCoordinatorError: return .request(error)
+        case let error as AIBodyWeightError: return .bodyWeight(error)
+        // 体重の保存の入口のエラー（未来の日付・別のMeleteが保存中など）。内容はアプリが作った固定の文
+        case let error as BodyWeightWritingError: return .bodyWeightWriting(error)
+        case let error as StoreWriteLockError: return .storeLock(error)
         // SwiftDataの読み込みエラーなど。内容は表示しない
         default: return .unexpected
         }
@@ -623,6 +688,10 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
     case service(AIWorkoutChatServiceFailure)
     // カタログ作成・候補の読み込み・検証で拒否された
     case proposal(AIWorkoutProposalError)
+    // 体重の提案の検証・承認で拒否された
+    case bodyWeight(AIBodyWeightError)
+    case bodyWeightWriting(BodyWeightWritingError)
+    case storeLock(StoreWriteLockError)
     // 依頼の管理（保存先の不一致など）で拒否された
     case request(AIWorkoutProposalCoordinatorError)
     // AIの質問が不正（文字列でない・空・長すぎる・余分な項目がある）
@@ -667,6 +736,9 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
         case .service(.unsupportedRequest):
             "選んだモデルまたは依頼の内容は、この接続では使えません。設定（⌘,）の「AI接続」で別のモデルを選んでください。何も保存していません。"
         case let .proposal(error): error.errorDescription
+        case let .bodyWeight(error): error.errorDescription
+        case let .bodyWeightWriting(error): error.errorDescription
+        case let .storeLock(error): error.errorDescription
         case let .request(error): error.errorDescription
         case .unexpected: "依頼を処理できませんでした。何も保存していません。"
         }

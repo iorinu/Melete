@@ -444,7 +444,9 @@ struct MainView: View {
     private func prepareLiveChat(service: ChatGPTSignInService, model: String) {
         // モデルが同じなら会話を保つ。変わったときだけ新しい会話にする
         guard liveChat?.model != model else { return }
-        let made = ChatGPTWorkoutChatSession.make(service: service, model: model, context: context)
+        var weightContainer: ModelContainer?
+        if case .available(let container) = bodyWeightStore { weightContainer = container }
+        let made = ChatGPTWorkoutChatSession.make(service: service, model: model, context: context, bodyWeightContainer: weightContainer)
         liveChat = LiveChat(model: model, presentation: made.presentation, transport: made.transport)
     }
 

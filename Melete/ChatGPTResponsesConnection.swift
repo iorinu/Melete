@@ -159,14 +159,16 @@ enum ChatGPTWorkoutChatSession {
     static func make(
         service: ChatGPTSignInService,
         model: String,
-        context: ModelContext
+        context: ModelContext,
+        bodyWeightContainer: ModelContainer? = nil
     ) -> (presentation: AIWorkoutChatPresentation, transport: ChatGPTCredentialedResponsesTransport) {
         let transport = ChatGPTCredentialedResponsesTransport(credentialSource: {
             try await service.currentAccessCredential()
         })
         let provider = ChatGPTWorkoutChatProvider(
             base: AIResponsesChatProvider(model: model, transport: transport), transport: transport)
-        let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider),
+        // 体重の提案は、体重のストア（運動記録とは別のファイル）を開けているときだけ受け付ける
+        let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider, bodyWeightContainer: bodyWeightContainer),
                                                      context: context)
         return (presentation, transport)
     }

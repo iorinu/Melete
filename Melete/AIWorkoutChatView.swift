@@ -33,7 +33,7 @@ private enum AIWorkoutChatStyle {
 
     // 送信ボタンとEnterで同じ条件を使う（空欄・送信中・取消中・確認画面を開いている間は送らない）
     private var canSubmit: Bool {
-        !presentation.isSending && !presentation.isCancelling && presentation.reviewSession == nil
+        !presentation.isSending && !presentation.isCancelling && !presentation.hasOpenReview
             && !presentation.isAwaitingRecentWorkoutsPermission
             && !presentation.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -75,7 +75,7 @@ private enum AIWorkoutChatStyle {
                             } description: {
                                 Text(isDemo
                                      ? "依頼を入力すると、固定の台本で質問し、合成値の記録候補を確認画面に表示します。入力内容は読み取りません。"
-                                     : "依頼を入力すると、必要に応じて質問し、記録候補を確認画面に表示します。")
+                                     : "運動や体重の記録・修正・削除を入力すると、必要に応じて質問し、候補を確認画面に表示します。体重の記録はAIへ送りません。")
                             }
                             .frame(maxWidth: .infinity, minHeight: 220)
                         }
@@ -92,6 +92,19 @@ private enum AIWorkoutChatStyle {
                             .font(.subheadline)
                             .id("sending-status")
                             .accessibilityIdentifier(presentation.isCancelling ? "chatCancellingStatus" : "chatSendingStatus")
+                        }
+                        if let review = presentation.bodyWeightReview {
+                            AIBodyWeightReviewCard(review: review,
+                                                   onApprove: { presentation.approveBodyWeightReview() },
+                                                   onCancel: { presentation.cancel() })
+                                .id(review.id)
+                        }
+                        if let notice = presentation.noticeMessage {
+                            Label(notice, systemImage: "checkmark.circle")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("chatNoticeMessage")
                         }
                         if let error = presentation.errorMessage {
                             Label(error, systemImage: "exclamationmark.triangle")
@@ -137,13 +150,13 @@ private enum AIWorkoutChatStyle {
                         .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .bottom, spacing: 10) {
-                    TextField("運動内容を入力…", text: Binding(
+                    TextField(isDemo ? "運動内容を入力…" : "運動・体重の内容を入力…", text: Binding(
                         get: { presentation.inputText },
                         set: { presentation.inputText = $0 }
                     ), axis: .vertical)
                         .lineLimit(1...5)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(presentation.isSending || presentation.isCancelling || presentation.reviewSession != nil
+                        .disabled(presentation.isSending || presentation.isCancelling || presentation.hasOpenReview
                                   || presentation.isAwaitingRecentWorkoutsPermission)
                         // Shift+Enterは改行にする（Enterだけなら下のonSubmitで送信）
                         .onKeyPress(.return, phases: .down) { press in
@@ -174,7 +187,7 @@ private enum AIWorkoutChatStyle {
                         }
                         .buttonStyle(.bordered)
                         .help("音声入力（macOS標準）")
-                        .disabled(presentation.reviewSession != nil)
+                        .disabled(presentation.hasOpenReview)
                         .accessibilityIdentifier("startDictationButton")
                         Button {
                             submitIfPossible()
@@ -226,7 +239,7 @@ private enum AIWorkoutChatStyle {
                     .font(.caption)
             }
             .toggleStyle(.checkbox)
-            .disabled(presentation.isSending || presentation.isCancelling || presentation.reviewSession != nil
+            .disabled(presentation.isSending || presentation.isCancelling || presentation.hasOpenReview
                       || presentation.isAwaitingRecentWorkoutsPermission)
             .help("オンにした送信にだけ、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を付けます。送信するとオフに戻ります。")
             .accessibilityIdentifier("includeRecentWorkoutsToggle")
@@ -412,5 +425,65 @@ private struct AIWorkoutChatDemoSavedCount: View {
             ]
         }
         return AIWorkoutChatResponse(json: try JSONSerialization.data(withJSONObject: json))
+    }
+}
+
+// MARK: - 体重の確認カード
+
+// AIが提案した体重の記録・修正・削除を、チャットの中で確認する。承認したときだけ保存・削除する
+@MainActor private struct AIBodyWeightReviewCard: View {
+    let review: AIBodyWeightReview
+    let onApprove: () -> Void
+    let onCancel: () -> Void
+
+    private func weight(_ scaledValue: Int64) -> String {
+        "\(BodyWeightInput.formatted(scaledValue))\(BodyWeightInput.unit)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch review.change {
+            case let .record(day, scaledValue, previous):
+                Label(previous == nil ? "体重を記録" : "体重を修正", systemImage: "scalemass")
+                    .font(.headline)
+                LabeledContent("測定日", value: MainView.displayDay(day))
+                if let previous {
+                    LabeledContent("変更前", value: weight(previous.scaledValue))
+                    LabeledContent("変更後", value: weight(scaledValue))
+                    Text("体重は1日1件なので、承認すると変更前の値は残りません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    LabeledContent("体重", value: weight(scaledValue))
+                }
+            case let .delete(target):
+                Label("体重を削除", systemImage: "trash")
+                    .font(.headline)
+                LabeledContent("測定日", value: MainView.displayDay(target.day))
+                LabeledContent("削除する値", value: weight(target.scaledValue))
+                Text("削除した内容は元に戻せません。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("キャンセル", action: onCancel)
+                    .disabled(review.state != .pending)
+                    .accessibilityIdentifier("cancelBodyWeightReviewButton")
+                Button(isDeletion ? "承認して削除" : "承認して保存", role: isDeletion ? .destructive : nil, action: onApprove)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(review.state != .pending)
+                    .accessibilityIdentifier("approveBodyWeightReviewButton")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 520, alignment: .leading)
+        .background(AIWorkoutChatStyle.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("bodyWeightReviewCard")
+    }
+
+    private var isDeletion: Bool {
+        if case .delete = review.change { return true }
+        return false
     }
 }

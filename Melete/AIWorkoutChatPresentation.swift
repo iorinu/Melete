@@ -30,10 +30,17 @@ import SwiftData
     private(set) var messages: [Message] = []
     private(set) var pendingQuestion: String?
     private(set) var reviewSession: AIWorkoutProposalCoordinator.ReviewSession?
+    // 体重の確認カード。承認・キャンセルするまで表示する
+    private(set) var bodyWeightReview: AIBodyWeightReview?
+    // 体重を保存・削除したときの知らせ。次の送信で消す
+    private(set) var noticeMessage: String?
     private(set) var errorMessage: String?
     private(set) var isSending = false
 
     var isCancelling: Bool { coordinator.isCancelling }
+
+    // 運動記録の確認画面か体重の確認カードを出していて、まだ終わっていないか。この間は次の依頼を送れない
+    var hasOpenReview: Bool { reviewSession != nil || bodyWeightReview != nil }
 
     private let coordinator: AIWorkoutChatCoordinator
     private let context: ModelContext
@@ -56,6 +63,7 @@ import SwiftData
 
         isSending = true
         errorMessage = nil
+        noticeMessage = nil
         let answeringQuestion = coordinator.pendingQuestion
         let includeRecent = includeRecentWorkouts
         do {
@@ -127,6 +135,10 @@ import SwiftData
             messages.append(Message(role: .user, text: text))
             pendingQuestion = nil
             reviewSession = session
+        case let .bodyWeightReview(review):
+            messages.append(Message(role: .user, text: text))
+            pendingQuestion = nil
+            bodyWeightReview = review
         case .recentWorkoutsRequested:
             // まだ依頼は終わっていないので履歴には加えない。送るかどうかを選んでもらう
             recentWorkoutsRequestText = text
@@ -153,6 +165,35 @@ import SwiftData
         return outcome
     }
 
+    // 体重の確認カードを承認する。保存・削除はcoordinator（=AIBodyWeightReview.approve）だけが行う
+    func approveBodyWeightReview() {
+        guard let review = bodyWeightReview else { return }
+        do {
+            try coordinator.approveBodyWeight()
+            bodyWeightReview = nil
+            errorMessage = nil
+            noticeMessage = Self.savedNotice(for: review.change)
+        } catch let error as AIWorkoutChatError {
+            errorMessage = error.localizedDescription
+            // 確認した後に変わっていた（stale）など、確認カードが終わったときは閉じる。それ以外は承認し直せるよう残す
+            if review.state == .cancelled { bodyWeightReview = nil }
+        } catch {
+            errorMessage = AIWorkoutChatError.unexpected.localizedDescription
+        }
+    }
+
+    private static func savedNotice(for change: AIBodyWeightReview.Change) -> String {
+        switch change {
+        case let .record(day, scaledValue, previous):
+            let value = "\(BodyWeightInput.formatted(scaledValue))\(BodyWeightInput.unit)"
+            return previous == nil
+                ? "\(MainView.displayDay(day))の体重（\(value)）を記録しました。"
+                : "\(MainView.displayDay(day))の体重を\(value)に修正しました。"
+        case let .delete(target):
+            return "\(MainView.displayDay(target.day))の体重を削除しました。"
+        }
+    }
+
     func refreshReviewState() {
         guard let session = reviewSession else { return }
         switch session.status {
@@ -176,6 +217,7 @@ import SwiftData
             // 確認画面の取消はsessionを閉じ、回答待ち会話の取消は質問履歴も破棄する。
             if !isSending {
                 reviewSession = nil
+                bodyWeightReview = nil
                 if pendingQuestion != nil { messages = [] }
                 pendingQuestion = nil
             }
