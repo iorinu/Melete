@@ -24,6 +24,42 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
         SyntheticTokenURLProtocol.controller.reset(script: .init())
     }
 
+    func testDelayedStopAfterResetOnlyUpdatesItsOriginalRequestObservation() async {
+        let controller = SyntheticTokenURLProtocol.controller
+        controller.reset(script: .init(behavior: .hang))
+        let request = URLRequest(url: ChatGPTOAuthTokenHTTPTransport.syntheticEndpoint)
+        let originalProtocol = SyntheticTokenURLProtocol(request: request, cachedResponse: nil, client: nil)
+        originalProtocol.startLoading()
+        XCTAssertEqual(controller.startCount, 1)
+        let beforeReset = controller.requestObservation
+
+        controller.reset(script: .init(behavior: .hang))
+        let newObservation = controller.requestObservation
+        XCTAssertFalse(beforeReset === newObservation)
+
+        // 遅延停止は、実際に開始した元のprotocol instanceに対して行う。
+        originalProtocol.stopLoading()
+        let delayedStopObserved = await beforeReset.waitForStop(seconds: 0.05)
+        XCTAssertTrue(delayedStopObserved)
+        XCTAssertEqual(beforeReset.stopCount, 1)
+        XCTAssertEqual(newObservation.stopCount, 0)
+
+        // 正の対照: reset後に開始した別instanceの停止は新観測に反映される。
+        let newProtocol = SyntheticTokenURLProtocol(request: request, cachedResponse: nil, client: nil)
+        newProtocol.startLoading()
+        XCTAssertEqual(controller.startCount, 1)
+        newProtocol.stopLoading()
+        let normalStopObserved = await newObservation.waitForStop(seconds: 0.05)
+        XCTAssertTrue(normalStopObserved)
+        XCTAssertEqual(newObservation.stopCount, 1)
+
+        // 負の対照: 通知がなければ期限切れになる。
+        let noStop = SyntheticTokenURLProtocol.RequestObservation()
+        let noStopObserved = await noStop.waitForStop(seconds: 0.05)
+        XCTAssertFalse(noStopObserved)
+        XCTAssertEqual(noStop.stopCount, 0)
+    }
+
     // MARK: - test専用URLProtocol
 
     // 合成endpoint（melete-synthetic-oauth://token）だけに応答するtest専用URLProtocol。
@@ -63,14 +99,34 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
             let body: Data
         }
 
+        // 1リクエスト単位の停止観測。resetでcontrollerが切り替わっても、遅れて届く
+        // stopLoadingはこの観測だけを更新し、後続テストのカウンターへ混入しない。
+        final class RequestObservation: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stops = 0
+            func recordStop() {
+                lock.withLock { stops += 1 }
+            }
+            func waitForStop(seconds: TimeInterval) async -> Bool {
+                let deadline = Date().addingTimeInterval(seconds)
+                while Date() < deadline {
+                    if stopCount > 0 { return true }
+                    try? await Task.sleep(nanoseconds: 10_000_000)
+                }
+                return stopCount > 0
+            }
+            var stopCount: Int { lock.withLock { stops } }
+        }
+
         // URLProtocolのthreadとテストの両方から触るため、すべてlockで守る
         final class Controller: @unchecked Sendable {
             private let lock = NSLock()
             private var script = Script()
             private var observed: [Observed] = []
-            private var stops = 0
             private var finishes = 0
             private var nonTokenStarts = 0
+            // リクエスト固有のstopLoading観測。controller reset後の通知と分離する。
+            private var currentRequest = RequestObservation()
             // .respondAfterRelease用。前のテストの解放が残らないよう、resetのたびに作り直す
             private var release = DispatchSemaphore(value: 0)
 
@@ -78,10 +134,10 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
                 lock.withLock {
                     self.script = script
                     observed = []
-                    stops = 0
                     finishes = 0
                     nonTokenStarts = 0
                     release = DispatchSemaphore(value: 0)
+                    currentRequest = RequestObservation()
                 }
             }
 
@@ -96,26 +152,28 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
                 return release.wait(timeout: .now() + seconds) == .success
             }
 
-            func begin(_ observation: Observed) -> Script {
+            func begin(_ observation: Observed) -> (Script, RequestObservation) {
                 lock.withLock {
                     observed.append(observation)
-                    return script
+                    return (script, currentRequest)
                 }
             }
 
+            var requestObservation: RequestObservation { lock.withLock { currentRequest } }
+
             func recordNonTokenStart() { lock.withLock { nonTokenStarts += 1 } }
-            func recordStop() { lock.withLock { stops += 1 } }
             func recordFinish() { lock.withLock { finishes += 1 } }
 
             var observedRequests: [Observed] { lock.withLock { observed } }
             var startCount: Int { lock.withLock { observed.count } }
-            var stopCount: Int { lock.withLock { stops } }
             // urlProtocolDidFinishLoading（正常なHTTP完了）を送った回数
             var finishCount: Int { lock.withLock { finishes } }
             var nonTokenStartCount: Int { lock.withLock { nonTokenStarts } }
         }
 
         static let controller = Controller()
+        private let requestObservationLock = NSLock()
+        private var storedRequestObservation: RequestObservation?
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canInit(with task: URLSessionTask) -> Bool { true }
@@ -130,12 +188,13 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
                 client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
                 return
             }
-            let script = Self.controller.begin(Observed(
+            let (script, observation) = Self.controller.begin(Observed(
                 url: url,
                 method: request.httpMethod,
                 headers: request.allHTTPHeaderFields ?? [:],
                 body: Self.readBody(of: request)
             ))
+            requestObservationLock.withLock { storedRequestObservation = observation }
             switch script.behavior {
             case .hang:
                 return
@@ -173,7 +232,7 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
         }
 
         override func stopLoading() {
-            Self.controller.recordStop()
+            requestObservationLock.withLock { storedRequestObservation }?.recordStop()
         }
 
         // URLSessionはhttpBodyをstreamへ移し替えることがあるので、両方から読む
@@ -461,12 +520,15 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
         SyntheticTokenURLProtocol.controller.reset(script: .init(
             chunks: [Data(repeating: 0x20, count: limit), Data([0x20])],
             finishesAfterChunks: false))
+        let request = SyntheticTokenURLProtocol.controller.requestObservation
         let started = Date()
 
         await assertSendFails(try makeTokenRequest(), as: .responseTooLarge, "上限+1バイト", deadline: 5)
 
         XCTAssertLessThan(Date().timeIntervalSince(started), 4, "deadlineではなく上限超過で止まること")
-        XCTAssertEqual(SyntheticTokenURLProtocol.controller.stopCount, 1, "URLProtocolを止めずに戻った")
+        let stopped = await request.waitForStop(seconds: 2)
+        XCTAssertTrue(stopped, "URLProtocol.stopLoadingが上限拒否後に呼ばれなかった")
+        XCTAssertEqual(request.stopCount, 1, "検証期限内にURLProtocol.stopLoadingが観測されなかった")
     }
 
     func testDeclaredContentLengthOverLimitIsRejectedBeforeBody() async throws {
@@ -474,10 +536,15 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
         SyntheticTokenURLProtocol.controller.reset(script: .init(
             headerFields: ["Content-Type": "application/json", "Content-Length": "\(limit + 1)"],
             finishesAfterChunks: false))
+        let request = SyntheticTokenURLProtocol.controller.requestObservation
 
         await assertSendFails(try makeTokenRequest(), as: .responseTooLarge, "Content-Length超過", deadline: 5)
 
-        XCTAssertEqual(SyntheticTokenURLProtocol.controller.stopCount, 1)
+        // task完了とdelegate callback後のsession invalidationを待つ契約と、URLProtocolの
+        // stopLoadingは別の観測。stopLoadingの順序は保証されないため、該当request単位で期限付きに観測する。
+        let stopped = await request.waitForStop(seconds: 2)
+        XCTAssertTrue(stopped, "URLProtocol.stopLoadingがContent-Length拒否後に呼ばれなかった")
+        XCTAssertEqual(request.stopCount, 1)
     }
 
     // MARK: - redirect
@@ -540,22 +607,28 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
 
     func testHangingServerTimesOutAndStopsProtocol() async throws {
         SyntheticTokenURLProtocol.controller.reset(script: .init(behavior: .hang))
+        let requestObservation = SyntheticTokenURLProtocol.controller.requestObservation
         let started = Date()
 
         await assertSendFails(try makeTokenRequest(), as: .timedOut, "応答なし", deadline: 0.3)
 
         XCTAssertLessThan(Date().timeIntervalSince(started), 3)
-        XCTAssertEqual(SyntheticTokenURLProtocol.controller.stopCount, 1, "URLProtocolを止めずに戻った")
+        let stopped = await requestObservation.waitForStop(seconds: 2)
+        XCTAssertTrue(stopped, "検証期限内にURLProtocol.stopLoadingが観測されなかった")
+        XCTAssertEqual(requestObservation.stopCount, 1)
     }
 
     // 本文が途中で止まった場合もdeadlineは効く（応答ヘッダーだけでなく交換全体に掛かる）
     func testStalledBodyTimesOut() async throws {
         SyntheticTokenURLProtocol.controller.reset(script: .init(
             chunks: [Data(#"{"access_token":"#.utf8)], finishesAfterChunks: false))
+        let requestObservation = SyntheticTokenURLProtocol.controller.requestObservation
 
         await assertSendFails(try makeTokenRequest(), as: .timedOut, "本文停止", deadline: 0.3)
 
-        XCTAssertEqual(SyntheticTokenURLProtocol.controller.stopCount, 1)
+        let stopped = await requestObservation.waitForStop(seconds: 2)
+        XCTAssertTrue(stopped, "検証期限内にURLProtocol.stopLoadingが観測されなかった")
+        XCTAssertEqual(requestObservation.stopCount, 1)
     }
 
     // 競合: 期限は過ぎたが、監視taskがdeadlineReachedを呼ぶより先に成功応答が完了・無効化まで進む。
@@ -653,6 +726,7 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
 
     func testCancellationWhileWaitingThrowsCancellationErrorAfterProtocolStops() async throws {
         SyntheticTokenURLProtocol.controller.reset(script: .init(behavior: .hang))
+        let requestObservation = SyntheticTokenURLProtocol.controller.requestObservation
         let transport = try makeTransport(deadline: 10)
         let request = try makeTokenRequest()
         let started = Date()
@@ -666,7 +740,9 @@ final class ChatGPTOAuthTokenHTTPTransportTests: XCTestCase {
         guard case .failure(let error) = result else { return XCTFail("取消したのに成功した") }
         XCTAssertTrue(error is CancellationError, "\(type(of: error))")
         XCTAssertLessThan(Date().timeIntervalSince(started), 5, "deadlineまで待たずに戻ること")
-        XCTAssertEqual(SyntheticTokenURLProtocol.controller.stopCount, 1, "URLProtocolを止めずに戻った")
+        let stopped = await requestObservation.waitForStop(seconds: 2)
+        XCTAssertTrue(stopped, "検証期限内にURLProtocol.stopLoadingが観測されなかった")
+        XCTAssertEqual(requestObservation.stopCount, 1)
     }
 
     func testCancelledBeforeSendNeverStartsProtocol() async throws {

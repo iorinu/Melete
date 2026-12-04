@@ -196,7 +196,7 @@ struct ChatGPTOAuthTokenHTTPTransport {
     }
     #endif
 
-    // 契約: return/throwは、URLSessionのtask完了とsession無効化（=URLProtocolの停止）を待ってから行う。
+    // 契約: return/throwは、URLSession taskの完了とsession無効化を待ってから行う。
     // 取消は他の結果より優先してCancellationErrorにする。取消済みならどこにも接続しない
     func send(_ request: ChatGPTOAuthTokenRequest) async throws -> ChatGPTOAuthUnverifiedTokenHTTPResponse {
         // 取消は検証エラーより優先する（取消済みなら不正なrequestでもCancellationError）
@@ -301,7 +301,7 @@ struct ChatGPTOAuthHTTPExchangeHooks: Sendable {
 // 失敗は ChatGPTOAuthTokenHTTPTransportError の固定値で投げ、JWKS側は自分のエラー型へ置き換える
 // モデル一覧の取得（ChatGPTModelList.swift）も同じ規則で使うため、internalにする
 enum ChatGPTOAuthHTTPExchange {
-    // 契約: return/throwは、URLSessionのtask完了とsession無効化（=URLProtocolの停止）を待ってから行う。
+    // 契約: return/throwは、URLSession taskの完了とsession無効化を待ってから行う。
     // 取消は他の結果より優先してCancellationErrorにする。取消済みならどこにも接続しない
     static func perform(
         _ urlRequest: URLRequest,
@@ -348,7 +348,8 @@ enum ChatGPTOAuthHTTPExchange {
         // 待機中に取消されても、onCancelがtaskを止め、無効化の合図が届くまでここで待つ
         await withTaskCancellationHandler {
             state.start(session: session, request: urlRequest)
-            // 実行中のtaskが終わったら無効化する。didBecomeInvalidWithErrorが「本当に終わった」合図になる
+            // task完了後にsessionを無効化し、delegateの無効化通知まで待つ。
+            // この通知はURLProtocol.stopLoadingの完了を保証しない（テスト側で別に観測する）。
             session.finishTasksAndInvalidate()
             await state.waitUntilInvalidated()
         } onCancel: {
@@ -520,7 +521,8 @@ private final class ChatGPTOAuthTokenHTTPExchangeState: @unchecked Sendable {
         }
     }
 
-    // didBecomeInvalidWithError。これ以降delegateは呼ばれず、I/Oは終わっている
+    // didBecomeInvalidWithError。delegateの無効化通知を記録する。
+    // URLProtocol.stopLoadingの完了通知ではない。
     func invalidated() {
         let continuation: CheckedContinuation<Void, Never>? = lock.withLock {
             sessionInvalidated = true
