@@ -32,6 +32,11 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     @Published private(set) var hasDataSharingConsent: Bool
     // 以前の版の説明にだけ同意している（送る内容が変わったので、もう一度同意が必要）
     @Published private(set) var hasOutdatedDataSharingConsent: Bool
+    // 起動時に目標の声かけ（FR-11）を自動で作るか。初期値はオフ。秘密値ではないのでUserDefaultsに保存する
+    @Published var autoGoalCoaching: Bool {
+        didSet { defaults?.set(autoGoalCoaching, forKey: Self.autoGoalCoachingDefaultsKey) }
+    }
+    static let autoGoalCoachingDefaultsKey = "MeleteGoalCoachingAutoEnabled"
 
     static let selectedModelDefaultsKey = "MeleteChatGPTSelectedModelSlug"
     // 同意した説明の版。送る内容を変えたときに版を上げ、同意を取り直す
@@ -41,7 +46,8 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     // 2: 選んだとき・許可したときだけ、直近の運動記録を送るようになった（2026-12-02）
     // 3: AIが求めて利用者が許可したときだけ、目標の一覧を送るようになった（2026-12-04）
     // 4: ホームの「おすすめを作成」で、利用目的・直近の運動記録・目標の一覧を送るようになった（2026-12-04）
-    static let currentDataSharingConsentVersion = 4
+    // 5: ホームの「今日の声かけ」で、目標・進み・目標を作った後の関係する記録（体重の目標なら体重）を送るようになった（2026-12-04）
+    static let currentDataSharingConsentVersion = 5
     private let defaults: UserDefaults?
 
     // nilなら操作できない（disabledReasonを表示する）
@@ -60,6 +66,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         self.hasDataSharingConsent = consented
         self.hasOutdatedDataSharingConsent = !consented
             && (version > 0 || defaults.bool(forKey: Self.legacyDataSharingConsentDefaultsKey))
+        self.autoGoalCoaching = defaults.bool(forKey: Self.autoGoalCoachingDefaultsKey)
     }
 
     init(disabledReason: String) {
@@ -69,6 +76,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         self.selectedModelSlug = nil
         self.hasDataSharingConsent = false
         self.hasOutdatedDataSharingConsent = false
+        self.autoGoalCoaching = false
     }
 
     /// 本番の構成。UIテスト用の隔離ストアや起動エラーのときは保存先を作らずに無効にする
@@ -317,6 +325,15 @@ struct ChatGPTConnectionSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            Section("目標の声かけ") {
+                Toggle("起動時に目標の声かけを作る", isOn: $model.autoGoalCoaching)
+                    .disabled(!model.isEnabled)
+                    .accessibilityIdentifier("melete-ai-auto-goal-coaching")
+                Text("オンにすると、起動して最初にホームを開いたときに、目標と関係する記録をAIに送って「今日の声かけ」を作ります。目標が無いときは送りません。同じ日で目標や記録が変わっていなければ、その日に作った声かけを使い回します。オフでも、ホームのボタンから作れます。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
         .onAppear {
@@ -422,12 +439,13 @@ struct ChatGPTConnectionSettingsView: View {
 struct ChatGPTDataSharingDisclosure: View {
     private let items: [(title: String, body: String)] = [
         ("送信先", "OpenAI（api.openai.com）。ログインしたChatGPTアカウントのプランの利用枠を使います。"),
-        ("目的", "入力した文章から、運動記録の候補や、直近の記録の修正・削除の提案、体重の記録・修正・削除の提案、目標の作成・修正・削除の提案、おすすめメニューを作るためです。"),
+        ("目的", "入力した文章から、運動記録の候補や、直近の記録の修正・削除の提案、体重の記録・修正・削除の提案、目標の作成・修正・削除の提案、おすすめメニュー、目標の声かけと見通し（推定）を作るためです。"),
         ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
         ("直近の記録", "チャットの入力欄で「直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の記録を送る」をオンにして送ったとき、またはAIが求めて「記録を送る」を選んだときだけ、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットごとの値と単位・記録のID）を送ります。"),
         ("目標", "AIが目標の修正・削除のために求めて「目標を送る」を選んだときだけ、目標の一覧（種類・種目名・項目・目標の値と単位・期限・週の日数・月数・作成日・ID）を送ります。達成の状況は送りません。"),
         ("おすすめメニュー", "ホームの「おすすめを作成」を押したときに、利用目的、入力した条件、種目の一覧、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録、目標の一覧（達成の状況は除く）、今日の日付、タイムゾーンを送ります。"),
-        ("送らないもの", "上の場合以外は、記録・目標を送りません。直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は送りません。体重の記録と、目標の達成の状況は、どの場合も送りません（入力した文章に書いた値は、文章として送ります）。"),
+        ("目標の声かけ", "ホームの「今日の声かけ」を作るとき（設定でオンにした起動時、またはボタンを押したとき）に、利用目的、目標の一覧、アプリが計算した進み（状態・最高値・今週の日数など）、目標を作った後の関係する記録（種目の目標ならその項目の日ごとの最高値、頻度・継続の目標なら運動した日、体重の目標なら体重の記録）を送ります。目標が無いときは送りません。"),
+        ("送らないもの", "上の場合以外は、記録・目標を送りません。おすすめメニューと声かけ以外では直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は送りません。体重の記録は、体重の目標の声かけ以外では送りません（入力した文章に書いた値は、文章として送ります）。"),
         ("OpenAIでの保存", "応答を保存しないよう指定して送ります（store: false）。OpenAIでの扱いはOpenAIのポリシーに従います。"),
         ("記録の保存", "AIはデータの書き込み、コマンドの実行、ファイルへのアクセスができません。記録の作成・修正・削除の提案は、確認画面で承認したときだけ保存します。"),
     ]

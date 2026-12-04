@@ -5,7 +5,7 @@ import SwiftData
 /// おすすめメニュー（FR-10）のテスト。providerは合成のもので外部へは送らない。ストアはすべてメモリ上だけ
 @MainActor
 final class MenuRecommendationTests: XCTestCase {
-    @MainActor private final class FakeProvider: AIMenuRecommendationProvider {
+    @MainActor private final class FakeProvider: AICompletionProvider {
         enum Reply {
             case data([String: Any])
             case failure(Error)

@@ -176,8 +176,8 @@ enum ChatGPTWorkoutChatSession {
     }
 }
 
-// おすすめメニュー（FR-10）を実際のAI（ChatGPT）で作る接続先。失敗の分類はチャットと同じ
-@MainActor final class ChatGPTMenuRecommendationProvider: AIMenuRecommendationProvider {
+// おすすめメニュー（FR-10）・目標の声かけ（FR-11）を実際のAI（ChatGPT）で作る接続先。失敗の分類はチャットと同じ
+@MainActor final class ChatGPTCompletionProvider: AICompletionProvider {
     private let base: AIResponsesChatProvider
     private let transport: ChatGPTCredentialedResponsesTransport
 

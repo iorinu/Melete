@@ -133,8 +133,8 @@ enum AIMenuRecommendationParser {
     }
 }
 
-// おすすめを作る接続先。実際のAI（ChatGPT）とテスト用の合成のものを差し替える
-@MainActor protocol AIMenuRecommendationProvider {
+// 指示文と利用者データを送り、JSONの応答を受け取る接続先（おすすめメニュー・目標の声かけ）。実際のAI（ChatGPT）とテスト用の合成のものを差し替える
+@MainActor protocol AICompletionProvider {
     func recommend(instructions: String, userContent: String) async throws -> Data
 }
 
@@ -150,11 +150,11 @@ enum AIMenuRecommendationParser {
     var condition = ""
     private(set) var state: State = .idle
     private var task: Task<Void, Never>?
-    private let provider: any AIMenuRecommendationProvider
+    private let provider: any AICompletionProvider
     private let goalContainer: ModelContainer?
     private let now: @MainActor () -> Date
 
-    init(provider: any AIMenuRecommendationProvider, goalContainer: ModelContainer?, now: @escaping @MainActor () -> Date = { Date() }) {
+    init(provider: any AICompletionProvider, goalContainer: ModelContainer?, now: @escaping @MainActor () -> Date = { Date() }) {
         self.provider = provider
         self.goalContainer = goalContainer
         self.now = now

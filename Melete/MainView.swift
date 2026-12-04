@@ -136,6 +136,14 @@ struct MainView: View {
     // 結果はこの中のメモリにだけ持つ（アプリを閉じると消える）
     @State private var menuRecommendation: MenuRecommendationSlot?
 
+    // ホームの「今日の声かけ」。おすすめメニューと同じく、使えるときだけ作り、モデルが変わったら作り直す
+    @State private var goalCoaching: GoalCoachingSlot?
+
+    private struct GoalCoachingSlot {
+        let model: String
+        let coaching: GoalCoachingModel
+    }
+
     private struct MenuRecommendationSlot {
         let model: String
         let recommender: MenuRecommendationModel
@@ -339,6 +347,13 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
 
+                GoalCoachingCard(coaching: currentGoalCoaching, unavailableReason: menuUnavailableReason, goalTitles: goalTitles) {
+                    guard let coaching = currentGoalCoaching else { return }
+                    let purposes = userPurpose.purposes
+                    Task { await coaching.refresh(force: true, purposes: purposes, workoutContext: context) }
+                }
+                .onAppear(perform: startGoalCoaching)
+                .onChange(of: aiConnection.chatConfiguration?.model) { startGoalCoaching() }
                 MenuRecommendationCard(recommender: currentMenuRecommender, unavailableReason: menuUnavailableReason) {
                     guard let recommender = currentMenuRecommender else { return }
                     let purposes = userPurpose.purposes
@@ -513,6 +528,40 @@ struct MainView: View {
         return "設定（⌘,）の「AI接続」でChatGPTに接続してモデルを選び、送る内容の説明に同意すると使えます。"
     }
 
+    private var currentGoalCoaching: GoalCoachingModel? {
+        guard storeMode == .v1, let configuration = aiConnection.chatConfiguration,
+              goalCoaching?.model == configuration.model else { return nil }
+        return goalCoaching?.coaching
+    }
+
+    // 声かけの見通しの横に出す目標の名前
+    private var goalTitles: [UUID: String] {
+        guard case .available(let container) = goalStore,
+              let goals = try? container.mainContext.fetch(FetchDescriptor<Goal>()) else { return [:] }
+        return Dictionary(goals.map { ($0.id, GoalText.title($0.snapshot)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    // 声かけを用意し、自動の声かけがオンなら起動後1回だけ作る。表示中の結果が古くなっていないかも確かめる
+    private func startGoalCoaching() {
+        guard storeMode == .v1, let configuration = aiConnection.chatConfiguration else { return }
+        if goalCoaching?.model != configuration.model {
+            var goalContainer: ModelContainer?
+            if case .available(let container) = goalStore { goalContainer = container }
+            var weightContainer: ModelContainer?
+            if case .available(let container) = bodyWeightStore { weightContainer = container }
+            goalCoaching = GoalCoachingSlot(
+                model: configuration.model,
+                coaching: GoalCoachingModel(provider: ChatGPTCompletionProvider(service: configuration.service, model: configuration.model),
+                                            modelName: configuration.model, goalContainer: goalContainer, bodyWeightContainer: weightContainer,
+                                            cache: GoalCoachingCache(defaults: .standard)))
+        }
+        guard let coaching = goalCoaching?.coaching else { return }
+        let purposes = userPurpose.purposes
+        coaching.checkFreshness(purposes: purposes, workoutContext: context)
+        let enabled = aiConnection.autoGoalCoaching
+        Task { await coaching.autoRunIfNeeded(enabled: enabled, purposes: purposes, workoutContext: context) }
+    }
+
     private func prepareMenuRecommendation() {
         guard storeMode == .v1, let configuration = aiConnection.chatConfiguration else { return }
         // モデルが同じなら結果を保つ。変わったときだけ作り直す
@@ -521,7 +570,7 @@ struct MainView: View {
         if case .available(let container) = goalStore { goalContainer = container }
         menuRecommendation = MenuRecommendationSlot(
             model: configuration.model,
-            recommender: MenuRecommendationModel(provider: ChatGPTMenuRecommendationProvider(service: configuration.service, model: configuration.model),
+            recommender: MenuRecommendationModel(provider: ChatGPTCompletionProvider(service: configuration.service, model: configuration.model),
                                                  goalContainer: goalContainer))
     }
 

@@ -552,3 +552,53 @@ enum GoalWritingError: LocalizedError, Equatable {
         }
     }
 }
+
+// MARK: - 目標に関係する記録（目標の声かけで送る）
+
+/// 目標の判定に使う記録をまとめたもの。判定と同じく、目標を作った後に入力した記録だけを集める
+struct GoalRecordSummary: Encodable, Equatable {
+    struct DayValue: Encodable, Equatable {
+        let day: String
+        let value: String
+    }
+
+    /// 種目: 目標の項目の日ごとの最高値（条件付きなら条件を満たすセットだけ）
+    let dailyBest: [DayValue]?
+    /// 体重: 体重の記録
+    let weights: [DayValue]?
+    /// 頻度・継続: 運動した日
+    let workoutDays: [String]?
+
+    /// 送る件数の上限。新しい日付から数える
+    static let maxEntries = 60
+}
+
+extension GoalEvaluation {
+    static func records(for goal: GoalSnapshot, sets: [GoalWorkoutSet], weights: [GoalWeightEntry]) -> GoalRecordSummary {
+        switch goal.kind {
+        case .exercise:
+            guard let target = goal.exercise else { return GoalRecordSummary(dailyBest: [], weights: nil, workoutDays: nil) }
+            var best: [String: Int64] = [:]
+            for set in sets where set.createdAt >= goal.createdAt && set.day >= goal.createdDay && set.exerciseID == target.exerciseID {
+                guard let value = set.values.first(where: { $0.metricID == target.target.metricID && $0.unit == target.target.unit }) else { continue }
+                if let condition = target.condition {
+                    guard let conditionValue = set.values.first(where: { $0.metricID == condition.metricID && $0.unit == condition.unit }),
+                          conditionValue.scaled >= condition.scaled else { continue }
+                }
+                best[set.day] = max(best[set.day] ?? value.scaled, value.scaled)
+            }
+            let days = best.keys.sorted().suffix(GoalRecordSummary.maxEntries)
+            return GoalRecordSummary(dailyBest: days.map { .init(day: $0, value: WorkoutAnalysis.formatted(best[$0]!)) }, weights: nil, workoutDays: nil)
+        case .bodyWeight:
+            let entries = weights.filter { $0.updatedAt >= goal.createdAt && $0.day >= goal.createdDay }.sorted { $0.day < $1.day }
+                .suffix(GoalRecordSummary.maxEntries)
+            return GoalRecordSummary(dailyBest: nil, weights: entries.map { .init(day: $0.day, value: BodyWeightInput.formatted($0.scaledValue)) }, workoutDays: nil)
+        case .frequency, .continuation:
+            let days = Set(sets.filter { $0.createdAt >= goal.createdAt && $0.day >= goal.createdDay }.map(\.day)).sorted()
+                .suffix(GoalRecordSummary.maxEntries)
+            return GoalRecordSummary(dailyBest: nil, weights: nil, workoutDays: Array(days))
+        case nil:
+            return GoalRecordSummary(dailyBest: nil, weights: nil, workoutDays: nil)
+        }
+    }
+}
