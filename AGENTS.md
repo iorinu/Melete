@@ -59,6 +59,13 @@ UIテストを実行するときの注意:
 - テストはアプリを強制終了するため、macOSが「ウィンドウなし」の状態を復元して最初のウィンドウが開かないことがあります。UIテストの起動引数には `-ApplePersistenceIgnoreState YES` を付けてください。
 - 実行中はMacを操作しないでください。ほかのアプリを使っていると、macOSがテスト中のアプリを前面に出さず、クリックが届きません。テストが合成したクリックは、その位置の一番手前にあるウィンドウに届くため、ほかのアプリを誤って操作するおそれもあります。
 
+## CI・リリース
+
+- `.github/workflows/ci.yml`: mainへのpushとプルリクエストで、`project.yml` と `Melete.xcodeproj` の一致（XcodeGen 2.46.0、ダウンロードはSHA-256で確認）、単体テスト（`MeleteTests`）、Releaseビルドを行う。UIテストは動かさない。Xcodeは実行環境に入っている一番新しい正式版（`scripts/ci-select-xcode.sh`）
+- `.github/workflows/release.yml`: `v*` のタグをpushすると、`scripts/release-check.sh`（タグと `MARKETING_VERSION` の一致、CHANGELOG.md のその版が unreleased でないこと）→ 単体テスト → `scripts/package-release.sh` → GitHub Releaseの公開（zipとSHA-256を添付）を行う
+- リリースの手順: `project.yml` の `MARKETING_VERSION`・`CURRENT_PROJECT_VERSION` を上げて `xcodegen generate` → CHANGELOG.md にその版の節を書き、日付を入れる → コミットしてmainへpush → `git tag vX.Y.Z && git push origin vX.Y.Z`。タグのpushで公開まで進むので、タグを作る前にユーザーに確認する
+- 依存を変えたら `scripts/update-third-party-notices.sh` で `THIRD_PARTY_NOTICES.md` を作り直してコミットする
+
 ## データとプライバシー
 
 - ローカルの実データを読み書き・削除したり、初期化したりしないでください。保存や移行を扱う変更は、テスト専用の一時ストアを使ってください。

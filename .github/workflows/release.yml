@@ -1,0 +1,53 @@
+# CD: タグ（v0.1.0 など）をpushしたら、単体テスト → 配布用zipとSHA-256の作成 → GitHub Releaseの公開を行う。
+# タグとアプリの版の番号が食い違う場合や、CHANGELOG.md のその版が unreleased のままの場合は公開しない。
+# Developer IDの署名・公証はしない（簡易署名のまま。README のインストール手順を参照）。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  # Releaseの作成とファイルの添付に必要
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: タグ・版の番号・CHANGELOGを確かめる
+        run: scripts/release-check.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-notes.md"
+
+      - name: Xcodeを選ぶ
+        run: |
+          scripts/ci-select-xcode.sh >> "$GITHUB_ENV"
+          cat "$GITHUB_ENV"
+
+      - name: Xcodeの版を表示
+        run: xcodebuild -version
+
+      - name: 単体テスト
+        run: |
+          xcodebuild -project Melete.xcodeproj -scheme Melete -destination 'platform=macOS' \
+            -only-testing:MeleteTests test
+
+      - name: 配布用zipを作る
+        run: scripts/package-release.sh
+
+      - name: GitHub Releaseを公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/Melete-${version}.zip" "dist/Melete-${version}.zip.sha256" \
+            --title "Melete ${version}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --verify-tag

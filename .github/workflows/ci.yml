@@ -1,0 +1,56 @@
+# CI: mainへのpushとプルリクエストで、プロジェクトの生成物の確認・ビルド・単体テストを行う。
+# UIテストは画面操作が必要なので、ここでは動かさない（AGENTS.md の手順で手元で行う）。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同じブランチで新しい実行が始まったら、古い実行は止める
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 手元と同じ版のXcodeGenを使う（版が違うと生成物の書き方が変わり、差分として誤検出するため）
+  XCODEGEN_VERSION: "2.46.0"
+  XCODEGEN_SHA256: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+
+jobs:
+  build-and-test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcodeを選ぶ
+        run: |
+          scripts/ci-select-xcode.sh >> "$GITHUB_ENV"
+          cat "$GITHUB_ENV"
+
+      - name: Xcodeの版を表示
+        run: xcodebuild -version
+
+      - name: project.yml と Melete.xcodeproj が一致しているか確かめる
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate
+          git diff --exit-code -- Melete.xcodeproj || {
+            echo "::error::project.yml を変えたら xcodegen generate を実行して、生成物もコミットしてください"
+            exit 1
+          }
+
+      - name: 単体テスト
+        run: |
+          xcodebuild -project Melete.xcodeproj -scheme Melete -destination 'platform=macOS' \
+            -only-testing:MeleteTests test
+
+      - name: Releaseビルド
+        run: xcodebuild -project Melete.xcodeproj -scheme Melete -configuration Release build
