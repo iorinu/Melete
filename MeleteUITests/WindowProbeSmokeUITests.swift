@@ -87,6 +87,7 @@ final class WindowProbeSmokeUITests: XCTestCase {
     // そうなると最初のウィンドウが開かず隔離表示を確認できないので、ウィンドウ状態の復元を無効にして起動する
     private var launchArguments: [String] {
         ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
+         "--melete-ui-language", "ja",
          "-ApplePersistenceIgnoreState", "YES"]
     }
 

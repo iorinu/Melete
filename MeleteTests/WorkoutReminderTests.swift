@@ -194,11 +194,72 @@ final class WorkoutReminderTests: XCTestCase {
         let requests = WorkoutReminderModel.requests(for: plan, settings: settings)
         XCTAssertEqual(Set(requests.map(\.identifier)).count, requests.count)
         XCTAssertTrue(requests.allSatisfy { $0.identifier.hasPrefix(WorkoutReminderModel.identifierPrefix) })
-        let content = requests[0].content
-        XCTAssertEqual(content.body, "最後の運動から5日以上たちました。運動したら記録しましょう。")
+        let japanese = WorkoutReminderModel.requests(for: plan, settings: settings, localizer: Localizer(language: .japanese, showsMissingKeys: true))
+        XCTAssertEqual(japanese[0].content.body, "最後の運動から5日以上たちました。運動したら記録しましょう。")
+        let english = WorkoutReminderModel.requests(for: plan, settings: settings, localizer: Localizer(language: .english, showsMissingKeys: true))
+        XCTAssertEqual(english[0].content.body, "It's been 5 days or more since your last workout. Log it when you work out.")
         let trigger = requests[0].trigger as? UNCalendarNotificationTrigger
         XCTAssertEqual(trigger?.dateComponents.hour, 21)
         XCTAssertEqual(trigger?.dateComponents.minute, 45)
         XCTAssertNil(trigger?.dateComponents.timeZone, "タイムゾーンを付けず、その時点の端末の時刻で届ける")
+        // 言語で変わるのは文面だけ。識別子・時刻は同じ
+        XCTAssertEqual(japanese.map(\.identifier), english.map(\.identifier))
+        XCTAssertEqual(japanese.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.dateComponents },
+                       english.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.dateComponents })
+    }
+
+    func testNotificationBodyPluralBoundaries() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        for days in [WorkoutReminderSettings.allowedDays.lowerBound, 2, WorkoutReminderSettings.allowedDays.upperBound] {
+            var settings = enabled(days: days)
+            settings.isEnabled = true
+            let plan = WorkoutReminderSchedule.plan(lastWorkoutDay: "2026-12-01", settings: settings, now: date(2026, 12, 1, 9), calendar: calendar)
+            let en = WorkoutReminderModel.requests(for: plan, settings: settings, localizer: english).first?.content.body
+            let ja = WorkoutReminderModel.requests(for: plan, settings: settings, localizer: japanese).first?.content.body
+            let expectedEnglish = days == 1
+                ? "It's been 1 day or more since your last workout. Log it when you work out."
+                : "It's been \(days) days or more since your last workout. Log it when you work out."
+            XCTAssertEqual(en, expectedEnglish)
+            XCTAssertEqual(ja, "最後の運動から\(days)日以上たちました。運動したら記録しましょう。")
+        }
+    }
+
+    /// 言語の切替だけでは予約済みの通知を作り直さない。再起動後の現行の予約し直しで、その時点の言語になる
+    func testLanguageSwitchDoesNotRescheduleAndRelaunchUsesNewLanguageWithoutDuplicates() async throws {
+        let center = FakeCenter()
+        center.status = .authorized
+        let suite = "MeleteTests.WorkoutReminderLanguage.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = date(2026, 12, 2, 9)
+        let calendar = self.calendar
+        let english = WorkoutReminderModel(center: center, defaults: defaults, localizer: Localizer(language: .english, showsMissingKeys: true),
+                                           now: { now }, calendar: { calendar })
+        await english.setEnabled(true)
+        await english.workoutsChanged(lastWorkoutDay: "2026-12-01")
+        let before = center.own
+        XCTAssertEqual(before.count, WorkoutReminderSchedule.maxOneShotDays)
+        XCTAssertTrue(before.allSatisfy { $0.content.body.hasPrefix("It's been") })
+
+        // 言語を日本語に切り替える（保存だけ。通知センターには触れない）
+        let language = AppLanguageSettingsModel(activeLanguage: .english, defaults: defaults)
+        language.select(.japanese)
+        XCTAssertTrue(language.needsRestart)
+        XCTAssertEqual(center.own.map(\.identifier), before.map(\.identifier), "切替だけでは削除・再予約しない")
+        XCTAssertTrue(center.own.allSatisfy { $0.content.body.hasPrefix("It's been") }, "予約済みは予約したときの言語のまま")
+        XCTAssertEqual(english.settings, WorkoutReminderSettings(defaults: defaults), "通知の設定は変わらない")
+
+        // 再起動: 起動時の現行の予約し直しで、新しい言語の文面になる。時刻・識別子・有効状態は同じで、重複しない
+        let relaunched = WorkoutReminderModel(center: center, defaults: defaults,
+                                              localizer: Localizer(language: AppLanguage.stored(in: defaults), showsMissingKeys: true),
+                                              now: { now }, calendar: { calendar })
+        XCTAssertTrue(relaunched.settings.isEnabled)
+        await relaunched.workoutsChanged(lastWorkoutDay: "2026-12-01")
+        XCTAssertEqual(center.own.map(\.identifier).sorted(), before.map(\.identifier).sorted())
+        XCTAssertEqual(Set(center.own.map(\.identifier)).count, center.own.count, "重複しない")
+        XCTAssertEqual(center.own.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.dateComponents }.sorted { ymd($0) < ymd($1) },
+                       before.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.dateComponents }.sorted { ymd($0) < ymd($1) })
+        XCTAssertTrue(center.own.allSatisfy { $0.content.body.hasPrefix("最後の運動から") })
     }
 }

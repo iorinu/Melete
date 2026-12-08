@@ -184,7 +184,7 @@ struct MainView: View {
                     Button {
                         selection = item
                     } label: {
-                        Label(item, systemImage: Self.symbol(for: item))
+                        Label(L10n.string(Self.navigationKey(for: item)), systemImage: Self.symbol(for: item))
                             .symbolVariant(item == selection ? .fill : .none)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
@@ -197,7 +197,7 @@ struct MainView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(item == selection ? MeleteStyle.accent : .primary)
-                    .accessibilityLabel(item)
+                    .accessibilityLabel(L10n.string(Self.navigationKey(for: item)))
                     .accessibilityAddTraits(item == selection ? .isSelected : [])
                     .focused($focusedSection, equals: item)
                 }
@@ -371,7 +371,7 @@ struct MainView: View {
                 if case .available(let weightContainer) = bodyWeightStore {
                     BodyWeightLatestSummary().modelContainer(weightContainer)
                 }
-                Text(userPurpose.summary.map { "利用目的：\($0)（設定の「利用目的」で変更できます）" } ?? "利用目的は未設定です（設定の「利用目的」で選べます）。")
+                Text(verbatim: userPurpose.summary.map { L10n.format("home.purpose.summary", $0) } ?? L10n.string("home.purpose.notSet"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -392,6 +392,18 @@ struct MainView: View {
         case "目標": "target"
         case "チャットで記録": "bubble.left.and.bubble.right"
         default: "dumbbell"
+        }
+    }
+
+    private static func navigationKey(for item: String) -> String {
+        switch item {
+        case "ホーム": "navigation.home"
+        case "記録": "navigation.records"
+        case "体重": "navigation.bodyWeight"
+        case "目標": "navigation.goals"
+        case "分析": "navigation.analysis"
+        case "種目": "navigation.exercises"
+        default: "navigation.chat"
         }
     }
 
@@ -458,22 +470,23 @@ struct MainView: View {
     private var dataSharingConsentPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("チャットで記録")
+                Text(L10n.string("chat.title"))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("AIに送る内容を確認してください", systemImage: "hand.raised")
+                    Label(L10n.string("consent.title"), systemImage: "hand.raised")
                         .font(.headline)
                     if aiConnection.hasOutdatedDataSharingConsent {
-                        Text("送る内容が変わったため（記録の修正・削除のために、選んだとき・許可したときだけ直近の運動記録を送るようになりました）、もう一度確認してください。")
+                        // 以前の版に同意した利用者向け。最新の変更（版6: 返答の言語を送る）を案内する
+                        Text(L10n.string("consent.updatedNotice"))
                             .font(.callout.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("melete-ai-consent-updated-notice")
                     }
                     ChatGPTDataSharingDisclosure()
-                    Text("同意は、設定（⌘,）の「AI接続」でいつでも取り消せます。")
+                    Text(L10n.string("consent.revokeHint"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Button("同意して使う") { aiConnection.grantDataSharingConsent() }
+                    Button(L10n.string("consent.grant")) { aiConnection.grantDataSharingConsent() }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("melete-ai-grant-consent")
                 }
@@ -525,9 +538,9 @@ struct MainView: View {
     }
 
     private var menuUnavailableReason: String {
-        if storeMode != .v1 { return "V2検証用の起動では使えません。" }
-        if aiConnection.needsDataSharingConsent { return "「チャットで記録」を開いて、送る内容の説明に同意すると使えます。" }
-        return "設定（⌘,）の「AI接続」でChatGPTに接続してモデルを選び、送る内容の説明に同意すると使えます。"
+        if storeMode != .v1 { return L10n.string("home.ai.unavailable.v2") }
+        if aiConnection.needsDataSharingConsent { return L10n.string("home.ai.unavailable.needsConsent") }
+        return L10n.string("home.ai.unavailable.notConnected")
     }
 
     private var currentGoalCoaching: GoalCoachingModel? {
@@ -761,7 +774,8 @@ struct MainView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("前の月")
                     Spacer(minLength: 0)
-                    Text(monthStart.formatted(.dateTime.year().month().locale(Locale(identifier: "ja_JP"))))
+                    // 月の表示は表示言語＋macOSの地域設定で書式化する（記録日の計算に使う暦は変えない）
+                    Text(monthStart.formatted(.dateTime.year().month().locale(L10n.dateLocale)))
                         .font(.subheadline.weight(.semibold))
                         .fixedSize()
                         .accessibilityAddTraits(.updatesFrequently)
@@ -925,7 +939,8 @@ struct MainView: View {
     static func displayDay(_ day: String) -> String {
         guard let date = Workout.dayFormatter.date(from: day) else { return day }
         let formatter = DateFormatter()
-        formatter.locale = Locale.current
+        // 語は表示言語、並びや書式はmacOSの地域設定に合わせる。記録日のキーの解釈（暦・タイムゾーン）は変えない
+        formatter.locale = L10n.dateLocale
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateStyle = .long

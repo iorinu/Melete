@@ -10,7 +10,7 @@ struct AnalysisView: View {
         case bodyWeight
 
         var id: String { rawValue }
-        var title: String { self == .exercise ? "種目" : "体重" }
+        var title: String { self == .exercise ? L10n.string("analysis.exercise") : L10n.string("analysis.weight") }
     }
 
     let exercises: [Exercise]
@@ -45,13 +45,13 @@ struct AnalysisView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("分析")
+                    Text(L10n.string("analysis.title"))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text("種目の項目を選んで、自己ベストと記録の推移を確認できます。体重の推移も確認できます。")
+                    Text(L10n.string("analysis.description"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                Picker("対象", selection: $subject) {
+                Picker(L10n.string("analysis.subject"), selection: $subject) {
                     ForEach(Subject.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -61,9 +61,9 @@ struct AnalysisView: View {
                     bodyWeightDetail
                 } else if orderedExercises.isEmpty {
                     ContentUnavailableView {
-                        Label("種目がありません", systemImage: "chart.xyaxis.line")
+                        Label(L10n.string("analysis.none"), systemImage: "chart.xyaxis.line")
                     } description: {
-                        Text("種目を作成して運動を記録すると、ここで推移を確認できます。")
+                        Text(L10n.string("analysis.noneHint"))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 40)
@@ -114,7 +114,7 @@ struct AnalysisView: View {
     @ViewBuilder
     private func seriesDetail(_ item: WorkoutAnalysisSeries) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("自己ベスト（最大値）")
+            Text(L10n.string("analysis.best"))
                 .font(.headline)
             if let best = item.best {
                 Text("\(WorkoutAnalysis.formatted(best.scaledValue))\(item.key.unit)")
@@ -124,7 +124,7 @@ struct AnalysisView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                Text("未記録")
+                Text(L10n.string("analysis.unrecorded"))
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("analysisBestValue")
@@ -132,7 +132,7 @@ struct AnalysisView: View {
         }
 
         VStack(alignment: .leading, spacing: 10) {
-            Text("推移")
+            Text(L10n.string("analysis.trend"))
                 .font(.headline)
             if item.points.isEmpty {
                 Text("この項目の数値の記録はまだありません。")

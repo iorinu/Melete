@@ -225,7 +225,8 @@ final class GoalTests: XCTestCase {
         second.set(.diet, selected: true)
         let reloaded = UserPurposeModel(defaults: defaults)
         XCTAssertEqual(reloaded.purposes, [.diet, .health])
-        XCTAssertEqual(reloaded.summary, "ダイエット・健康維持")
+        // 表示は起動時の表示言語（テストの起動では英語）。言語ごとの文言はAppLocalizationTestsで確かめる
+        XCTAssertEqual(reloaded.summary, [UserPurpose.diet.title, UserPurpose.health.title].joined(separator: L10n.string("purpose.separator")))
         reloaded.set(.diet, selected: false)
         XCTAssertEqual(UserPurposeModel(defaults: defaults).purposes, [.health])
 

@@ -20,8 +20,12 @@ struct MeleteApp: App {
     @StateObject private var workoutReminder: WorkoutReminderModel
     // 利用目的。UIテスト用の隔離ストア・起動エラーでは保存せず、初回の案内も出さない
     @StateObject private var userPurpose: UserPurposeModel
+    // 表示言語の設定。UIテスト・単体テストの起動では保存しない。反映は再起動後
+    @StateObject private var appLanguage: AppLanguageSettingsModel
 
     init() {
+        // 表示言語は、画面の文言を作る前に一度だけ決める（以後このプロセスでは変えない）
+        _ = L10n.current
         do {
             var resolvedContainer: ModelContainer?
             var resolvedIsolatedStoreActive = false
@@ -142,6 +146,8 @@ struct MeleteApp: App {
         let purposeModel = UserPurposeModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _userPurpose = StateObject(wrappedValue: purposeModel)
+        let languageModel = AppLanguageSettingsModel.makeProduction()
+        _appLanguage = StateObject(wrappedValue: languageModel)
     }
 
     // 通常のストアの構成。専用のフォルダを使い、以前の場所（Application Support直下）のデータがあれば先にコピーする。
@@ -178,9 +184,9 @@ struct MeleteApp: App {
         var errorDescription: String? {
             switch self {
             case .invalidUITestStore:
-                return "UIテスト用ストアの指定が安全な一時ディレクトリではありません。データは開いていません。"
+                return L10n.string("startup.error.invalidUITestStore")
             case .scratchStoreOpenFailed:
-                return "隔離されたscratchストアを開けませんでした。詳細情報は表示していません。データは初期化されていません。"
+                return L10n.string("startup.error.scratchStoreOpenFailed")
             }
         }
     }
@@ -192,12 +198,12 @@ struct MeleteApp: App {
                     VStack(spacing: 0) {
 #if DEBUG
                         if isolatedStoreActive {
-                            Text("隔離ストア使用中")
+                            Text(L10n.string("debug.isolatedStoreActive"))
                                 .accessibilityIdentifier("melete-isolated-store-active")
                                 .padding(6)
                         }
                         if storeMode == .isolatedV2Experimental {
-                            Text("V2検証用")
+                            Text(L10n.string("debug.experimentalV2Active"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("melete-experimental-v2-active")
@@ -216,7 +222,8 @@ struct MeleteApp: App {
                             .modelContainer(container)
                     }
                 } else {
-                    ContentUnavailableView("データを開けませんでした", systemImage: "externaldrive.badge.exclamationmark", description: Text("データは初期化されていません。アプリを終了して再度起動してください。\n\(startupError ?? "")"))
+                    ContentUnavailableView(L10n.string("startup.error.title"), systemImage: "externaldrive.badge.exclamationmark",
+                                           description: Text(verbatim: L10n.string("startup.error.description") + "\n" + (startupError ?? "")))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -228,11 +235,15 @@ struct MeleteApp: App {
                 }
             }
             .background(WindowTransparencyConfigurator())
+            // SwiftUIが書式化する日付などを、表示言語＋macOSの地域設定にそろえる
+            .environment(\.locale, L10n.dateLocale)
         }
         .windowResizability(.contentSize)
 
         Settings {
-            MeleteSettingsView(aiConnection: aiConnectionSettings, workoutReminder: workoutReminder, userPurpose: userPurpose)
+            MeleteSettingsView(aiConnection: aiConnectionSettings, workoutReminder: workoutReminder, userPurpose: userPurpose,
+                               appLanguage: appLanguage)
+                .environment(\.locale, L10n.dateLocale)
         }
     }
 }

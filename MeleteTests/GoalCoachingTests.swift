@@ -56,9 +56,9 @@ final class GoalCoachingTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
-    private func model(_ provider: FakeProvider) -> GoalCoachingModel {
+    private func model(_ provider: FakeProvider, language: AppLanguage = .english) -> GoalCoachingModel {
         GoalCoachingModel(provider: provider, modelName: "synthetic-model", goalContainer: goalContainer, bodyWeightContainer: weightContainer,
-                          cache: GoalCoachingCache(defaults: defaults), now: { [unowned self] in clock })
+                          cache: GoalCoachingCache(defaults: defaults), language: language, now: { [unowned self] in clock })
     }
 
     @discardableResult
@@ -176,6 +176,128 @@ final class GoalCoachingTests: XCTestCase {
         XCTAssertEqual(provider.received.count, 1, "起動後1回だけ")
     }
 
+    // MARK: - 返答の言語と当日分の言語
+
+    func testRequestCarriesDisplayLanguageAsResponseLanguage() async throws {
+        let goal = try createGoal(exerciseGoal())
+        let provider = FakeProvider(.success(reply(goal.id)))
+        await model(provider, language: .japanese).refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        await model(provider, language: .english).refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertTrue(provider.received[0].contains("\"responseLanguage\":\"ja\""), "表示言語で返答させる")
+        XCTAssertTrue(provider.received[1].contains("\"responseLanguage\":\"en\""))
+        XCTAssertTrue(AIGoalCoachingParser.instructions.contains("responseLanguage"), "返答の言語の指示を含める")
+    }
+
+    func testPreviousLanguageCacheIsShownWithoutAutoSendUntilManualRecreate() async throws {
+        let goal = try createGoal(exerciseGoal())
+        let provider = FakeProvider(.success(reply(goal.id)))
+        // 日本語の表示で当日分を作る
+        await model(provider, language: .japanese).refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 1)
+
+        // 英語に切り替えて同じ日に再起動した: 自動では送らず、切替前の言語の結果である旨を出して表示する
+        let switched = model(provider, language: .english)
+        await switched.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 1, "古い言語の当日分があれば自動送信しない")
+        guard case .result(_, _, reused: true) = switched.state else { return XCTFail("\(switched.state)") }
+        XCTAssertEqual(switched.resultLanguageNotice, .known(.japanese))
+        XCTAssertFalse(switched.isOutdated, "言語の違いだけでは内容の変化として扱わない")
+        let notice = GoalCoachingCard.languageNoticeText(.known(.japanese), localizer: Localizer(language: .english, showsMissingKeys: true))
+        XCTAssertTrue(notice.contains("Japanese"), notice)
+
+        // 記録も変えて再起動しても自動送信しない。言語の違いと内容の変化の両方を示す
+        try recordWorkout("145")
+        let relaunched = model(provider, language: .english)
+        await relaunched.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 1)
+        XCTAssertEqual(relaunched.resultLanguageNotice, .known(.japanese))
+        XCTAssertTrue(relaunched.isOutdated)
+        relaunched.checkFreshness(purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertTrue(relaunched.isOutdated)
+
+        // 手動の作り直しは表示言語で送り、当日分を置き換え、言語の注意を消す
+        await relaunched.refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 2)
+        XCTAssertTrue(provider.received[1].contains("\"responseLanguage\":\"en\""))
+        XCTAssertNil(relaunched.resultLanguageNotice)
+        XCTAssertFalse(relaunched.isOutdated)
+        let today = Workout.dayString(from: clock, calendar: calendar)
+        XCTAssertEqual(GoalCoachingCache(defaults: defaults).loadToday(day: today)?.language, .known(.english))
+
+        // 次の起動では、表示言語の当日分を使い回す
+        let next = model(provider, language: .english)
+        await next.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 2)
+        XCTAssertNil(next.resultLanguageNotice)
+
+        // 翌日は表示言語で自動作成する
+        let japaneseAgain = model(provider, language: .japanese)
+        clock = calendar.date(byAdding: .day, value: 1, to: clock)!
+        await japaneseAgain.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 3, "日付が違う当日分は使わない")
+        XCTAssertTrue(provider.received[2].contains("\"responseLanguage\":\"ja\""))
+    }
+
+    func testLegacyCacheWithoutLanguageIsShownAsUnknownWithoutAutoSend() async throws {
+        let goal = try createGoal(exerciseGoal())
+        let provider = FakeProvider(.success(reply(goal.id)))
+        let probe = model(provider, language: .english)
+        // アップデート前の形（言語を送らず、保存にも言語が無い）の当日分を合成する
+        let prepared = try XCTUnwrap(probe.prepare(purposes: [], workoutContext: context, calendar: calendar))
+        let legacyPayload = try prepared.request.with(responseLanguage: nil).payloadJSON()
+        XCTAssertFalse(String(decoding: legacyPayload, as: UTF8.self).contains("responseLanguage"), "旧形式の送る内容には言語が無い")
+        let legacyEntry: [String: Any] = [
+            "day": prepared.request.today,
+            "fingerprint": GoalCoachingCache.fingerprint(payload: legacyPayload, model: "synthetic-model"),
+            "coaching": ["message": "合成の旧形式の声かけ", "goals": []],
+            "createdAt": clock.addingTimeInterval(-600).timeIntervalSinceReferenceDate,
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: legacyEntry), forKey: GoalCoachingCache.key)
+
+        let coaching = model(provider, language: .english)
+        await coaching.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertTrue(provider.received.isEmpty, "旧形式の当日分があれば自動送信しない")
+        guard case let .result(shown, _, reused: true) = coaching.state else { return XCTFail("\(coaching.state)") }
+        XCTAssertEqual(shown.message, "合成の旧形式の声かけ")
+        XCTAssertEqual(coaching.resultLanguageNotice, .unknown)
+        XCTAssertFalse(coaching.isOutdated)
+        for language in AppLanguage.allCases {
+            let localizer = Localizer(language: language, showsMissingKeys: true)
+            let text = GoalCoachingCard.languageNoticeText(.unknown, localizer: localizer)
+            for named in AppLanguage.allCases {
+                XCTAssertFalse(text.contains(localizer.string("language.name.\(named.rawValue)")), "旧形式では特定の言語名を出さない: \(text)")
+            }
+        }
+
+        // 記録が変わっても自動送信せず、内容が変わった旨も出す
+        try recordWorkout("145")
+        let relaunched = model(provider, language: .english)
+        await relaunched.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertTrue(provider.received.isEmpty)
+        XCTAssertEqual(relaunched.resultLanguageNotice, .unknown)
+        XCTAssertTrue(relaunched.isOutdated)
+
+        // 手動で作り直すと表示言語で送り、注意が消える
+        await relaunched.refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(provider.received.count, 1)
+        XCTAssertNil(relaunched.resultLanguageNotice)
+        XCTAssertEqual(GoalCoachingCache(defaults: defaults).loadToday(day: prepared.request.today)?.language, .known(.english))
+    }
+
+    func testFailedManualRecreateKeepsCacheAndDoesNotClaimCurrentLanguage() async throws {
+        let goal = try createGoal(exerciseGoal())
+        let provider = FakeProvider(.success(reply(goal.id)))
+        await model(provider, language: .japanese).refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        let switched = model(provider, language: .english)
+        await switched.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        provider.reply = .failure(AIWorkoutChatServiceFailure.temporarilyUnavailable)
+        await switched.refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        guard case .failed = switched.state else { return XCTFail("\(switched.state)") }
+        XCTAssertNil(switched.resultLanguageNotice)
+        let today = Workout.dayString(from: clock, calendar: calendar)
+        XCTAssertEqual(GoalCoachingCache(defaults: defaults).loadToday(day: today)?.language, .known(.japanese), "失敗しても当日分は置き換えない")
+    }
+
     // MARK: - 応答の読み込み
 
     func testParserAcceptsOnlySentGoalsAndKnownOutlooks() throws {
@@ -185,7 +307,9 @@ final class GoalCoachingTests: XCTestCase {
         }
         let parsed = try parse(reply(sent, outlook: "insufficientData"))
         XCTAssertEqual(parsed.goals.first?.outlook, .insufficientData)
-        XCTAssertEqual(parsed.goals.first?.outlook.title, "情報不足", "情報不足は遅れと区別して表示する")
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        XCTAssertEqual(parsed.goals.first?.outlook.title(in: japanese), "情報不足", "情報不足は遅れと区別して表示する")
+        XCTAssertEqual(parsed.goals.first?.outlook.title(in: Localizer(language: .english, showsMissingKeys: true)), "Not enough data")
         XCTAssertNoThrow(try parse(["kind": "goalCoaching", "message": "目標についてひとこと"]))
         XCTAssertThrowsError(try parse(reply(UUID())), "送っていない目標は受け付けない")
         XCTAssertThrowsError(try parse(reply(sent, outlook: "late")))

@@ -16,6 +16,7 @@
 		0CAAD26CA9D4D22815FB993F /* ChatGPTOAuthTokenRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F867788B82DEEC45DEFE635 /* ChatGPTOAuthTokenRequest.swift */; };
 		0E05CB58DAC21F9AAFE19DCE /* AIResponsesHTTPTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ED3663FA5F63AF338F59F93 /* AIResponsesHTTPTransportTests.swift */; };
 		138EB9F4E5B9F6A60006AFE8 /* AIResponsesChatProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA3E0E4963C97A5DE9BE350 /* AIResponsesChatProvider.swift */; };
+		13A0E97A49FF47258A507EB7 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 46A9E3DDCC6A113FF9766169 /* Localizable.xcstrings */; };
 		13CBDAA7925E008ACDAABA1B /* WorkoutReminderSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D6B1484FC27A3335E49FBA0 /* WorkoutReminderSettingsView.swift */; };
 		174FE542B850EE842A77EADD /* ChatGPTOAuthCallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A5E0405F9C6C4D26FBD604 /* ChatGPTOAuthCallbackTests.swift */; };
 		1B2D9B260F7B64EE334FE9FE /* MeleteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABFF83F943F9BC5657E18FF /* MeleteTests.swift */; };
@@ -47,6 +48,7 @@
 		48798925D9CF165FAD883284 /* MetricDefinitionEditingSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17F434C47A55AD67B54B62D /* MetricDefinitionEditingSessionTests.swift */; };
 		4E10B2B2731CD9CF3954AF1C /* AIResponsesHTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 983B3DB81B46A969C25607C6 /* AIResponsesHTTPTransport.swift */; };
 		4FD7A83BD8B37B8CC2E128AF /* WorkoutAnalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C48B3D7FECC5AD77374A069 /* WorkoutAnalysisTests.swift */; };
+		54C09BAFD19270DAEC0AB2F4 /* AppLanguageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F5D83A0257B53FBCDE626DA /* AppLanguageSettings.swift */; };
 		5808DA461DFD28A3ABDCBC30 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = ED81CD96367BAE31825CDAF2 /* NIOCore */; };
 		59961FBD951ACEA2E701B378 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = FB906E0C2ADA47FD1AFCD9F4 /* THIRD_PARTY_NOTICES.md */; };
 		5A0A7C3B921FEE013764C467 /* ChatGPTOAuthBoundTokenExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50593D934479F44F58FC3447 /* ChatGPTOAuthBoundTokenExchangeTests.swift */; };
@@ -70,6 +72,7 @@
 		74A98FC8EBEA0ED7DADD2BA4 /* AIWorkoutProposalReviewFormTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87326F08CE3E82EC696E2EAB /* AIWorkoutProposalReviewFormTests.swift */; };
 		76AD19C1F70C0F7C0009A7BB /* ScratchEvidencePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41512EDC0247A89F8F31F3E4 /* ScratchEvidencePolicy.swift */; };
 		76DD4E6F96240CEFAFBD43DA /* AIResponsesRequestBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB6C4495CF259785AE3445BA /* AIResponsesRequestBuilderTests.swift */; };
+		77D98E8E705850533617030E /* AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AC621DBDAA69DC01EC6C91 /* AppLocalization.swift */; };
 		788A6D0F3913888435B01800 /* AIWorkoutChatCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2695B73C40EC38DBFBED8E /* AIWorkoutChatCoordinator.swift */; };
 		7AD4BA35E51CF214284E8585 /* MetricDefinitionEditingV1ScratchSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02CF2836E0B70B22EFFA764A /* MetricDefinitionEditingV1ScratchSafetyTests.swift */; };
 		7B220F4FE0B9311111D73B58 /* Forms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D01079DB1973F4AB20BAA97 /* Forms.swift */; };
@@ -189,6 +192,7 @@
 		44A5E0405F9C6C4D26FBD604 /* ChatGPTOAuthCallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthCallbackTests.swift; sourceTree = "<group>"; };
 		44A8ADC2E422026909659102 /* ChatGPTCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTCredentialStore.swift; sourceTree = "<group>"; };
 		45D9505953694C4931C727E0 /* MetricInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricInput.swift; sourceTree = "<group>"; };
+		46A9E3DDCC6A113FF9766169 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		4C74EB6DD89F689DED4C05C4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4CFBBB615C28F486CE62E3B9 /* AIResponsesStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesStream.swift; sourceTree = "<group>"; };
 		4ED3663FA5F63AF338F59F93 /* AIResponsesHTTPTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIResponsesHTTPTransportTests.swift; sourceTree = "<group>"; };
@@ -220,6 +224,7 @@
 		7D9B7C1F87B4FD28FBE01FAF /* WorkoutReminderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutReminderTests.swift; sourceTree = "<group>"; };
 		7EBD8F7094B118E741F59AB5 /* ChatGPTOAuthNIORuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthNIORuntime.swift; sourceTree = "<group>"; };
 		7F44451865E83541E44195C7 /* MenuRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuRecommendationTests.swift; sourceTree = "<group>"; };
+		7F5D83A0257B53FBCDE626DA /* AppLanguageSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguageSettings.swift; sourceTree = "<group>"; };
 		7F867788B82DEEC45DEFE635 /* ChatGPTOAuthTokenRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthTokenRequest.swift; sourceTree = "<group>"; };
 		7F8B60E5F37F9AC5147FFDEB /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
 		7FF1596660ACAA92398CC08B /* AIWorkoutChatPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutChatPresentation.swift; sourceTree = "<group>"; };
@@ -253,6 +258,7 @@
 		B06D08857D277A936E5A405A /* ChatGPTOAuthAttempt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthAttempt.swift; sourceTree = "<group>"; };
 		B0E0148A2D561EB54BF4E63C /* WorkoutSetAdditionV2RoundTripStaleDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSetAdditionV2RoundTripStaleDraftTests.swift; sourceTree = "<group>"; };
 		B3F932E145ACD47771AF42CF /* AIWorkoutRecordChange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWorkoutRecordChange.swift; sourceTree = "<group>"; };
+		B4AC621DBDAA69DC01EC6C91 /* AppLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLocalization.swift; sourceTree = "<group>"; };
 		B63DFF5A9FDE17D429352999 /* StartupRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupRoute.swift; sourceTree = "<group>"; };
 		B6DE6DA2D6B35AACD4B94C31 /* ChatGPTOAuthLoginFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGPTOAuthLoginFlowTests.swift; sourceTree = "<group>"; };
 		B746F260EB3958DAD3DD3837 /* WorkoutCreationV1StaleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCreationV1StaleTests.swift; sourceTree = "<group>"; };
@@ -448,6 +454,8 @@
 				BA75BE3154B9A775CFCFBE14 /* AIWorkoutProposalReviewForm.swift */,
 				B3F932E145ACD47771AF42CF /* AIWorkoutRecordChange.swift */,
 				2B374487CCE659FAC68D1781 /* AnalysisView.swift */,
+				7F5D83A0257B53FBCDE626DA /* AppLanguageSettings.swift */,
+				B4AC621DBDAA69DC01EC6C91 /* AppLocalization.swift */,
 				4C74EB6DD89F689DED4C05C4 /* Assets.xcassets */,
 				A07D03CEA79E5D959874B606 /* BodyWeight.swift */,
 				797FFCFB06F9CDB18633AFAA /* BodyWeightView.swift */,
@@ -472,6 +480,7 @@
 				709FF4F719245FDFF0A57B81 /* Goal.swift */,
 				35326DC13F212E727C14D943 /* GoalCoachingView.swift */,
 				C5214B4DC4ABC6BFF0B44766 /* GoalsView.swift */,
+				46A9E3DDCC6A113FF9766169 /* Localizable.xcstrings */,
 				7F8B60E5F37F9AC5147FFDEB /* MainView.swift */,
 				9CE6F7CE1B96CFC73101F34A /* MeleteApp.swift */,
 				56086600E4EDB70A7E51EEFF /* MenuRecommendationView.swift */,
@@ -572,6 +581,7 @@
 			knownRegions = (
 				Base,
 				en,
+				ja,
 			);
 			mainGroup = 361BD41A93D158F759476376;
 			minimizedProjectReferenceProxies = 1;
@@ -598,6 +608,7 @@
 			files = (
 				8125A4930C657BB081E6BDFD /* Assets.xcassets in Resources */,
 				3E9F44391453ACDBB5DC510B /* LICENSE in Resources */,
+				13A0E97A49FF47258A507EB7 /* Localizable.xcstrings in Resources */,
 				59961FBD951ACEA2E701B378 /* THIRD_PARTY_NOTICES.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -712,6 +723,8 @@
 				8A618A8C2829A2D951E78C41 /* AIWorkoutProposalReviewForm.swift in Sources */,
 				286363FCDD2B80B3EBE99152 /* AIWorkoutRecordChange.swift in Sources */,
 				05874FBEB87C95DC99763CB0 /* AnalysisView.swift in Sources */,
+				54C09BAFD19270DAEC0AB2F4 /* AppLanguageSettings.swift in Sources */,
+				77D98E8E705850533617030E /* AppLocalization.swift in Sources */,
 				9C594BD368DA14A87B1E5A7A /* BodyWeight.swift in Sources */,
 				F19D8A1E04B1350932177495 /* BodyWeightView.swift in Sources */,
 				D959C67D884EC3534BEEB79B /* ChatGPTConnectionSettings.swift in Sources */,
