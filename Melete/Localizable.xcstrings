@@ -3219,6 +3219,236 @@
         }
       }
     },
+    "goals.quantity.daysPerWeek": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld day per week" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld days per week" } }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": { "stringUnit": { "state": "translated", "value": "週%lld日" } }
+            }
+          }
+        }
+      }
+    },
+    "goals.quantity.months": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "%lld month" } },
+              "other": { "stringUnit": { "state": "translated", "value": "%lld months" } }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": { "stringUnit": { "state": "translated", "value": "%lldか月" } }
+            }
+          }
+        }
+      }
+    },
+    "goals.title.exerciseFallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Exercise goal" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "種目の目標" } }
+      }
+    },
+    "goals.title.exercise": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "%@: %@ %@ or more" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@：%@ %@以上" } }
+      }
+    },
+    "goals.title.exerciseCondition": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": " (%@ %@ or more)" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "（%@ %@以上）" } }
+      }
+    },
+    "goals.title.bodyWeightFallback": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Body weight goal" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "体重の目標" } }
+      }
+    },
+    "goals.title.bodyWeight.decrease": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Reduce body weight to %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "体重を%@まで減らす" } }
+      }
+    },
+    "goals.title.bodyWeight.increase": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Increase body weight to %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "体重を%@まで増やす" } }
+      }
+    },
+    "goals.detail.exerciseBest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Best since creation: %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "作成後の最高：%@" } }
+      }
+    },
+    "goals.detail.exerciseNoRecord": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No records since creation" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "作成後の記録はまだありません" } }
+      }
+    },
+    "goals.detail.weightStarting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Starting weight: %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "開始時：%@" } }
+      }
+    },
+    "goals.detail.weightLatest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Latest since creation: %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "作成後の最新：%@" } }
+      }
+    },
+    "goals.detail.weightNoRecord": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No body weight records since creation" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "作成後の体重の記録はまだありません" } }
+      }
+    },
+    "goals.detail.deadline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Deadline: %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "期限：%@" } }
+      }
+    },
+    "goals.detail.achieved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Achieved: %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "達成：%@" } }
+      }
+    },
+    "goals.title.frequency": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": { "stringUnit": { "state": "translated", "value": "%@運動する" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Exercise %@" } }
+      }
+    },
+    "goals.title.continuation": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を%@続ける" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Exercise %@ for %@" } }
+      }
+    },
+    "goals.quantity.days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "variations": { "plural": {
+          "one": { "stringUnit": { "state": "translated", "value": "%lld day" } },
+          "other": { "stringUnit": { "state": "translated", "value": "%lld days" } }
+        } } },
+        "ja": { "variations": { "plural": {
+          "other": { "stringUnit": { "state": "translated", "value": "%lld日" } }
+        } } }
+      }
+    },
+    "goals.quantity.dayUnit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "variations": { "plural": {
+          "one": { "stringUnit": { "state": "translated", "value": "%lld day" } },
+          "other": { "stringUnit": { "state": "translated", "value": "%lld days" } }
+        } } },
+        "ja": { "variations": { "plural": {
+          "other": { "stringUnit": { "state": "translated", "value": "%lld日" } }
+        } } }
+      }
+    },
+    "goals.quantity.weeks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "variations": { "plural": {
+          "one": { "stringUnit": { "state": "translated", "value": "%lld week" } },
+          "other": { "stringUnit": { "state": "translated", "value": "%lld weeks" } }
+        } } },
+        "ja": { "variations": { "plural": {
+          "other": { "stringUnit": { "state": "translated", "value": "%lld週" } }
+        } } }
+      }
+    },
+    "goals.detail.frequency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This week: %1$lld/%2$@; achieved weeks: %3$lld; current streak: %4$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "今週%1$lld/%2$@　達成した週：%3$lld　連続：%4$@" } }
+      }
+    },
+    "goals.detail.period": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Period: %1$@–%2$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "期間：%1$@〜%2$@" } }
+      }
+    },
+    "goals.detail.continuationProgress": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Achieved weeks: %1$lld/%2$lld; this week: %3$lld/%4$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "達成した週：%1$lld/%2$lld　今週：%3$lld/%4$@" } }
+      }
+    },
+    "goals.detail.continuationProgressWithoutWeek": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Achieved weeks: %1$lld/%2$lld" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "達成した週：%1$lld/%2$lld" } }
+      }
+    },
+    "goals.status.inProgress": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": { "stringUnit": { "state": "translated", "value": "進行中" } },
+        "en": { "stringUnit": { "state": "translated", "value": "In Progress" } }
+      }
+    },
+    "goals.status.achieved": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": { "stringUnit": { "state": "translated", "value": "達成済み" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Achieved" } }
+      }
+    },
+    "goals.status.expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": { "stringUnit": { "state": "translated", "value": "期限切れ" } },
+        "en": { "stringUnit": { "state": "translated", "value": "Expired" } }
+      }
+    },
     "goals.title": {
       "extractionState": "manual",
       "localizations": {
@@ -3304,6 +3534,215 @@
         }
       }
     },
+    "goal.delete.confirm.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標を削除しますか？"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this goal?"
+          }
+        }
+      }
+    },
+    "goal.delete.confirm.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を削除します。運動や体重の記録は削除されません。削除した目標は元に戻せません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete “%@”? Workout and body weight records will not be deleted. This cannot be undone."
+          }
+        }
+      }
+    },
+    "goal.error.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作できませんでした"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not complete the action"
+          }
+        }
+      }
+    },
+    "common.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "goal.delete.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この目標を削除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this goal"
+          }
+        }
+      }
+    },
+    "goal.delete.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を削除"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete “%@”"
+          }
+        }
+      }
+    },
+    "goals.weightUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "体重のデータを開けていないため、体重の目標は判定できません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body weight goals cannot be evaluated because the body weight data could not be opened."
+          }
+        }
+      }
+    },
+    "goals.inProgress": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中の目標"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goals in Progress"
+          }
+        }
+      }
+    },
+    "goals.home.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標はまだありません。サイドバーの「目標」から作れます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No goals yet. Create one from “Goals” in the sidebar."
+          }
+        }
+      }
+    },
+    "goals.home.noneInProgress": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中の目標はありません。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no goals in progress."
+          }
+        }
+      }
+    },
+    "goals.home.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほか%d件"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d more"
+          }
+        }
+      }
+    },
+    "goalForm.create.title": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標を作成"}},"en":{"stringUnit":{"state":"translated","value":"Create Goal"}}}},
+    "goalForm.edit.title": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標を編集"}},"en":{"stringUnit":{"state":"translated","value":"Edit Goal"}}}},
+    "goalForm.description": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標を作った後に入力した記録で、達成したかを判定します。"}},"en":{"stringUnit":{"state":"translated","value":"Achievement is evaluated using records entered after you create the goal."}}}},
+    "goalForm.kind": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"種類"}},"en":{"stringUnit":{"state":"translated","value":"Type"}}}},
+    "goalForm.noExercises": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"記録項目がある種目がありません。先に種目を作成してください。"}},"en":{"stringUnit":{"state":"translated","value":"There are no exercises with recordable metrics. Create an exercise first."}}}},
+    "goalForm.exercise": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"種目"}},"en":{"stringUnit":{"state":"translated","value":"Exercise"}}}},
+    "goalForm.metric": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"項目"}},"en":{"stringUnit":{"state":"translated","value":"Metric"}}}},
+    "goalForm.targetValue": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標の値（以上）"}},"en":{"stringUnit":{"state":"translated","value":"Target value (at least)"}}}},
+    "goalForm.conditionToggle": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"同じセットの別の項目にも条件を付ける"}},"en":{"stringUnit":{"state":"translated","value":"Add a condition for another metric in the same set"}}}},
+    "goalForm.conditionMetric": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"条件の項目"}},"en":{"stringUnit":{"state":"translated","value":"Condition metric"}}}},
+    "goalForm.conditionValue": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"条件の値（以上）"}},"en":{"stringUnit":{"state":"translated","value":"Condition value (at least)"}}}},
+    "goalForm.unitNote": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標を作った時の単位の記録だけを使います（単位を変えた後の値は使わず、換算もしません）。"}},"en":{"stringUnit":{"state":"translated","value":"Only records in the unit used when the goal was created are counted. Values in a later unit are not used or converted."}}}},
+    "goalForm.direction": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"方向"}},"en":{"stringUnit":{"state":"translated","value":"Direction"}}}},
+    "goalForm.targetWeight": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標の体重"}},"en":{"stringUnit":{"state":"translated","value":"Target weight"}}}},
+    "goalForm.startingWeight": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"開始時の体重"}},"en":{"stringUnit":{"state":"translated","value":"Starting weight"}}}},
+    "goalForm.latestRecord": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"最新の記録"}},"en":{"stringUnit":{"state":"translated","value":"Latest record"}}}},
+    "goalForm.noRecord": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"記録なし"}},"en":{"stringUnit":{"state":"translated","value":"No record"}}}},
+    "goalForm.weightDecreaseHint": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標以下の体重を記録したら達成です。"}},"en":{"stringUnit":{"state":"translated","value":"The goal is achieved when you record a weight at or below the target."}}}},
+    "goalForm.weightIncreaseHint": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"目標以上の体重を記録したら達成です。"}},"en":{"stringUnit":{"state":"translated","value":"The goal is achieved when you record a weight at or above the target."}}}},
+    "goalForm.period": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"期間"}},"en":{"stringUnit":{"state":"translated","value":"Period"}}}},
+    "goalForm.continuationHint": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"作成した日が月曜ならその日から、それ以外は次の月曜から数えます。期間のすべての週で運動した日が目標以上なら達成です。最後の週が途中で終わる場合は、期限日までに達成する必要があります。"}},"en":{"stringUnit":{"state":"translated","value":"If created on a Monday, counting starts that day; otherwise it starts the following Monday. The goal is achieved if the workout-day target is met every week in the period. If the final week is partial, the target must be met by the deadline."}}}},
+    "goalForm.deadline": {"extractionState":"manual","localizations":{"ja":{"stringUnit":{"state":"translated","value":"期限"}},"en":{"stringUnit":{"state":"translated","value":"Deadline"}}}},
     "navigation.home": {
       "extractionState": "manual",
       "localizations": {

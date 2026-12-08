@@ -22,19 +22,23 @@ enum GoalText {
     static func title(_ goal: GoalSnapshot) -> String {
         switch goal.kind {
         case .exercise:
-            guard let exercise = goal.exercise else { return "種目の目標" }
-            var text = "\(exercise.exerciseName)：\(exercise.target.name) \(value(exercise.target.scaled, unit: exercise.target.unit))以上"
+            guard let exercise = goal.exercise else { return L10n.string("goals.title.exerciseFallback") }
+            var text = L10n.format("goals.title.exercise", exercise.exerciseName, exercise.target.name, value(exercise.target.scaled, unit: exercise.target.unit))
             if let condition = exercise.condition {
-                text += "（\(condition.name) \(value(condition.scaled, unit: condition.unit))以上）"
+                text += L10n.format("goals.title.exerciseCondition", condition.name, value(condition.scaled, unit: condition.unit))
             }
             return text
         case .bodyWeight:
-            guard let weight = goal.bodyWeight else { return "体重の目標" }
-            return "体重を\(value(weight.targetScaled, unit: BodyWeightInput.unit))まで\(weight.direction.title)"
+            guard let weight = goal.bodyWeight else { return L10n.string("goals.title.bodyWeightFallback") }
+            return L10n.format(weight.direction == .decrease ? "goals.title.bodyWeight.decrease" : "goals.title.bodyWeight.increase", value(weight.targetScaled, unit: BodyWeightInput.unit))
         case .frequency:
-            return "週\(goal.daysPerWeek ?? 1)日運動する"
+            return L10n.format("goals.title.frequency", L10n.format("goals.quantity.daysPerWeek", goal.daysPerWeek ?? 1))
         case .continuation:
-            return "週\(goal.daysPerWeek ?? 1)日を\(goal.months ?? 1)か月続ける"
+            return L10n.format(
+                "goals.title.continuation",
+                L10n.format("goals.quantity.daysPerWeek", goal.daysPerWeek ?? 1),
+                L10n.format("goals.quantity.months", goal.months ?? 1)
+            )
         case nil:
             return "この版では表示できない目標"
         }
@@ -45,41 +49,57 @@ enum GoalText {
         switch goal.kind {
         case .exercise:
             if let best = progress.currentScaled, let exercise = goal.exercise {
-                lines.append("作成後の最高：\(value(best, unit: exercise.target.unit))")
+                lines.append(L10n.format("goals.detail.exerciseBest", value(best, unit: exercise.target.unit)))
             } else {
-                lines.append("作成後の記録はまだありません")
+                lines.append(L10n.string("goals.detail.exerciseNoRecord"))
             }
         case .bodyWeight:
             var parts: [String] = []
-            if let start = goal.bodyWeight?.startScaled { parts.append("開始時：\(value(start, unit: BodyWeightInput.unit))") }
-            parts.append(progress.currentScaled.map { "作成後の最新：\(value($0, unit: BodyWeightInput.unit))" } ?? "作成後の体重の記録はまだありません")
+            if let start = goal.bodyWeight?.startScaled { parts.append(L10n.format("goals.detail.weightStarting", value(start, unit: BodyWeightInput.unit))) }
+            parts.append(progress.currentScaled.map { L10n.format("goals.detail.weightLatest", value($0, unit: BodyWeightInput.unit)) } ?? L10n.string("goals.detail.weightNoRecord"))
             lines.append(parts.joined(separator: "　"))
         case .frequency:
-            lines.append("今週 \(progress.thisWeekDays ?? 0)/\(goal.daysPerWeek ?? 1)日　達成した週 \(progress.achievedWeeks ?? 0)　連続 \(progress.streakWeeks ?? 0)週")
+            let thisWeek = progress.thisWeekDays ?? 0
+            let target = goal.daysPerWeek ?? 1
+            lines.append(L10n.format(
+                "goals.detail.frequency",
+                thisWeek, L10n.format("goals.quantity.dayUnit", target),
+                progress.achievedWeeks ?? 0,
+                L10n.format("goals.quantity.weeks", progress.streakWeeks ?? 0)
+            ))
         case .continuation:
             if let start = goal.startDay, let deadline = goal.deadline {
-                lines.append("期間：\(MainView.displayDay(start))〜\(MainView.displayDay(deadline))")
+                lines.append(L10n.format("goals.detail.period", MainView.displayDay(start), MainView.displayDay(deadline)))
             }
-            var parts = ["達成した週 \(progress.achievedWeeks ?? 0)/\(progress.totalWeeks ?? 0)"]
-            if let thisWeek = progress.thisWeekDays { parts.append("今週 \(thisWeek)/\(goal.daysPerWeek ?? 1)日") }
-            lines.append(parts.joined(separator: "　"))
+            let achieved = progress.achievedWeeks ?? 0
+            let total = progress.totalWeeks ?? 0
+            if let thisWeek = progress.thisWeekDays {
+                lines.append(L10n.format(
+                    "goals.detail.continuationProgress",
+                    achieved, total,
+                    thisWeek,
+                    L10n.format("goals.quantity.dayUnit", goal.daysPerWeek ?? 1)
+                ))
+            } else {
+                lines.append(L10n.format("goals.detail.continuationProgressWithoutWeek", achieved, total))
+            }
         case nil:
             break
         }
         if goal.kind == .exercise || goal.kind == .bodyWeight, let deadline = goal.deadline {
-            lines.append("期限：\(MainView.displayDay(deadline))")
+            lines.append(L10n.format("goals.detail.deadline", MainView.displayDay(deadline)))
         }
         if let achieved = progress.achievedDay {
-            lines.append("達成：\(MainView.displayDay(achieved))")
+            lines.append(L10n.format("goals.detail.achieved", MainView.displayDay(achieved)))
         }
         return lines
     }
 
     static func status(_ status: GoalStatus) -> String {
         switch status {
-        case .inProgress: "進行中"
-        case .achieved: "達成済み"
-        case .expired: "期限切れ"
+        case .inProgress: L10n.string("goals.status.inProgress")
+        case .achieved: L10n.string("goals.status.achieved")
+        case .expired: L10n.string("goals.status.expired")
         }
     }
 }
@@ -123,12 +143,12 @@ struct GoalsView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("目標").font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text("目標を作った後に入力した記録で、達成したかを判定します。").font(.subheadline).foregroundStyle(.secondary)
+                    Text(L10n.string("goals.title")).font(.system(size: 32, weight: .bold, design: .rounded))
+                    Text(L10n.string("goals.description")).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { formRequest = GoalFormRequest(original: nil) } label: {
-                    Label("目標を作成", systemImage: "plus").fontWeight(.semibold)
+                    Label(L10n.string("goals.create"), systemImage: "plus").fontWeight(.semibold)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(GoalStyle.accent)
@@ -136,9 +156,9 @@ struct GoalsView: View {
             }
             if evaluated.isEmpty {
                 ContentUnavailableView {
-                    Label("目標はまだありません", systemImage: "target")
+                    Label(L10n.string("goals.empty"), systemImage: "target")
                 } description: {
-                    Text("「目標を作成」から、種目・体重・運動の頻度・継続の目標を作れます。")
+                    Text(L10n.string("goals.emptyHint"))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -158,7 +178,7 @@ struct GoalsView: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
             if weights == nil {
-                Text("体重のデータを開けていないため、体重の目標は判定できません。")
+                Text(L10n.string("goals.weightUnavailable"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -170,16 +190,16 @@ struct GoalsView: View {
                 save(draft, original: request.original)
             }
         }
-        .alert("操作できませんでした", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+        .alert(L10n.string("goal.error.title"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(L10n.string("common.ok"), role: .cancel) { errorMessage = nil }
         } message: { Text(errorMessage ?? "") }
-        .confirmationDialog("目標を削除しますか？", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }), titleVisibility: .visible) {
-            Button("削除", role: .destructive) { confirmDeletion() }
+        .confirmationDialog(L10n.string("goal.delete.confirm.title"), isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }), titleVisibility: .visible) {
+            Button(L10n.string("common.delete"), role: .destructive) { confirmDeletion() }
                 .accessibilityIdentifier("confirmDeleteGoal")
-            Button("キャンセル", role: .cancel) { pendingDeletion = nil }
+            Button(L10n.string("common.cancel"), role: .cancel) { pendingDeletion = nil }
         } message: {
             if let target = pendingDeletion {
-                Text("「\(GoalText.title(target))」を削除します。運動や体重の記録は削除されません。削除した目標は元に戻せません。")
+                Text(L10n.format("goal.delete.confirm.message", GoalText.title(target)))
             }
         }
     }
@@ -197,13 +217,13 @@ struct GoalsView: View {
             }
             Spacer()
             if item.goal.kind != nil {
-                Button("編集", systemImage: "pencil") { formRequest = GoalFormRequest(original: item.goal) }
+                Button(L10n.string("common.edit"), systemImage: "pencil") { formRequest = GoalFormRequest(original: item.goal) }
                     .accessibilityIdentifier("editGoal_\(item.id.uuidString)")
             }
-            Button(role: .destructive) { pendingDeletion = item.goal } label: { Label("削除", systemImage: "trash") }
+            Button(role: .destructive) { pendingDeletion = item.goal } label: { Label(L10n.string("common.delete"), systemImage: "trash") }
                 .labelStyle(.iconOnly)
-                .help("この目標を削除")
-                .accessibilityLabel("「\(GoalText.title(item.goal))」を削除")
+                .help(L10n.string("goal.delete.help"))
+                .accessibilityLabel(L10n.format("goal.delete.accessibility", GoalText.title(item.goal)))
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("goalRow_\(item.id.uuidString)")
@@ -242,9 +262,9 @@ struct GoalsHomeSummary: View {
     var body: some View {
         let inProgress = EvaluatedGoal.evaluate(goals, workouts: workouts, weights: weights).filter { $0.progress.status == .inProgress }
         VStack(alignment: .leading, spacing: 8) {
-            Label("進行中の目標", systemImage: "target").font(.headline)
+            Label(L10n.string("goals.inProgress"), systemImage: "target").font(.headline)
             if inProgress.isEmpty {
-                Text(goals.isEmpty ? "目標はまだありません。サイドバーの「目標」から作れます。" : "進行中の目標はありません。")
+                Text(L10n.string(goals.isEmpty ? "goals.home.empty" : "goals.home.noneInProgress"))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(inProgress.prefix(3)) { item in
@@ -256,7 +276,7 @@ struct GoalsHomeSummary: View {
                     }
                 }
                 if inProgress.count > 3 {
-                    Text("ほか\(inProgress.count - 3)件").font(.subheadline).foregroundStyle(.secondary)
+                    Text(L10n.format("goals.home.more", inProgress.count - 3)).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
@@ -359,11 +379,11 @@ struct GoalForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(original == nil ? "目標を作成" : "目標を編集").font(.system(.title, design: .rounded).weight(.bold))
-                Text("目標を作った後に入力した記録で、達成したかを判定します。").font(.subheadline).foregroundStyle(.secondary)
+                Text(L10n.string(original == nil ? "goalForm.create.title" : "goalForm.edit.title")).font(.system(.title, design: .rounded).weight(.bold))
+                Text(L10n.string("goalForm.description")).font(.subheadline).foregroundStyle(.secondary)
             }
             Form {
-                Picker("種類", selection: $kind) {
+                Picker(L10n.string("goalForm.kind"), selection: $kind) {
                     ForEach(GoalKind.allCases) { Text($0.title).tag($0) }
                 }
                 .disabled(original != nil)
@@ -379,8 +399,8 @@ struct GoalForm: View {
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("保存") { save() }
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("common.save")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("saveGoalButton")
             }
@@ -400,56 +420,56 @@ struct GoalForm: View {
 
     @ViewBuilder private var exerciseFields: some View {
         if exerciseOptions.isEmpty {
-            Text("記録項目がある種目がありません。先に種目を作成してください。").foregroundStyle(.secondary)
+            Text(L10n.string("goalForm.noExercises")).foregroundStyle(.secondary)
         } else {
-            Picker("種目", selection: $exerciseID) {
+            Picker(L10n.string("goalForm.exercise"), selection: $exerciseID) {
                 ForEach(exerciseOptions) { Text($0.name).tag(Optional($0.id)) }
             }
             .disabled(original != nil)
             .accessibilityIdentifier("goalExercisePicker")
-            Picker("項目", selection: $metricID) {
+            Picker(L10n.string("goalForm.metric"), selection: $metricID) {
                 ForEach(selectedExercise?.metrics ?? []) { Text("\($0.name)（\($0.unit)）").tag(Optional($0.id)) }
             }
             .accessibilityIdentifier("goalMetricPicker")
             HStack {
-                TextField("目標の値（以上）", text: $targetText).accessibilityIdentifier("goalTargetField")
+                TextField(L10n.string("goalForm.targetValue"), text: $targetText).accessibilityIdentifier("goalTargetField")
                 Text(selectedMetric?.unit ?? "").foregroundStyle(.secondary)
             }
-            Toggle("同じセットの別の項目にも条件を付ける", isOn: $usesCondition)
+            Toggle(L10n.string("goalForm.conditionToggle"), isOn: $usesCondition)
                 .disabled(conditionOptions.isEmpty)
                 .onChange(of: usesCondition) { if usesCondition && conditionMetricID == nil { conditionMetricID = conditionOptions.first?.id } }
                 .accessibilityIdentifier("goalConditionToggle")
             if usesCondition {
-                Picker("条件の項目", selection: $conditionMetricID) {
+                Picker(L10n.string("goalForm.conditionMetric"), selection: $conditionMetricID) {
                     ForEach(conditionOptions) { Text("\($0.name)（\($0.unit)）").tag(Optional($0.id)) }
                 }
                 HStack {
-                    TextField("条件の値（以上）", text: $conditionText).accessibilityIdentifier("goalConditionField")
+                    TextField(L10n.string("goalForm.conditionValue"), text: $conditionText).accessibilityIdentifier("goalConditionField")
                     Text(selectedCondition?.unit ?? "").foregroundStyle(.secondary)
                 }
                 Text("例：重量100kg以上で、同じセットの回数が1回以上").font(.caption).foregroundStyle(.secondary)
             }
             deadlinePicker
-            Text("目標を作った時の単位の記録だけを使います（単位を変えた後の値は使わず、換算もしません）。")
+            Text(L10n.string("goalForm.unitNote"))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder private var bodyWeightFields: some View {
-        Picker("方向", selection: $weightDirection) {
+        Picker(L10n.string("goalForm.direction"), selection: $weightDirection) {
             ForEach(BodyWeightGoalDirection.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("goalWeightDirectionPicker")
         HStack {
-            TextField("目標の体重", text: $weightText).accessibilityIdentifier("goalWeightField")
+            TextField(L10n.string("goalForm.targetWeight"), text: $weightText).accessibilityIdentifier("goalWeightField")
             Text(BodyWeightInput.unit).foregroundStyle(.secondary)
         }
         if original == nil {
-            LabeledContent("開始時の体重", value: latestWeight.map { "\(BodyWeightInput.formatted($0))\(BodyWeightInput.unit)（最新の記録）" } ?? "記録なし")
+            LabeledContent(L10n.string("goalForm.startingWeight"), value: latestWeight.map { "\(BodyWeightInput.formatted($0))\(BodyWeightInput.unit)（\(L10n.string("goalForm.latestRecord"))）" } ?? L10n.string("goalForm.noRecord"))
         }
         deadlinePicker
-        Text(weightDirection == .decrease ? "目標以下の体重を記録したら達成です。" : "目標以上の体重を記録したら達成です。")
+        Text(L10n.string(weightDirection == .decrease ? "goalForm.weightDecreaseHint" : "goalForm.weightIncreaseHint"))
             .font(.caption).foregroundStyle(.secondary)
     }
 
@@ -466,9 +486,9 @@ struct GoalForm: View {
         Stepper("\(months)か月", value: $months, in: GoalWriting.allowedMonths)
             .accessibilityIdentifier("goalMonthsStepper")
         if let period = continuationPeriod {
-            LabeledContent("期間", value: "\(MainView.displayDay(period.start))〜\(MainView.displayDay(period.deadline))")
+            LabeledContent(L10n.string("goalForm.period"), value: "\(MainView.displayDay(period.start))〜\(MainView.displayDay(period.deadline))")
         }
-        Text("作成した日が月曜ならその日から、それ以外は次の月曜から数えます。期間のすべての週で運動した日が目標以上なら達成です。最後の週が途中で終わる場合は、期限日までに達成する必要があります。")
+        Text(L10n.string("goalForm.continuationHint"))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -479,7 +499,7 @@ struct GoalForm: View {
     }
 
     private var deadlinePicker: some View {
-        DatePicker("期限", selection: $deadline, in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
+        DatePicker(L10n.string("goalForm.deadline"), selection: $deadline, in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
             .accessibilityIdentifier("goalDeadlinePicker")
     }
 
