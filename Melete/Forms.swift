@@ -32,36 +32,36 @@ struct ExerciseForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            formHeading(eyebrow: "", title: "種目を作成", subtitle: "記録する数値項目を設定します。")
+            formHeading(eyebrow: "", title: L10n.string("form.exercise.create.title"), subtitle: L10n.string("form.exercise.create.subtitle"))
             Form {
-                Section("基本情報") {
-                    TextField("種目名", text: $name).accessibilityIdentifier("exerciseNameField")
+                Section(L10n.string("form.section.basicInfo")) {
+                    TextField(L10n.string("form.exercise.name"), text: $name).accessibilityIdentifier("exerciseNameField")
                 }
-                Section("記録項目") {
+                Section(L10n.string("form.section.metrics")) {
                     ForEach($metrics) { $metric in
                         VStack(alignment: .leading, spacing: 8) {
-                            TextField("項目名（例: 重量）", text: $metric.name).accessibilityIdentifier("metricNameField\(metrics.firstIndex(where: { $0.id == metric.id }) ?? 0)")
+                            TextField(L10n.string("form.metric.name.placeholder"), text: $metric.name).accessibilityIdentifier("metricNameField\(metrics.firstIndex(where: { $0.id == metric.id }) ?? 0)")
                             HStack {
-                                TextField("単位（例: kg）", text: $metric.unit).accessibilityIdentifier("metricUnitField\(metrics.firstIndex(where: { $0.id == metric.id }) ?? 0)").frame(maxWidth: 150)
-                                Picker("形式", selection: $metric.allowsDecimal) {
-                                    Text("整数").tag(false)
-                                    Text("小数（第3位まで）").tag(true)
+                                TextField(L10n.string("form.metric.unit.placeholder"), text: $metric.unit).accessibilityIdentifier("metricUnitField\(metrics.firstIndex(where: { $0.id == metric.id }) ?? 0)").frame(maxWidth: 150)
+                                Picker(L10n.string("form.metric.format"), selection: $metric.allowsDecimal) {
+                                    Text(L10n.string("form.metric.format.integer")).tag(false)
+                                    Text(L10n.string("form.metric.format.decimal")).tag(true)
                                 }.accessibilityIdentifier("metricFormatPicker\(metrics.firstIndex(where: { $0.id == metric.id }) ?? 0)").frame(maxWidth: 210)
-                                Toggle("必須", isOn: $metric.isRequired).toggleStyle(.checkbox)
+                                Toggle(L10n.string("form.metric.required"), isOn: $metric.isRequired).toggleStyle(.checkbox)
                             }
                         }.padding(.vertical, 4)
                     }
-                    Button("項目を追加", systemImage: "plus") { metrics.append(MetricDraft()) }
+                    Button(L10n.string("form.metric.add"), systemImage: "plus") { metrics.append(MetricDraft()) }
                     if metrics.count > 1 {
-                        Button("最後の項目を削除", role: .destructive) { metrics.removeLast() }
+                        Button(L10n.string("form.metric.removeLast"), role: .destructive) { metrics.removeLast() }
                     }
                 }
             }
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("作成") {
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("form.exercise.create.action")) {
                     let cleanedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     let cleanedMetrics = metrics.map { draft -> MetricDraft in
                         var result = draft
@@ -72,7 +72,7 @@ struct ExerciseForm: View {
                     guard !cleanedName.isEmpty, !cleanedMetrics.isEmpty,
                           cleanedMetrics.allSatisfy({ !$0.name.isEmpty && !$0.unit.isEmpty }),
                           Set(cleanedMetrics.map { $0.name.lowercased() }).count == cleanedMetrics.count else {
-                        validationError = "種目名・項目名・単位を入力してください。項目名は重複できません。"
+                        validationError = L10n.string("form.exercise.validation.requiredUnique")
                         return
                     }
                     // 成功時だけ閉じ、失敗時は入力を残したままエラーを表示して再試行できるようにする。
@@ -100,20 +100,20 @@ struct ExerciseNameEditForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("種目名を編集").font(.system(.title, design: .rounded).weight(.bold))
-                Text("過去の運動記録には、記録当時の種目名が残ります。")
+                Text(L10n.string("form.exercise.edit.title")).font(.system(.title, design: .rounded).weight(.bold))
+                Text(L10n.string("form.exercise.edit.subtitle"))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Form {
-                Section("基本情報") {
-                    TextField("種目名", text: $name).accessibilityIdentifier("editExerciseNameField")
+                Section(L10n.string("form.section.basicInfo")) {
+                    TextField(L10n.string("form.exercise.name"), text: $name).accessibilityIdentifier("editExerciseNameField")
                 }
             }
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("保存") {
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("common.save")) {
                     guard let cleaned = ExerciseNameEditing.validatedName(name) else {
                         validationError = ExerciseNameEditError.emptyName.localizedDescription
                         return
@@ -149,45 +149,45 @@ struct MetricDefinitionEditForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("記録項目を管理").font(.system(.title, design: .rounded).weight(.bold))
+                Text(L10n.string("form.metric.manage.title")).font(.system(.title, design: .rounded).weight(.bold))
                 Text(allowsExistingDefinitionEditing
-                     ? "\(exercise.name)の項目定義を編集できます。過去の記録は記録当時の名前・単位・入力条件・値を保持します。"
-                     : "\(exercise.name)の項目を追加し、入力欄で使うかを選びます。過去の記録は変更されません。")
+                     ? L10n.format("form.metric.manage.edit.subtitle", exercise.name)
+                     : L10n.format("form.metric.manage.add.subtitle", exercise.name))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Form {
-                Section("項目一覧") {
+                Section(L10n.string("form.metric.list")) {
                     ForEach($metrics) { $metric in
                         VStack(alignment: .leading, spacing: 8) {
                             if metric.original == nil || allowsExistingDefinitionEditing {
-                                TextField("項目名（例: 重量）", text: $metric.name)
+                                TextField(L10n.string("form.metric.name.placeholder"), text: $metric.name)
                                     .accessibilityIdentifier("metricDefinitionName_\(metric.id.uuidString)")
                                 HStack {
-                                    TextField("単位（例: kg）", text: $metric.unit)
+                                    TextField(L10n.string("form.metric.unit.placeholder"), text: $metric.unit)
                                         .accessibilityIdentifier("metricDefinitionUnit_\(metric.id.uuidString)")
                                         .frame(maxWidth: 130)
-                                    Picker("形式", selection: $metric.allowsDecimal) {
-                                        Text("整数").tag(false)
-                                        Text("小数（第3位まで）").tag(true)
+                                    Picker(L10n.string("form.metric.format"), selection: $metric.allowsDecimal) {
+                                        Text(L10n.string("form.metric.format.integer")).tag(false)
+                                        Text(L10n.string("form.metric.format.decimal")).tag(true)
                                     }
                                     .accessibilityIdentifier("metricDefinitionFormat_\(metric.id.uuidString)")
                                     .frame(maxWidth: 200)
-                                    Toggle("必須", isOn: $metric.isRequired)
+                                    Toggle(L10n.string("form.metric.required"), isOn: $metric.isRequired)
                                         .accessibilityIdentifier("metricDefinitionRequired_\(metric.id.uuidString)")
                                         .toggleStyle(.checkbox)
                                 }
                             } else {
-                                Text("\(metric.name)（\(metric.unit)）・\(metric.allowsDecimal ? "小数" : "整数")・\(metric.isRequired ? "必須" : "任意")")
+                                Text(L10n.format("form.metric.summary", metric.name, metric.unit, L10n.string(metric.allowsDecimal ? "form.metric.format.decimalShort" : "form.metric.format.integer"), L10n.string(metric.isRequired ? "form.metric.required" : "form.metric.optional")))
                                     .font(.subheadline.weight(.medium))
                                     .accessibilityIdentifier("metricDefinitionSummary_\(metric.id.uuidString)")
                             }
-                            Toggle(metric.isActive ? "入力欄で使用中" : "入力欄から外しています", isOn: $metric.isActive)
+                            Toggle(L10n.string(metric.isActive ? "form.metric.active" : "form.metric.inactive"), isOn: $metric.isActive)
                                 .accessibilityIdentifier("metricDefinitionActive_\(metric.id.uuidString)")
                                 .toggleStyle(.switch)
                             // 未保存の追加行だけに取消ボタンを出す。保存済み項目は削除できない。
                             if metric.original == nil {
                                 let draftID = metric.id
-                                Button("追加を取り消す", systemImage: "minus.circle") {
+                                Button(L10n.string("form.metric.cancelAdd"), systemImage: "minus.circle") {
                                     metrics = MetricDefinitionEditing.removeUnsavedDraft(id: draftID, from: metrics)
                                 }
                                 .accessibilityIdentifier("cancelMetricDefinitionDraft_\(draftID.uuidString)")
@@ -195,7 +195,7 @@ struct MetricDefinitionEditForm: View {
                         }
                         .padding(.vertical, 5)
                     }
-                    Button("項目を追加", systemImage: "plus") {
+                    Button(L10n.string("form.metric.add"), systemImage: "plus") {
                         metrics.append(MetricDefinitionDraft(name: "", unit: "", allowsDecimal: false, isRequired: true))
                     }
                     .accessibilityIdentifier("addMetricDefinitionButton")
@@ -204,8 +204,8 @@ struct MetricDefinitionEditForm: View {
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("保存") {
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("common.save")) {
                     if let error = onSave(metrics) { validationError = error } else { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -358,23 +358,23 @@ struct WorkoutForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            formHeading(eyebrow: "", title: "運動を追加", subtitle: "日付、種目、セットごとの数値を入力します。")
+            formHeading(eyebrow: "", title: L10n.string("form.workout.create.title"), subtitle: L10n.string("form.workout.create.subtitle"))
             Form {
-                DatePicker("運動日", selection: $day, in: ...Date.now, displayedComponents: .date)
-                Section("種目") {
+                DatePicker(L10n.string("form.workout.day"), selection: $day, in: ...Date.now, displayedComponents: .date)
+                Section(L10n.string("form.workout.exercises")) {
                     if entries.isEmpty {
-                        Text("まだ種目を追加していません。").foregroundStyle(.secondary)
+                        Text(L10n.string("form.workout.noExercises")).foregroundStyle(.secondary)
                     }
                     ForEach($entries) { $entry in
                         entryEditor(entry: $entry)
                     }
                     if !exercises.isEmpty {
                         HStack {
-                            Picker("種目を選択", selection: $selectedExerciseID) {
-                                Text("選択してください").tag(UUID?.none)
+                            Picker(L10n.string("form.workout.selectExercise"), selection: $selectedExerciseID) {
+                                Text(L10n.string("common.selectPrompt")).tag(UUID?.none)
                                 ForEach(exercises) { exercise in Text(exercise.name).tag(Optional(exercise.id)) }
                             }.accessibilityIdentifier("exercisePicker")
-                            Button("追加") { addSelectedExercise() }.disabled(selectedExerciseID == nil).accessibilityIdentifier("addExerciseToWorkoutButton")
+                            Button(L10n.string("common.add")) { addSelectedExercise() }.disabled(selectedExerciseID == nil).accessibilityIdentifier("addExerciseToWorkoutButton")
                         }
                     }
                 }
@@ -382,8 +382,8 @@ struct WorkoutForm: View {
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("保存") { save() }.keyboardShortcut(.defaultAction).disabled(entries.isEmpty)
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("common.save")) { save() }.keyboardShortcut(.defaultAction).disabled(entries.isEmpty)
                     .accessibilityIdentifier("saveWorkoutButton")
             }
         }.padding(26).frame(minWidth: 620, idealWidth: 680, minHeight: 600, idealHeight: 700)
@@ -397,7 +397,7 @@ struct WorkoutForm: View {
             HStack {
                 Text(entry.wrappedValue.exerciseName).font(.headline)
                 Spacer()
-                Button("種目を外す", role: .destructive) {
+                Button(L10n.string("form.workout.removeExercise"), role: .destructive) {
                     entries.removeAll { $0.id == entry.wrappedValue.id }
                 }
             }
@@ -405,20 +405,20 @@ struct WorkoutForm: View {
                 let setIndex = entry.wrappedValue.sets.firstIndex(where: { $0.id == set.id }) ?? 0
                 VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("セット \(setIndex + 1)").font(.headline)
+                            Text(L10n.format("form.workout.setNumber", setIndex + 1)).font(.headline)
                         Spacer()
-                        Button("複製") { WorkoutSetDraftEditing.duplicate(entryID: entry.wrappedValue.id, setID: set.id, in: &entries) }
-                            .accessibilityLabel("\(entry.wrappedValue.exercise.name)・セット\(setIndex + 1)を複製")
+                        Button(L10n.string("common.duplicate")) { WorkoutSetDraftEditing.duplicate(entryID: entry.wrappedValue.id, setID: set.id, in: &entries) }
+                            .accessibilityLabel(L10n.format("form.workout.duplicateSet.accessibility", entry.wrappedValue.exercise.name, setIndex + 1))
                             .accessibilityIdentifier("duplicateSet_\(set.id.uuidString)")
                         if entry.wrappedValue.sets.count > 1 {
-                            Button("削除", role: .destructive) { WorkoutSetDraftEditing.remove(entryID: entry.wrappedValue.id, setID: set.id, from: &entries) }
+                            Button(L10n.string("common.delete"), role: .destructive) { WorkoutSetDraftEditing.remove(entryID: entry.wrappedValue.id, setID: set.id, from: &entries) }
                         }
                     }
                     ForEach(metrics, id: \.id) { metric in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text("\(metric.name)（\(metric.unit)）\(metric.isRequired ? "*" : "" )")
+                            Text(L10n.format("form.workout.metric.label", metric.name, metric.unit, metric.isRequired ? "*" : ""))
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            TextField(metric.allowsDecimal ? "0.000まで" : "0以上の整数", text: valueBinding(entry: entry, setID: set.id, metric: metric.id))
+                            TextField(L10n.string(metric.allowsDecimal ? "form.workout.value.decimal" : "form.workout.value.integer"), text: valueBinding(entry: entry, setID: set.id, metric: metric.id))
                                 .frame(minWidth: 100, maxWidth: 180)
                                 .textFieldStyle(.roundedBorder)
                                 .accessibilityIdentifier("set\(setIndex + 1)_metric_\(metric.name)")
@@ -430,7 +430,7 @@ struct WorkoutForm: View {
                     Rectangle().fill(.primary.opacity(0.12)).frame(height: 1)
                 }
             }
-            Button("セットを追加", systemImage: "plus") { entry.wrappedValue.sets.append(WorkoutSetDraft()) }.accessibilityIdentifier("addSetButton")
+            Button(L10n.string("form.workout.addSet"), systemImage: "plus") { entry.wrappedValue.sets.append(WorkoutSetDraft()) }.accessibilityIdentifier("addSetButton")
         }.padding(.vertical, 8)
     }
 
@@ -454,7 +454,7 @@ struct WorkoutForm: View {
 
     private func save() {
         let calendar = Calendar.current
-        guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now) else { validationError = "運動日は今日以前の日付を選択してください。"; return }
+        guard calendar.startOfDay(for: day) <= calendar.startOfDay(for: .now) else { validationError = L10n.string("form.workout.validation.dayNotFuture"); return }
         let validatedEntries: [WorkoutEntryDraft]
         switch WorkoutSetDraftEditing.validatedEntries(entries) {
         case .failure(let error): validationError = error.message; return
@@ -519,23 +519,23 @@ struct WorkoutValueEditForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("記録を編集").font(.system(.title, design: .rounded).weight(.bold))
-                Text("日付と既存値を編集し、有効な種目にはセットを追加できます。アーカイブ済み種目には追加できません。")
+                Text(L10n.string("form.workout.edit.title")).font(.system(.title, design: .rounded).weight(.bold))
+                Text(L10n.string("form.workout.edit.subtitle"))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Form {
-                DatePicker("運動日", selection: $day, in: ...Date.now, displayedComponents: .date)
+                DatePicker(L10n.string("form.workout.day"), selection: $day, in: ...Date.now, displayedComponents: .date)
                     .disabled(WorkoutValueEditing.date(from: workout.day) == nil)
                 ForEach(workout.records.sorted { $0.sortOrder < $1.sortOrder }) { record in
                     Section(record.exerciseName) {
-                        Button("この種目記録を削除", role: .destructive) {
+                        Button(L10n.string("form.workout.deleteRecord"), role: .destructive) {
                             do { pendingRecordDeletion = try captureRecordDeletionTarget(workout, record) }
                             catch { validationError = error.localizedDescription }
                         }
                         ForEach(record.sets.sorted { $0.sortOrder < $1.sortOrder }) { set in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("セット \(set.sortOrder)").font(.headline)
-                                Button("このセットを削除", role: .destructive) {
+                                Text(L10n.format("form.workout.setNumber", set.sortOrder)).font(.headline)
+                                Button(L10n.string("form.workout.deleteSet"), role: .destructive) {
                                     do { pendingSetDeletion = try captureSetDeletionTarget(workout, record, set) }
                                     catch { validationError = error.localizedDescription }
                                 }
@@ -544,12 +544,12 @@ struct WorkoutValueEditForm: View {
                                     set.values.contains { $0.id == drafts[index].valueID }
                                 }, id: \.self) { index in
                                     HStack {
-                                        Text("\(drafts[index].name)（\(drafts[index].unit)）\(drafts[index].isRequired ? "*" : "")")
+                                        Text(L10n.format("form.workout.metric.label", drafts[index].name, drafts[index].unit, drafts[index].isRequired ? "*" : ""))
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                        TextField(drafts[index].allowsDecimal ? "小数第3位まで" : "0以上の整数", text: $drafts[index].text)
+                                        TextField(L10n.string(drafts[index].allowsDecimal ? "form.workout.value.decimal" : "form.workout.value.integer"), text: $drafts[index].text)
                                             .frame(minWidth: 100, maxWidth: 180)
                                             .textFieldStyle(.roundedBorder)
-                                            .accessibilityLabel("\(drafts[index].name)（\(drafts[index].unit)）\(drafts[index].isRequired ? "必須" : "任意")")
+                                            .accessibilityLabel(L10n.format("form.workout.metric.accessibility", drafts[index].name, drafts[index].unit, L10n.string(drafts[index].isRequired ? "form.metric.required" : "form.metric.optional")))
                                             .accessibilityIdentifier("edit_set\(set.sortOrder)_metric_\(drafts[index].name)")
                                     }
                                 }
@@ -559,39 +559,39 @@ struct WorkoutValueEditForm: View {
                         ForEach(additions.items.filter { $0.recordID == record.id }) { addition in
                             VStack(alignment: .leading, spacing: 8) {
                                 let additionIndex = additions.items.filter { $0.recordID == record.id }.firstIndex(where: { $0.id == addition.id }) ?? 0
-                                Text("追加セット \(additionIndex + 1)（未保存）").font(.headline)
+                                Text(L10n.format("form.workout.addedSet.unsaved", additionIndex + 1)).font(.headline)
                                 if addition.metrics.isEmpty {
-                                    Text("有効な項目がないため、この種目にはセットを追加できません。")
+                                    Text(L10n.string("form.workout.noActiveMetrics.short"))
                                         .foregroundStyle(.red)
                                 }
                                 ForEach(addition.metrics, id: \.id) { metric in
                                     HStack {
-                                        Text("\(metric.name)（\(metric.unit)）\(metric.isRequired ? "*" : "")")
+                                        Text(L10n.format("form.workout.metric.label", metric.name, metric.unit, metric.isRequired ? "*" : ""))
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                        TextField(metric.allowsDecimal ? "小数第3位まで" : "0以上の整数", text: additionBinding(draftID: addition.id, metric: metric))
+                                        TextField(L10n.string(metric.allowsDecimal ? "form.workout.value.decimal" : "form.workout.value.integer"), text: additionBinding(draftID: addition.id, metric: metric))
                                             .frame(minWidth: 100, maxWidth: 180).textFieldStyle(.roundedBorder)
                                             .accessibilityIdentifier("addedSetMetric_\(addition.id.uuidString)_\(metric.id.uuidString)")
                                     }
                                 }
-                                Button("追加を取り消す", role: .destructive) {
+                                Button(L10n.string("form.workout.cancelAddition"), role: .destructive) {
                                     additions.cancel(id: addition.id)
                                 }
                                 if exercises.contains(where: { $0.id == record.exerciseID && !$0.isArchived }) {
-                                    Button("複製") { additions.duplicate(id: addition.id) }
-                                        .accessibilityLabel("追加セット \(additionIndex + 1)を複製")
+                                    Button(L10n.string("common.duplicate")) { additions.duplicate(id: addition.id) }
+                                        .accessibilityLabel(L10n.format("form.workout.duplicateAddedSet.accessibility", additionIndex + 1))
                                         .accessibilityIdentifier("duplicateAdditionSet_\(addition.id.uuidString)")
                                 }
                             }.padding(.vertical, 4)
                         }
                         if let exercise = exercises.first(where: { $0.id == record.exerciseID && !$0.isArchived }) {
                             if exercise.metrics.contains(where: \.isActive) {
-                                Button("セットを追加", systemImage: "plus") {
+                                Button(L10n.string("form.workout.addSet"), systemImage: "plus") {
                                     do { if let draft = try makeAdditionDraft(record, exercise) { additions.append(draft) } }
                                     catch { validationError = error.localizedDescription }
                                 }
                                 .accessibilityIdentifier("addWorkoutSet_\(record.id.uuidString)")
                             } else {
-                                Text("有効な項目がないため、この種目にセットを追加できません。項目を復帰してから再度お試しください。")
+                                Text(L10n.string("form.workout.noActiveMetrics.restore"))
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
@@ -601,8 +601,8 @@ struct WorkoutValueEditForm: View {
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("保存") { save() }
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("common.save")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("saveWorkoutEditsButton")
                     .disabled(WorkoutValueEditing.date(from: workout.day) == nil)
@@ -611,25 +611,25 @@ struct WorkoutValueEditForm: View {
         .padding(26)
         .frame(minWidth: 620, idealWidth: 680, minHeight: 500, idealHeight: 620)
         .tint(FormStyle.accent)
-        .confirmationDialog("セットを削除しますか？", isPresented: Binding(get: { pendingSetDeletion != nil }, set: { if !$0 { pendingSetDeletion = nil } }), titleVisibility: .visible) {
-            Button("このセットを削除", role: .destructive) { confirmSetDeletion() }
+        .confirmationDialog(L10n.string("form.workout.confirmDeleteSet.title"), isPresented: Binding(get: { pendingSetDeletion != nil }, set: { if !$0 { pendingSetDeletion = nil } }), titleVisibility: .visible) {
+            Button(L10n.string("form.workout.deleteSet"), role: .destructive) { confirmSetDeletion() }
                 .accessibilityIdentifier("confirmDeleteWorkoutSet_\(pendingSetDeletion?.setID.uuidString ?? "none")")
-            Button("キャンセル", role: .cancel) { pendingSetDeletion = nil }
+            Button(L10n.string("common.cancel"), role: .cancel) { pendingSetDeletion = nil }
         } message: {
             if let target = pendingSetDeletion {
                 let record = target.recordSnapshot
                 let set = record.sets.first { $0.id == target.setID }
-                Text("対象日: \(target.workoutDay)\n種目: \(record.exerciseName)\nセット \(set?.sortOrder ?? 0): \(set.map(Self.valueSummary) ?? "値なし")\n\(record.sets.count == 1 ? "最後のセットのため種目記録も削除されます。" : "他のセットは残ります。")\n\(target.workoutRecords.count == 1 && record.sets.count == 1 ? "最後の種目記録のためWorkout全体も削除されます。" : "Workoutと他の種目記録は残ります。")\n削除後は元に戻せません。")
+                Text(L10n.format("form.workout.confirmDeleteSet.message", target.workoutDay, record.exerciseName, set?.sortOrder ?? 0, set.map(Self.valueSummary) ?? L10n.string("form.workout.noValues"), L10n.string(record.sets.count == 1 ? "form.workout.deleteSet.lastSetEffect" : "form.workout.deleteSet.otherSetsRemain"), L10n.string(target.workoutRecords.count == 1 && record.sets.count == 1 ? "form.workout.deleteSet.lastRecordEffect" : "form.workout.deleteSet.workoutRemains"), L10n.string("form.workout.deletion.irreversible")))
             }
         }
-        .confirmationDialog("種目記録を削除しますか？", isPresented: Binding(get: { pendingRecordDeletion != nil }, set: { if !$0 { pendingRecordDeletion = nil } }), titleVisibility: .visible) {
-            Button("この種目記録を削除", role: .destructive) { confirmRecordDeletion() }
+        .confirmationDialog(L10n.string("form.workout.confirmDeleteRecord.title"), isPresented: Binding(get: { pendingRecordDeletion != nil }, set: { if !$0 { pendingRecordDeletion = nil } }), titleVisibility: .visible) {
+            Button(L10n.string("form.workout.deleteRecord"), role: .destructive) { confirmRecordDeletion() }
                 .accessibilityIdentifier("confirmDeleteWorkoutRecord_\(pendingRecordDeletion?.record.id.uuidString ?? "none")")
-            Button("キャンセル", role: .cancel) { pendingRecordDeletion = nil }
+            Button(L10n.string("common.cancel"), role: .cancel) { pendingRecordDeletion = nil }
         } message: {
             if let target = pendingRecordDeletion {
                 let record = target.record
-                Text("対象日: \(target.workoutDay)\n種目: \(record.exerciseName)\nセット数: \(record.sets.count)\n\(record.sets.sorted { $0.sortOrder < $1.sortOrder }.map { "セット \($0.sortOrder): \(Self.valueSummary($0))" }.joined(separator: "\n"))\n\(target.workoutRecords.count == 1 ? "最後の種目記録のためWorkout全体も削除されます。" : "他の種目記録とWorkoutは残ります。")\n削除後は元に戻せません。")
+                Text(L10n.format("form.workout.confirmDeleteRecord.message", target.workoutDay, record.exerciseName, record.sets.count, record.sets.sorted { $0.sortOrder < $1.sortOrder }.map { L10n.format("form.workout.setValueSummary", $0.sortOrder, Self.valueSummary($0)) }.joined(separator: "\n"), L10n.string(target.workoutRecords.count == 1 ? "form.workout.deleteRecord.lastEffect" : "form.workout.deleteRecord.otherRecordsRemain"), L10n.string("form.workout.deletion.irreversible")))
             }
         }
     }
@@ -658,7 +658,7 @@ struct WorkoutValueEditForm: View {
         let originalDrafts = WorkoutValueEditing.drafts(for: workout)
         guard let originalDay = WorkoutValueEditing.date(from: workout.day),
               WorkoutValueEditing.deletionDraftsAreClean(drafts, originalDrafts: originalDrafts, day: day, originalDay: originalDay, additions: additions.items) else {
-            validationError = "日付・数値・追加セットに未保存の入力があります。保存または取り消してから削除してください。"
+            validationError = L10n.string("form.workout.validation.unsavedBeforeDelete")
             return
         }
         if let error = onDeleteSet(target) { validationError = error }
@@ -671,7 +671,7 @@ struct WorkoutValueEditForm: View {
         let originalDrafts = WorkoutValueEditing.drafts(for: workout)
         guard let originalDay = WorkoutValueEditing.date(from: workout.day),
               WorkoutValueEditing.deletionDraftsAreClean(drafts, originalDrafts: originalDrafts, day: day, originalDay: originalDay, additions: additions.items) else {
-            validationError = "日付・数値・追加セットに未保存の入力があります。保存または取り消してから削除してください。"
+            validationError = L10n.string("form.workout.validation.unsavedBeforeDelete")
             return
         }
         if let error = onDeleteRecord(target) { validationError = error } else { dismiss() }
@@ -679,10 +679,10 @@ struct WorkoutValueEditForm: View {
 
     private static func valueSummary(_ set: WorkoutSetSnapshot) -> String {
         let summary = set.values.map { value in
-            let amount = value.scaledValue.map { NSDecimalNumber(decimal: Decimal($0) / Decimal(1000)).stringValue } ?? "未入力"
-            return "\(value.name): \(amount)\(value.unit)"
-        }.joined(separator: "、")
-        return summary.isEmpty ? "値なし" : summary
+            let amount = value.scaledValue.map { NSDecimalNumber(decimal: Decimal($0) / Decimal(1000)).stringValue } ?? L10n.string("form.workout.value.unentered")
+            return L10n.format("form.workout.valueSummary", value.name, amount, value.unit)
+        }.joined(separator: L10n.string("form.workout.valueSummary.separator"))
+        return summary.isEmpty ? L10n.string("form.workout.noValues") : summary
     }
 
     private func additionBinding(draftID: UUID, metric: WorkoutSetMetricDraft) -> Binding<String> {
