@@ -74,6 +74,9 @@ private enum AIReviewFormStyle {
     let context: ModelContext
     // 保存先などの補足（デモでは保存先がデモ用メモリだけであることを示す）。nilなら表示しない
     var notice: String? = nil
+    // シートではなく画面の中（メニューバーのパネル）に置くときに渡す。保存・キャンセルが確定したら dismiss の代わりに呼ぶ。
+    // パネルの中で dismiss を呼ぶと、パネル自体が閉じるおそれがあるため
+    var onFinish: (() -> Void)? = nil
     @State private var actionError: String?
     // 保存またはキャンセルが確定した後は、閉じ終わるまで一切の操作を受け付けない
     @State private var isFinished = false
@@ -147,9 +150,10 @@ private enum AIReviewFormStyle {
                     .accessibilityIdentifier("approveAIProposalButton")
             }
         }
-        .padding(26)
-        // 高さは画面に合わせて縮められるようにする（内容はスクロールで見る）
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 360, idealHeight: 640)
+        .padding(onFinish == nil ? 26 : 12)
+        // 高さは画面に合わせて縮められるようにする（内容はスクロールで見る）。パネルの中に置くときは幅を狭くする
+        .frame(minWidth: onFinish == nil ? 620 : 360, idealWidth: onFinish == nil ? 680 : 400,
+               minHeight: onFinish == nil ? 360 : 300, idealHeight: onFinish == nil ? 640 : 420)
         .tint(AIReviewFormStyle.accent)
         // 承認・キャンセル以外の方法で閉じないようにする（閉じても保存はしないが、確認中のまま画面だけ消えるのを避ける）
         .interactiveDismissDisabled()
@@ -167,7 +171,7 @@ private enum AIReviewFormStyle {
         switch review.state {
         case .saved, .cancelled:
             isFinished = true
-            dismiss()
+            close()
         case .pending, .saving:
             break
         }
@@ -398,9 +402,18 @@ private enum AIReviewFormStyle {
         switch outcome {
         case .saved, .closed:
             isFinished = true
-            dismiss()
+            close()
         case let .failed(message):
             actionError = message
+        }
+    }
+
+    // シートなら閉じる。画面の中に置いているときは、置いた側に知らせる
+    private func close() {
+        if let onFinish {
+            onFinish()
+        } else {
+            dismiss()
         }
     }
 }

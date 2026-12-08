@@ -65,6 +65,8 @@ The AI connection uses [Sign in with ChatGPT](https://developers.openai.com/cook
 
 The microphone button next to the chat input starts macOS dictation in the input field, the same as "Start Dictation" in the Edit menu. Turn on dictation in System Settings → Keyboard → Dictation first. Speech is handled by macOS according to those settings; the app does not use the microphone itself. Dictated text is only placed in the input field and is sent when you send the message.
 
+You can also send messages from the menu bar panel. It uses the same chat and sending behavior. If "直近14日の記録を送る" (send the last 14 days of workouts) is on in the main chat, that setting is shown in the panel and applies to its next message too; it turns off after a successful send. The destination and whether macOS processes dictation on-device have not been verified. Dictated text is sent to the AI only when you explicitly send the message.
+
 When a MacBook is used with the lid closed (clamshell mode), its built-in microphone is unavailable, so dictation needs an external microphone such as AirPods, a webcam, a display with a microphone, or a USB microphone. If "Automatic" does not pick it, choose it under "Microphone source" in the Dictation settings. Dictation with an external microphone in clamshell mode has not been tested.
 
 ### What is sent and saved

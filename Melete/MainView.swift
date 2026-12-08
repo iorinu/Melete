@@ -119,8 +119,17 @@ struct MainView: View {
     // チャットのデモ一式。画面の切り替え・再描画・送信中や確認中の再表示で失わないよう、ここに1度だけ作って持つ。
     // 中身はデモ専用のmemory storeで、このViewの context（通常・V2検証用ストア）とは無関係
     @State private var chatDemo: AIWorkoutChatDemoSession.Preparation?
-    // 実際のAI（ChatGPT）を使うチャット。接続済みでモデルを選んでいるときだけ作り、モデルが変わったら作り直す
-    @State private var liveChat: LiveChat?
+    // 実際のAI（ChatGPT）を使うチャットの会話。アプリ全体で1つで、すべてのメインウィンドウとメニューバーのパネルが共有する。
+    // 接続済みでモデルを選んでいるときだけ作り、モデルが変わったら作り直す（作り直しの規則は SharedLiveWorkoutChat）
+    let liveChat: SharedLiveWorkoutChat
+    // このウィンドウの「チャットで記録」の入力欄の文章。会話を共有しても、入力欄の文章はウィンドウごと
+    @State private var liveChatDraft = AIWorkoutChatDraft()
+    // このウィンドウのデモの入力欄の文章（デモの会話はウィンドウごと）
+    @State private var demoChatDraft = AIWorkoutChatDraft()
+    // メニューバーのパネルから「記録」のその日・「チャットで記録」を開く依頼を受け取る
+    let navigator: MainWindowNavigator
+    // このビューを置いたウィンドウの番号。パネルからの依頼の宛先を見分けるために使う
+    @State private var hostWindowNumber: Int?
     // 設定画面「AI接続」の状態。接続済み・モデル選択済みなら実際のAI、そうでなければデモを開く
     @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
     // 運動の通知。最後の運動日が変わるたびに予約し直す
@@ -149,15 +158,11 @@ struct MainView: View {
         let recommender: MenuRecommendationModel
     }
 
-    private struct LiveChat {
-        let model: String
-        let presentation: AIWorkoutChatPresentation
-        let transport: ChatGPTCredentialedResponsesTransport
-    }
-
     init(storeMode: StoreMode = .v1, aiConnection: ChatGPTConnectionSettingsModel, workoutReminder: WorkoutReminderModel, bodyWeightStore: BodyWeightStoreStatus,
-         goalStore: GoalStoreStatus, userPurpose: UserPurposeModel) {
+         goalStore: GoalStoreStatus, userPurpose: UserPurposeModel, liveChat: SharedLiveWorkoutChat, navigator: MainWindowNavigator) {
         self.storeMode = storeMode
+        self.liveChat = liveChat
+        self.navigator = navigator
         self.aiConnection = aiConnection
         self.workoutReminder = workoutReminder
         self.bodyWeightStore = bodyWeightStore
@@ -236,6 +241,15 @@ struct MainView: View {
             Task { await workoutReminder.reschedule() }
         }
         .background(.clear)
+        // このウィンドウを覚え、メニューバーのパネルからの依頼（「記録」のその日・「チャットで記録」を開く）の宛先にする
+        .background(HostWindowReader { window in
+            navigator.register(window)
+            if hostWindowNumber != window.windowNumber {
+                hostWindowNumber = window.windowNumber
+                handleNavigationRequest()
+            }
+        })
+        .onChange(of: navigator.request, initial: true) { handleNavigationRequest() }
         .tint(MeleteStyle.accent)
         // 初めて起動したときに利用目的を選んでもらう（スキップできる）
         .sheet(isPresented: Binding(get: { userPurpose.needsOnboarding }, set: { _ in })) {
@@ -446,12 +460,7 @@ struct MainView: View {
             }
         }
         .onAppear { aiConnection.refresh() }
-        // 同意を取り消したら、送信中の依頼や確認中の提案を取り消して会話を捨てる（取り消し後に送らないため）
-        .onChange(of: aiConnection.hasDataSharingConsent) { _, consented in
-            guard !consented else { return }
-            liveChat?.presentation.cancel()
-            liveChat = nil
-        }
+        // 同意を取り消したときに会話を取り消して捨てる処理は、どの画面も開いていなくても効くよう SharedLiveWorkoutChat が受け持つ
     }
 
     // 初めて実際のAIを使う前に、送る内容を説明して同意を求める。同意するまで会話を作らず、何も送らない
@@ -503,11 +512,13 @@ struct MainView: View {
             }
             .padding(.horizontal, 28)
             .padding(.top, 28)
-            if let liveChat, liveChat.model == model {
-                LiveChatDiagnosticView(transport: liveChat.transport)
-                    .padding(.horizontal, 28)
+            if let live = liveChat.live, live.model == model {
+                if let transport = live.transport {
+                    LiveChatDiagnosticView(transport: transport)
+                        .padding(.horizontal, 28)
+                }
                 // 通常ストアのcontextを使う。承認したときだけ通常の記録へ保存する
-                AIWorkoutChatView(presentation: liveChat.presentation, context: context, mode: .standard)
+                AIWorkoutChatView(presentation: live.presentation, draft: liveChatDraft, context: context, mode: .standard)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -577,15 +588,8 @@ struct MainView: View {
     }
 
     private func prepareLiveChat(service: ChatGPTSignInService, model: String) {
-        // モデルが同じなら会話を保つ。変わったときだけ新しい会話にする
-        guard liveChat?.model != model else { return }
-        var weightContainer: ModelContainer?
-        if case .available(let container) = bodyWeightStore { weightContainer = container }
-        var goalContainer: ModelContainer?
-        if case .available(let container) = goalStore { goalContainer = container }
-        let made = ChatGPTWorkoutChatSession.make(service: service, model: model, context: context,
-                                                  bodyWeightContainer: weightContainer, goalContainer: goalContainer)
-        liveChat = LiveChat(model: model, presentation: made.presentation, transport: made.transport)
+        // モデルが同じなら会話を保つ（ほかのウィンドウやパネルで作った会話もそのまま使う）。変わったときだけ新しい会話にする
+        liveChat.prepare(service: service, model: model, context: context, bodyWeightStore: bodyWeightStore, goalStore: goalStore)
     }
 
     private var chatDemoPane: some View {
@@ -604,7 +608,7 @@ struct MainView: View {
             switch chatDemo {
             case let .ready(demo)?:
                 // modelContainer環境もデモのcontainerに差し替え、確認画面を含めて通常の context に触れないようにする
-                AIWorkoutChatView(presentation: demo.presentation, context: demo.context,
+                AIWorkoutChatView(presentation: demo.presentation, draft: demoChatDraft, context: demo.context,
                                   mode: .demo(isV2Route: storeMode == .isolatedV2Experimental))
                     .modelContainer(demo.container)
             case let .failed(message)?:
@@ -829,6 +833,23 @@ struct MainView: View {
             now: .now,
             calendar: Self.workoutCalendar
         )
+    }
+
+    // パネルからの依頼を、このウィンドウ宛て（または宛先なし）のときだけ受け取って画面を切り替える
+    private func handleNavigationRequest() {
+        guard navigator.request != nil, let destination = navigator.consume(windowNumber: hostWindowNumber) else { return }
+        switch destination {
+        case let .workoutDay(day):
+            selection = "記録"
+            selectedWorkoutDay = day
+            // カレンダーもその日の月を表示する（changeDisplayedMonth は選んだ日を外すので使わない）
+            if let date = WorkoutValueEditing.date(from: day, calendar: Self.workoutCalendar),
+               let monthStart = Self.workoutCalendar.dateInterval(of: .month, for: date)?.start {
+                displayedMonth = monthStart
+            }
+        case .chat:
+            selection = "チャットで記録"
+        }
     }
 
     private func changeDisplayedMonth(by amount: Int) {

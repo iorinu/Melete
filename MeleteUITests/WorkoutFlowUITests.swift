@@ -497,3 +497,110 @@ final class IsolatedV2MetricDefinitionFlowUITests: XCTestCase {
             && (try? String(contentsOf: url, encoding: .utf8)) == contents
     }
 }
+
+/// メニューバーのパネルの中身を、隔離起動だけで開ける代わりのウィンドウで確かめるUIテスト。
+/// メニューバーのアイコンからパネルを開く・閉じる操作はここでは確かめない（手動確認に回す）。
+/// クイック記録は外部通信なしのデモで、実際のAIへは送らない
+final class QuickRecordProbeUITests: XCTestCase {
+    private var storeDirectory: URL!
+    private var testRoot: URL!
+    private var storeMarker: String?
+    private var createdStoreDirectory = false
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MeleteUITest-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath().standardizedFileURL
+        testRoot = root
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        guard manager.createFile(atPath: root.appendingPathComponent(".melete-ui-test-root").path, contents: Data("Melete UI test root v1".utf8), attributes: [.posixPermissions: 0o600]) else {
+            throw IsolationError.invalidRoot
+        }
+        guard WorkoutFlowUITests.validRoot(root) else { throw IsolationError.invalidRoot }
+        storeDirectory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: storeDirectory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        createdStoreDirectory = true
+        storeMarker = UUID().uuidString
+        guard manager.createFile(atPath: storeDirectory.appendingPathComponent(".melete-ui-test-store").path, contents: Data(storeMarker!.utf8), attributes: [.posixPermissions: 0o600]) else {
+            throw IsolationError.invalidStore
+        }
+    }
+
+    override func tearDownWithError() throws {
+        if createdStoreDirectory, let storeDirectory, let storeMarker,
+           (try? String(contentsOf: storeDirectory.appendingPathComponent(".melete-ui-test-store"), encoding: .utf8)) == storeMarker,
+           let testRoot, WorkoutFlowUITests.validRoot(testRoot) {
+            try FileManager.default.removeItem(at: testRoot)
+        }
+    }
+
+    private enum IsolationError: Error {
+        case invalidRoot
+        case invalidStore
+    }
+
+    private var isolationMarkerIsValid: Bool {
+        guard let storeMarker else { return false }
+        return (try? String(contentsOf: storeDirectory.appendingPathComponent(".melete-ui-test-store"), encoding: .utf8)) == storeMarker
+    }
+
+    private func launchIsolatedWithProbe() -> XCUIApplication? {
+        let app = XCUIApplication()
+        app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
+                               "--melete-quick-record-probe", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5), isolationMarkerIsValid else {
+            XCTFail("隔離ストアを確認できません。安全のためUI操作を中断します。")
+            return nil
+        }
+        guard app.staticTexts["melete-quick-record-isolated-store-active"].waitForExistence(timeout: 5) else {
+            XCTFail("代わりのウィンドウで隔離ストア使用中を確認できません。安全のためUI操作を中断します。")
+            return nil
+        }
+        return app
+    }
+
+    func testProbeShowsEmptyRecentWorkoutsAndDemoReviewInPanel() throws {
+        guard let app = launchIsolatedWithProbe() else { return }
+        XCTAssertTrue(app.staticTexts["quickRecordNoWorkouts"].exists)
+        XCTAssertTrue(app.otherElements["quickRecordDemoBanner"].exists || app.staticTexts["quickRecordDemoBanner"].exists)
+
+        let input = app.textFields["quickRecordInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["quickRecordSubmit"].isEnabled, "空欄では送れない")
+        input.click()
+        input.typeText("合成の依頼")
+        XCTAssertTrue(app.buttons["quickRecordSubmit"].isEnabled)
+        app.buttons["quickRecordSubmit"].click()
+
+        // デモの質問に答えると、パネルの中に確認画面が出る
+        XCTAssertTrue(app.buttons["quickRecordDiscardConversation"].waitForExistence(timeout: 5))
+        input.click()
+        input.typeText("合成の回答")
+        app.buttons["quickRecordSubmit"].click()
+        let approve = app.buttons["approveAIProposalButton"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 5))
+        approve.click()
+        XCTAssertTrue(app.staticTexts["quickRecordNotice"].waitForExistence(timeout: 5))
+        // デモはデモ用メモリにだけ保存し、隔離ストアの最近の記録には反映されない
+        XCTAssertTrue(app.staticTexts["quickRecordNoWorkouts"].exists)
+        app.terminate()
+    }
+
+    func testPanelDraftIsSeparateFromMainWindowChat() throws {
+        guard let app = launchIsolatedWithProbe() else { return }
+        let panelInput = app.textFields["quickRecordInput"]
+        XCTAssertTrue(panelInput.waitForExistence(timeout: 5))
+        panelInput.click()
+        panelInput.typeText("パネルだけの文章")
+
+        app.buttons["チャットで記録"].click()
+        let windowInput = app.textFields["chatInput"]
+        XCTAssertTrue(windowInput.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(windowInput.value as? String, "パネルだけの文章", "入力欄の文章は画面ごと")
+        XCTAssertEqual(panelInput.value as? String, "パネルだけの文章")
+        app.terminate()
+    }
+}

@@ -281,13 +281,13 @@ final class AIGoalChatTests: XCTestCase {
         let existing = try makeExistingGoal()
         let provider = QueueProvider([["kind": "requestGoals"], ["kind": "deleteGoal", "goalID": existing.id.uuidString]])
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
-        presentation.inputText = "ベンチの目標を消して"
-        await presentation.submit()
+        let draft = AIWorkoutChatDraft(text: "ベンチの目標を消して")
+        await presentation.submit(from: draft)
         XCTAssertTrue(presentation.isAwaitingGoalsPermission)
         XCTAssertTrue(presentation.isAwaitingPermission)
-        XCTAssertEqual(presentation.inputText, "", "許可待ちの間は入力欄を空ける")
+        XCTAssertEqual(draft.text, "", "許可待ちの間は入力欄を空ける")
 
-        await presentation.sendGoals()
+        await presentation.sendGoals(from: draft)
         XCTAssertFalse(presentation.isAwaitingGoalsPermission)
         XCTAssertNotNil(presentation.goalReview)
         XCTAssertTrue(presentation.hasOpenReview)
@@ -301,10 +301,10 @@ final class AIGoalChatTests: XCTestCase {
 
     func testPresentationDeclineRestoresText() async throws {
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator(QueueProvider([["kind": "requestGoals"]])), context: context, calendar: calendar)
-        presentation.inputText = "目標を直して"
-        await presentation.submit()
-        presentation.declineGoals()
+        let draft = AIWorkoutChatDraft(text: "目標を直して")
+        await presentation.submit(from: draft)
+        presentation.declineGoals(into: draft)
         XCTAssertFalse(presentation.isAwaitingGoalsPermission)
-        XCTAssertEqual(presentation.inputText, "目標を直して", "断ったら入力文を戻す")
+        XCTAssertEqual(draft.text, "目標を直して", "断ったら入力文を戻す")
     }
 }

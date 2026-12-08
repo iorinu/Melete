@@ -20,6 +20,12 @@ struct MeleteApp: App {
     @StateObject private var workoutReminder: WorkoutReminderModel
     // 利用目的。UIテスト用の隔離ストア・起動エラーでは保存せず、初回の案内も出さない
     @StateObject private var userPurpose: UserPurposeModel
+    // 実際のAIの「チャットで記録」の会話。すべてのメインウィンドウとメニューバーのパネルで1つを共有する
+    @State private var liveChat: SharedLiveWorkoutChat
+    // メニューバーのパネルからメインウィンドウの画面を開く仕組み
+    @State private var navigator: MainWindowNavigator
+    // メニューバーのパネルの入力欄の文章とパネル用のデモ。パネルを閉じても残す
+    @State private var quickRecord: MenuBarQuickRecordModel
 
     init() {
         do {
@@ -136,6 +142,10 @@ struct MeleteApp: App {
         let settingsModel = ChatGPTConnectionSettingsModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _aiConnectionSettings = StateObject(wrappedValue: settingsModel)
+        // 同意を取り消したら、どの画面を開いていなくても会話を取り消して捨てる
+        _liveChat = State(initialValue: SharedLiveWorkoutChat(consentChanges: settingsModel.$hasDataSharingConsent.eraseToAnyPublisher()))
+        _navigator = State(initialValue: MainWindowNavigator())
+        _quickRecord = State(initialValue: MenuBarQuickRecordModel())
         let reminderModel = WorkoutReminderModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _workoutReminder = StateObject(wrappedValue: reminderModel)
@@ -186,7 +196,8 @@ struct MeleteApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        // idはメニューバーのパネルからメインウィンドウを開き直すため（openWindow）
+        WindowGroup(id: MainWindowNavigator.mainWindowID) {
             Group {
                 if let container {
                     VStack(spacing: 0) {
@@ -212,9 +223,15 @@ struct MeleteApp: App {
 #endif
 #endif
                         MainView(storeMode: storeMode, aiConnection: aiConnectionSettings, workoutReminder: workoutReminder,
-                                 bodyWeightStore: bodyWeightStore, goalStore: goalStore, userPurpose: userPurpose)
+                                 bodyWeightStore: bodyWeightStore, goalStore: goalStore, userPurpose: userPurpose,
+                                 liveChat: liveChat, navigator: navigator)
                             .modelContainer(container)
                     }
+#if DEBUG
+                    // UIテスト用の代わりのウィンドウ。隔離起動で専用の起動引数があるときだけ開く
+                    .background(MenuBarQuickRecordProbeOpener(isAllowed: MenuBarQuickRecordProbe.isAllowed(
+                        isolatedStoreActive: isolatedStoreActive, arguments: ProcessInfo.processInfo.arguments)))
+#endif
                 } else {
                     ContentUnavailableView("データを開けませんでした", systemImage: "externaldrive.badge.exclamationmark", description: Text("データは初期化されていません。アプリを終了して再度起動してください。\n\(startupError ?? "")"))
                 }
@@ -234,6 +251,40 @@ struct MeleteApp: App {
         Settings {
             MeleteSettingsView(aiConnection: aiConnectionSettings, workoutReminder: workoutReminder, userPurpose: userPurpose)
         }
+
+        // メニューバーのアイコン。アプリが起動している間だけ表示する（Dockのアイコンは残す）。
+        // メニューバー自体には記録の内容を出さない（画面共有などで意図せず見せないため）
+        MenuBarExtra {
+            quickRecordPanel
+        } label: {
+            MeleteMenuBarMark()
+                .frame(width: 18, height: 18)
+                .accessibilityLabel("Melete")
+        }
+        .menuBarExtraStyle(.window)
+
+#if DEBUG
+        // UIテストでメニューバーのパネルを直接操作できない場合の代わりのウィンドウ（パネルと同じ画面・同じ入力欄・同じデモ）。
+        // ウィンドウメニューには出さず、隔離起動で専用の起動引数があるときだけ中身を表示する
+        Window("クイック記録（UIテスト用）", id: MenuBarQuickRecordProbe.windowID) {
+            if MenuBarQuickRecordProbe.isAllowed(isolatedStoreActive: isolatedStoreActive, arguments: ProcessInfo.processInfo.arguments) {
+                quickRecordPanel
+                    .accessibilityIdentifier("melete-quick-record-probe-window")
+            } else {
+                Text("この画面はUIテスト用の隔離起動でだけ使えます。")
+                    .padding()
+            }
+        }
+        .windowResizability(.contentSize)
+        .commandsRemoved()
+#endif
+    }
+
+    // メニューバーのパネルの中身。メインウィンドウと同じストア（container）・同じ設定・同じ会話を使い、自分でストアを開かない
+    private var quickRecordPanel: some View {
+        MenuBarQuickRecordPanel(container: container, storeMode: storeMode, isolatedStoreActive: isolatedStoreActive,
+                                aiConnection: aiConnectionSettings, liveChat: liveChat, navigator: navigator,
+                                model: quickRecord, bodyWeightStore: bodyWeightStore, goalStore: goalStore)
     }
 }
 

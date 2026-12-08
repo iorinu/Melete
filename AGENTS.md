@@ -23,6 +23,7 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/AIWorkout*.swift`: AIチャットの候補検証・確認画面・聞き返し・チャット画面
 - `Melete/AIGoalCoaching.swift`, `Melete/GoalCoachingView.swift`: ホームの「今日の声かけ」（FR-11）と見通し（FR-12）。設定でオンのときの起動後1回、またはボタンで、目標・進み・関係する記録を送る。当日分だけを送る内容のハッシュと一緒にUserDefaultsに保存して使い回す
 - `Melete/AIMenuRecommendation.swift`, `Melete/MenuRecommendationView.swift`: ホームのおすすめメニュー（FR-10）。ボタンを押したときだけ、利用目的・条件・種目・直近14日の運動記録・目標の一覧を送り、結果は表示するだけで保存しない
+- メニューバーの最近の記録と音声クイック記録（`docs/menu-bar-voice-recording-design.md`）: パネル関連の実装は `Melete/AIWorkoutChatView.swift` と `Melete/AIWorkoutChatPresentation.swift`、アイコンは `Melete/MeleteMenuBarMark.swift`。パネル構成の独立試作とアイコンは利用者確認済みだが、実UIは未確認。ScratchProbeで関連テストと全単体テストは実行済み。UIスモークはランナーのautomation modeタイムアウトにより未検証
 - `Melete/AIResponses*.swift`, `Melete/ChatGPT*.swift`: Sign in with ChatGPTによる接続（ログイン・認証情報の保存・モデル一覧・Responses APIへの送信）と設定画面の「AI接続」
 - `docs/ja/implementation/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録
 - `MeleteTests/MeleteTests.swift`: 単体テスト

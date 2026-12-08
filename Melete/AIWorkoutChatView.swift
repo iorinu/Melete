@@ -1,8 +1,9 @@
 import AppKit
+import Observation
 import SwiftData
 import SwiftUI
 
-private enum AIWorkoutChatStyle {
+enum AIWorkoutChatStyle {
     static let accent = Color(red: 0.76, green: 0.31, blue: 0.16)
 }
 
@@ -22,6 +23,8 @@ private enum AIWorkoutChatStyle {
     }
 
     let presentation: AIWorkoutChatPresentation
+    // この画面の入力欄の文章。会話（presentation）は共有しても、入力欄の文章は画面ごとに分ける
+    let draft: AIWorkoutChatDraft
     let context: ModelContext
     var mode: Mode = .standard
     @State private var reviewPresentation: ReviewPresentation?
@@ -33,9 +36,7 @@ private enum AIWorkoutChatStyle {
 
     // 送信ボタンとEnterで同じ条件を使う（空欄・送信中・取消中・確認画面を開いている間は送らない）
     private var canSubmit: Bool {
-        !presentation.isSending && !presentation.isCancelling && !presentation.hasOpenReview
-            && !presentation.isAwaitingPermission
-            && !presentation.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        AIWorkoutChatSubmitRule.canSubmit(presentation: presentation, text: draft.text)
     }
 
     // 入力中のテキスト欄のカーソル位置に改行を入れる。AppKitの「改行を挿入する」操作をそのまま送る。
@@ -57,7 +58,7 @@ private enum AIWorkoutChatStyle {
 
     private func submitIfPossible() {
         guard canSubmit else { return }
-        Task { await presentation.submit() }
+        Task { await presentation.submit(from: draft) }
     }
 
     var body: some View {
@@ -96,13 +97,13 @@ private enum AIWorkoutChatStyle {
                         if let review = presentation.bodyWeightReview {
                             AIBodyWeightReviewCard(review: review,
                                                    onApprove: { presentation.approveBodyWeightReview() },
-                                                   onCancel: { presentation.cancel() })
+                                                   onCancel: { presentation.cancel(restoringInto: draft) })
                                 .id(review.id)
                         }
                         if let review = presentation.goalReview {
                             AIGoalReviewCard(review: review,
                                              onApprove: { presentation.approveGoalReview() },
-                                             onCancel: { presentation.cancel() })
+                                             onCancel: { presentation.cancel(restoringInto: draft) })
                                 .id(review.id)
                         }
                         if let notice = presentation.noticeMessage {
@@ -147,12 +148,7 @@ private enum AIWorkoutChatStyle {
 
             Divider()
             VStack(alignment: .leading, spacing: 10) {
-                if presentation.isAwaitingRecentWorkoutsPermission {
-                    recentWorkoutsPermissionBanner
-                }
-                if presentation.isAwaitingGoalsPermission {
-                    goalsPermissionBanner
-                }
+                AIChatPermissionBanners(presentation: presentation, draft: draft)
                 if presentation.pendingQuestion != nil {
                     Text("質問への回答を入力")
                         .font(.caption.weight(.semibold))
@@ -160,8 +156,8 @@ private enum AIWorkoutChatStyle {
                 }
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField(isDemo ? "運動内容を入力…" : "運動・体重・目標の内容を入力…", text: Binding(
-                        get: { presentation.inputText },
-                        set: { presentation.inputText = $0 }
+                        get: { draft.text },
+                        set: { draft.text = $0 }
                     ), axis: .vertical)
                         .lineLimit(1...5)
                         .textFieldStyle(.roundedBorder)
@@ -177,13 +173,13 @@ private enum AIWorkoutChatStyle {
                         .focused($isInputFocused)
                         .accessibilityIdentifier("chatInput")
                     if presentation.isSending || presentation.isCancelling {
-                        Button("取消", systemImage: "stop.circle") { presentation.cancel() }
+                        Button("取消", systemImage: "stop.circle") { presentation.cancel(restoringInto: draft) }
                             .buttonStyle(.bordered)
                             .disabled(presentation.isCancelling)
                             .accessibilityIdentifier("cancelChatRequestButton")
                     } else {
                         if presentation.pendingQuestion != nil {
-                            Button("会話を破棄", systemImage: "xmark.circle") { presentation.cancel() }
+                            Button("会話を破棄", systemImage: "xmark.circle") { presentation.cancel(restoringInto: draft) }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("discardChatConversationButton")
                         }
@@ -255,56 +251,6 @@ private enum AIWorkoutChatStyle {
         }
     }
 
-    // AIが直近の記録を求めたときの確認。「送る」を押したときだけ、記録を付けて同じ依頼を送り直す
-    private var recentWorkoutsPermissionBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("AIが直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を求めています", systemImage: "questionmark.folder")
-                .font(.subheadline.weight(.semibold))
-            Text("記録の修正・削除のために、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットの値と単位・記録のID）を送ってよいか選んでください。送らない場合は何も送らず、何も保存しません。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("送らない") { presentation.declineRecentWorkouts() }
-                    .disabled(presentation.isSending)
-                    .accessibilityIdentifier("declineRecentWorkoutsButton")
-                Button("記録を送る") { Task { await presentation.sendRecentWorkouts() } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(presentation.isSending)
-                    .accessibilityIdentifier("sendRecentWorkoutsButton")
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
-        .accessibilityIdentifier("recentWorkoutsPermissionBanner")
-    }
-
-    // AIが目標の一覧を求めたときの確認。「目標を送る」を押したときだけ、目標の一覧を付けて同じ依頼を送り直す
-    private var goalsPermissionBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("AIが目標の一覧を求めています", systemImage: "questionmark.folder")
-                .font(.subheadline.weight(.semibold))
-            Text("目標の修正・削除のために、目標の一覧（種類・種目名・項目・目標の値と単位・期限・週の日数・月数・ID）を送ってよいか選んでください。達成の状況と体重の記録は送りません。送らない場合は何も送らず、何も保存しません。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("送らない") { presentation.declineGoals() }
-                    .disabled(presentation.isSending)
-                    .accessibilityIdentifier("declineGoalsButton")
-                Button("目標を送る") { Task { await presentation.sendGoals() } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(presentation.isSending)
-                    .accessibilityIdentifier("sendGoalsButton")
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
-        .accessibilityIdentifier("goalsPermissionBanner")
-    }
-
     private func demoBanner(isV2Route: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("デモ（合成AI・外部通信なし）", systemImage: "theatermasks")
@@ -351,11 +297,85 @@ private enum AIWorkoutChatStyle {
     }
 }
 
+// 送信できるかの条件。メインウィンドウのチャットとメニューバーのパネルで同じ条件を使う。
+// 会話（presentation）の状態は共有なので、どこか1か所で送信中・確認中・許可待ちなら、どの画面からも送れない
+@MainActor enum AIWorkoutChatSubmitRule {
+    static func canSubmit(presentation: AIWorkoutChatPresentation, text: String) -> Bool {
+        !presentation.isSending && !presentation.isCancelling && !presentation.hasOpenReview
+            && !presentation.isAwaitingPermission
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+// AIがデータ（直近の記録・目標の一覧）を求めたときの確認。メインウィンドウのチャットとメニューバーのパネルで使う。
+// 「送る」を押したときだけ、データを付けて同じ依頼を送り直す。送らない・失敗したときは、操作した画面の入力欄に依頼の文章を戻す
+@MainActor struct AIChatPermissionBanners: View {
+    let presentation: AIWorkoutChatPresentation
+    let draft: AIWorkoutChatDraft
+
+    var body: some View {
+        if presentation.isAwaitingRecentWorkoutsPermission {
+            recentWorkoutsPermissionBanner
+        }
+        if presentation.isAwaitingGoalsPermission {
+            goalsPermissionBanner
+        }
+    }
+
+    private var recentWorkoutsPermissionBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("AIが直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を求めています", systemImage: "questionmark.folder")
+                .font(.subheadline.weight(.semibold))
+            Text("記録の修正・削除のために、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットの値と単位・記録のID）を送ってよいか選んでください。送らない場合は何も送らず、何も保存しません。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("送らない") { presentation.declineRecentWorkouts(into: draft) }
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("declineRecentWorkoutsButton")
+                Button("記録を送る") { Task { await presentation.sendRecentWorkouts(from: draft) } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("sendRecentWorkoutsButton")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
+        .accessibilityIdentifier("recentWorkoutsPermissionBanner")
+    }
+
+    private var goalsPermissionBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("AIが目標の一覧を求めています", systemImage: "questionmark.folder")
+                .font(.subheadline.weight(.semibold))
+            Text("目標の修正・削除のために、目標の一覧（種類・種目名・項目・目標の値と単位・期限・週の日数・月数・ID）を送ってよいか選んでください。達成の状況と体重の記録は送りません。送らない場合は何も送らず、何も保存しません。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("送らない") { presentation.declineGoals(into: draft) }
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("declineGoalsButton")
+                Button("目標を送る") { Task { await presentation.sendGoals(from: draft) } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(presentation.isSending)
+                    .accessibilityIdentifier("sendGoalsButton")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AIWorkoutChatStyle.accent.opacity(0.08)))
+        .accessibilityIdentifier("goalsPermissionBanner")
+    }
+}
+
 // MARK: - デモ（合成AI・外部通信なし）
 
 // デモで保存した件数だけを表示する。modelContainer環境はデモのcontainerに差し替えてあるので、
 // このQueryが読むのはデモ用のmemory storeだけ
-private struct AIWorkoutChatDemoSavedCount: View {
+struct AIWorkoutChatDemoSavedCount: View {
     @Query private var workouts: [Workout]
 
     var body: some View {
@@ -464,8 +484,9 @@ private struct AIWorkoutChatDemoSavedCount: View {
 
 // MARK: - 体重の確認カード
 
-// AIが提案した体重の記録・修正・削除を、チャットの中で確認する。承認したときだけ保存・削除する
-@MainActor private struct AIBodyWeightReviewCard: View {
+// AIが提案した体重の記録・修正・削除を、チャットの中で確認する。承認したときだけ保存・削除する。
+// メインウィンドウのチャットとメニューバーのパネルの両方で使う
+@MainActor struct AIBodyWeightReviewCard: View {
     let review: AIBodyWeightReview
     let onApprove: () -> Void
     let onCancel: () -> Void
@@ -524,8 +545,9 @@ private struct AIWorkoutChatDemoSavedCount: View {
 
 // MARK: - 目標の確認カード
 
-// AIが提案した目標の作成・修正・削除を、チャットの中で確認する。承認したときだけ保存・削除する
-@MainActor private struct AIGoalReviewCard: View {
+// AIが提案した目標の作成・修正・削除を、チャットの中で確認する。承認したときだけ保存・削除する。
+// メインウィンドウのチャットとメニューバーのパネルの両方で使う
+@MainActor struct AIGoalReviewCard: View {
     let review: AIGoalReview
     let onApprove: () -> Void
     let onCancel: () -> Void
@@ -583,3 +605,537 @@ private struct AIWorkoutChatDemoSavedCount: View {
         return false
     }
 }
+
+// メニューバーのパネル：最近の運動記録と、音声クイック記録。
+// 設計案 docs/menu-bar-voice-recording-design.md の1.1節（合意済み方針）に沿う。
+// - 新しい保存の経路は作らない。候補の検証・保存は既存のAIチャットの仕組み（承認時の既存の保存境界）をそのまま使う
+// - 音声入力はmacOSの音声入力（startDictation:）。アプリ自身はマイクの音声を受け取らない
+// - 文字起こしは入力欄に入るだけで、送信は利用者が「送信」を押したときだけ
+
+// MARK: - 最近の運動記録（読むだけ）
+
+struct MenuBarRecentWorkoutSummary: Identifiable, Equatable {
+    struct SetLine: Equatable {
+        let exerciseName: String
+        let setOrder: Int
+        let valuesText: String
+    }
+
+    let id: UUID
+    // 実施日（yyyy-MM-dd）。クリックでメインウィンドウの「記録」画面のこの日を開く
+    let day: String
+    let exerciseNames: [String]
+    // 表示するセット（最大 setLimit）
+    let sets: [SetLine]
+    // 表示しないセット（4セット目以降）の数
+    let hiddenSetCount: Int
+}
+
+enum MenuBarRecentWorkouts {
+    // 期間で区切らず、最新の3件
+    static let workoutLimit = 3
+    // 1件（1回の運動記録）あたりに表示するセットの数
+    static let setLimit = 3
+
+    /// 実施日の新しい順、同じ実施日は作成日時の新しい順に並べ、先頭から workoutLimit 件を表示用にまとめる。
+    /// セットは種目の並び順・セットの並び順で数え、setLimit を超えた分は件数だけにする
+    static func summaries(from workouts: [Workout]) -> [MenuBarRecentWorkoutSummary] {
+        let sorted = workouts.sorted { lhs, rhs in
+            // dayは yyyy-MM-dd なので、文字列の比較で日付の順になる
+            lhs.day != rhs.day ? lhs.day > rhs.day : lhs.createdAt > rhs.createdAt
+        }
+        return sorted.prefix(workoutLimit).map(summary)
+    }
+
+    static func summary(of workout: Workout) -> MenuBarRecentWorkoutSummary {
+        let records = workout.records.sorted { $0.sortOrder < $1.sortOrder }
+        let allSets: [MenuBarRecentWorkoutSummary.SetLine] = records.flatMap { record in
+            record.sets.sorted { $0.sortOrder < $1.sortOrder }.map { set in
+                let values = set.values.sorted { lhs, rhs in
+                    lhs.name != rhs.name ? lhs.name < rhs.name : lhs.metricID.uuidString < rhs.metricID.uuidString
+                }
+                return MenuBarRecentWorkoutSummary.SetLine(exerciseName: record.exerciseName, setOrder: set.sortOrder,
+                                                           valuesText: values.map(valueText).joined(separator: "　·　"))
+            }
+        }
+        return MenuBarRecentWorkoutSummary(id: workout.id, day: workout.day, exerciseNames: records.map(\.exerciseName),
+                                           sets: Array(allSets.prefix(setLimit)),
+                                           hiddenSetCount: max(0, allSets.count - setLimit))
+    }
+
+    /// 保存時の名前・単位（MetricValueのスナップショット）で表示する。ホームと同じく、未入力は「未入力」
+    static func valueText(_ value: MetricValue) -> String {
+        guard let raw = value.scaledValue else { return "\(value.name): 未入力" }
+        let number = Decimal(raw) / Decimal(1000)
+        return "\(value.name): \(NSDecimalNumber(decimal: number).stringValue)\(value.unit)"
+    }
+}
+
+// MARK: - パネルの状態
+
+enum MenuBarQuickRecordMode: Equatable {
+    // 起動時にストアを開けなかった。記録も入力も出さない
+    case startupFailed
+    // V2検証用の起動（scratch検証ビルドをV2の隔離ストアで起動したときも）。パネルは使えない
+    case v2Disabled
+    // UIテスト用の隔離起動・scratch検証ビルド（V1）。外部通信なしのデモ（パネル専用、メインウィンドウのデモとは別）
+    case isolatedDemo
+    // 実際のAI。メインウィンドウと同じ1つの会話
+    case live
+    // 接続済み・モデル選択済みで、送る内容への同意だけが足りない。メインウィンドウの同意の画面へ案内する
+    case needsConsent
+    // 未接続・モデル未選択など。設定画面へ案内する（デモは出さない）
+    case notConnected
+
+    static func resolve(containerAvailable: Bool, storeMode: MainView.StoreMode, isolatedStoreActive: Bool,
+                        hasChatConfiguration: Bool, needsDataSharingConsent: Bool) -> MenuBarQuickRecordMode {
+        guard containerAvailable else { return .startupFailed }
+        // V2検証用の扱いを隔離起動より優先する（scratch検証ビルドのV2も無効にする）
+        if storeMode == .isolatedV2Experimental { return .v2Disabled }
+        // 隔離起動では実際のAIへ送らない（AI接続もここでは無効になっている）
+        if isolatedStoreActive { return .isolatedDemo }
+        if hasChatConfiguration { return .live }
+        if needsDataSharingConsent { return .needsConsent }
+        return .notConnected
+    }
+}
+
+// パネルを閉じても残すもの。パネルのビューは閉じるたびに作り直されることがあるため、アプリ全体で1つ持つ。
+// どれもメモリにだけ持ち、ファイル・UserDefaultsには書かない
+@Observable @MainActor final class MenuBarQuickRecordModel {
+    // パネルの入力欄の文章（メインウィンドウの入力欄とは別）
+    let draft = AIWorkoutChatDraft()
+    // 隔離起動のパネル用のデモ。メインウィンドウのデモとは別の会話・別のデモ用メモリ
+    private(set) var demo: AIWorkoutChatDemoSession.Preparation?
+    // 確認画面で保存したときの知らせ。次の送信で消す
+    var notice: String?
+
+    func prepareDemoIfNeeded() {
+        // 初めて使うときだけ作る。失敗したら固定エラーのままにし、通常ストアには切り替えない
+        if demo == nil { demo = AIWorkoutChatDemoSession.prepare() }
+    }
+}
+
+// MARK: - パネルの画面
+
+@MainActor struct MenuBarQuickRecordPanel: View {
+    let container: ModelContainer?
+    let storeMode: MainView.StoreMode
+    let isolatedStoreActive: Bool
+    @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
+    let liveChat: SharedLiveWorkoutChat
+    let navigator: MainWindowNavigator
+    let model: MenuBarQuickRecordModel
+    let bodyWeightStore: BodyWeightStoreStatus
+    let goalStore: GoalStoreStatus
+
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+
+    private var mode: MenuBarQuickRecordMode {
+        MenuBarQuickRecordMode.resolve(containerAvailable: container != nil, storeMode: storeMode,
+                                       isolatedStoreActive: isolatedStoreActive,
+                                       hasChatConfiguration: aiConnection.chatConfiguration != nil,
+                                       needsDataSharingConsent: aiConnection.needsDataSharingConsent)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Melete").font(.headline)
+                Spacer()
+                if isolatedStoreActive {
+                    Text("隔離ストア使用中")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("melete-quick-record-isolated-store-active")
+                }
+            }
+            switch mode {
+            case .startupFailed:
+                Label("データを開けませんでした。データは初期化されていません。アプリを終了して再度起動してください。",
+                      systemImage: "externaldrive.badge.exclamationmark")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("quickRecordStartupFailed")
+            case .v2Disabled:
+                Text("V2検証用の起動では使えません。")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("quickRecordV2Disabled")
+            case .isolatedDemo, .live, .needsConsent, .notConnected:
+                if let container {
+                    MenuBarRecentWorkoutsSection { day in navigator.open(.workoutDay(day), openWindow: openWindow) }
+                        .modelContainer(container)
+                    Divider()
+                    quickRecordSection(container: container)
+                }
+            }
+            Divider()
+            HStack {
+                Button("Meleteを開く") { navigator.bringToFront(openWindow: openWindow) }
+                    .accessibilityIdentifier("quickRecordOpenMainWindow")
+                Button("設定…") { openAppSettings() }
+                Spacer()
+                Button("Meleteを終了") { NSApp.terminate(nil) }
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(14)
+        .frame(width: 440)
+        .tint(AIWorkoutChatStyle.accent)
+        // 接続の状態（ログイン済みか）を読み直す。メインウィンドウの「チャットで記録」を開いたときと同じ
+        .onAppear { aiConnection.refresh() }
+    }
+
+    @ViewBuilder private func quickRecordSection(container: ModelContainer) -> some View {
+        switch mode {
+        case .live:
+            if let configuration = aiConnection.chatConfiguration {
+                Group {
+                    if let presentation = liveChat.presentation(forModel: configuration.model) {
+                        MenuBarQuickRecordChat(presentation: presentation, draft: model.draft, context: container.mainContext,
+                                               isDemo: false, model: model)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                }
+                // メインウィンドウと同じ1つの会話を使う（まだ無ければここで作る。モデルが同じなら作り直さない）
+                .onAppear { prepareLiveChat(container: container) }
+                .onChange(of: configuration.model) { prepareLiveChat(container: container) }
+            }
+        case .isolatedDemo:
+            switch model.demo {
+            case let .ready(demo)?:
+                // デモはデモ用のmemory storeだけを使う。最近の記録（隔離ストア）には反映されない
+                MenuBarQuickRecordChat(presentation: demo.presentation, draft: model.draft, context: demo.context,
+                                       isDemo: true, model: model)
+                    .modelContainer(demo.container)
+            case let .failed(message)?:
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("quickRecordDemoUnavailable")
+            case nil:
+                ProgressView().frame(maxWidth: .infinity)
+                    .onAppear { model.prepareDemoIfNeeded() }
+            }
+        case .needsConsent:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("音声クイック記録").font(.headline)
+                Text("Meleteを開いて、AIに送る内容を確認してください。同意するまでは何も送りません。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("送る内容を確認する") { navigator.open(.chat, openWindow: openWindow) }
+                    .accessibilityIdentifier("quickRecordOpenConsent")
+            }
+            .accessibilityIdentifier("quickRecordNeedsConsent")
+        case .notConnected:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("音声クイック記録").font(.headline)
+                Text("AIに接続すると使えます。設定の「AI接続」でChatGPTに接続し、モデルを選んでください。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("設定を開く") { openAppSettings() }
+                    .accessibilityIdentifier("quickRecordOpenSettings")
+            }
+            .accessibilityIdentifier("quickRecordNotConnected")
+        case .startupFailed, .v2Disabled:
+            EmptyView()
+        }
+    }
+
+    private func prepareLiveChat(container: ModelContainer) {
+        guard let configuration = aiConnection.chatConfiguration else { return }
+        liveChat.prepare(service: configuration.service, model: configuration.model, context: container.mainContext,
+                         bodyWeightStore: bodyWeightStore, goalStore: goalStore)
+    }
+
+    private func openAppSettings() {
+        // メニューバーから開くときは、Meleteが前面に無いことがあるので先に前面に出す
+        NSApp.activate()
+        openSettings()
+    }
+}
+
+// 最近の運動記録。起動時に決めたストア（通常・隔離）から読むだけで、編集・削除はしない
+@MainActor private struct MenuBarRecentWorkoutsSection: View {
+    let onOpenDay: (String) -> Void
+    @Query private var workouts: [Workout]
+
+    init(onOpenDay: @escaping (String) -> Void) {
+        self.onOpenDay = onOpenDay
+        var descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.day, order: .reverse),
+                                                           SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = MenuBarRecentWorkouts.workoutLimit
+        _workouts = Query(descriptor)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("最近の運動記録").font(.headline)
+            let summaries = MenuBarRecentWorkouts.summaries(from: workouts)
+            if summaries.isEmpty {
+                Text("運動記録はまだありません")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("quickRecordNoWorkouts")
+            }
+            ForEach(summaries) { summary in
+                Button { onOpenDay(summary.day) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(MainView.displayDay(summary.day)).font(.subheadline.weight(.semibold))
+                        Text(summary.exerciseNames.joined(separator: "、")).font(.subheadline)
+                        ForEach(Array(summary.sets.enumerated()), id: \.offset) { _, line in
+                            Text("\(line.exerciseName) セット\(line.setOrder)　\(line.valuesText)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if summary.hiddenSetCount > 0 {
+                            Text("ほか\(summary.hiddenSetCount)セット")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(AIWorkoutChatStyle.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("メインウィンドウの「記録」でこの日を開く")
+                .accessibilityIdentifier("quickRecordWorkout_\(summary.id.uuidString)")
+            }
+        }
+    }
+}
+
+// パネルのクイック記録。会話（presentation）は実際のAIならメインウィンドウと共有、デモならパネル専用。
+// 入力欄の文章（draft）はパネル専用
+@MainActor private struct MenuBarQuickRecordChat: View {
+    let presentation: AIWorkoutChatPresentation
+    let draft: AIWorkoutChatDraft
+    // 承認したときに保存するcontext。実際のAIなら起動時のストアのmainContext、デモならデモ用memory storeのcontext
+    let context: ModelContext
+    let isDemo: Bool
+    let model: MenuBarQuickRecordModel
+    @FocusState private var isInputFocused: Bool
+
+    // パネルでは直近のやりとりだけを表示する（全体はメインウィンドウの「チャットで記録」で見られる）
+    private static let visibleMessageCount = 4
+
+    private var canSubmit: Bool {
+        AIWorkoutChatSubmitRule.canSubmit(presentation: presentation, text: draft.text)
+    }
+
+    private var isInputLocked: Bool {
+        presentation.isSending || presentation.isCancelling || presentation.hasOpenReview || presentation.isAwaitingPermission
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("音声クイック記録").font(.headline)
+            if isDemo {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("デモ（合成AI・外部通信なし）", systemImage: "theatermasks").fontWeight(.semibold)
+                    Text("固定の台本で応答し、入力内容は読み取りません。承認した記録はパネルのデモ用メモリにだけ保存され、最近の記録には反映されません。メインウィンドウのデモとは別です。")
+                    AIWorkoutChatDemoSavedCount()
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("quickRecordDemoBanner")
+            }
+            ForEach(presentation.messages.suffix(Self.visibleMessageCount)) { message in
+                Text("\(message.role == .user ? "あなた" : (isDemo ? "デモ" : "AI")): \(message.text)")
+                    .font(.callout)
+                    .foregroundStyle(message.role == .user ? .primary : .secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if presentation.isSending || presentation.isCancelling {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(presentation.isCancelling ? "取消中です。停止を確認しています…" : "送信中…")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.callout)
+                .accessibilityIdentifier(presentation.isCancelling ? "quickRecordCancellingStatus" : "quickRecordSendingStatus")
+            }
+            // 運動記録の候補。シートではなくパネルの中に置く（同じ候補をメインウィンドウにも同時に出してよい）
+            if let session = presentation.reviewSession {
+                AIWorkoutProposalReviewForm(session: session, context: context, notice: isDemo
+                    ? "デモ: 数値は固定の合成値で、入力内容は反映されていません。承認するとパネルのデモ用メモリにだけ保存します。"
+                    : nil, onFinish: { finishReview(session) })
+                    .id(session.id)
+                    .frame(height: 420)
+                    .accessibilityIdentifier("quickRecordWorkoutReview")
+            }
+            if let review = presentation.bodyWeightReview {
+                AIBodyWeightReviewCard(review: review,
+                                       onApprove: { presentation.approveBodyWeightReview() },
+                                       onCancel: { presentation.cancel(restoringInto: draft) })
+            }
+            if let review = presentation.goalReview {
+                AIGoalReviewCard(review: review,
+                                 onApprove: { presentation.approveGoalReview() },
+                                 onCancel: { presentation.cancel(restoringInto: draft) })
+            }
+            if let notice = model.notice ?? presentation.noticeMessage {
+                Label(notice, systemImage: "checkmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("quickRecordNotice")
+            }
+            if let error = presentation.errorMessage {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("quickRecordFailure")
+            }
+            AIChatPermissionBanners(presentation: presentation, draft: draft)
+            if presentation.pendingQuestion != nil {
+                Text("質問への回答を入力")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            inputRow
+            // メインウィンドウの「直近14日の記録を送る」は会話と一緒に共有される。パネルには切り替えを置かず、オンの間だけ知らせる
+            if !isDemo && presentation.includeRecentWorkouts {
+                Label("次の送信に直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を付けます（メインウィンドウで設定）",
+                      systemImage: "paperclip")
+                    .font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("quickRecordIncludesRecentWorkouts")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("送る前に数字と単位を確かめてください。")
+                Text("音声入力を使うには、システム設定の「キーボード」→「音声入力」をオンにしてください。")
+                Text(isDemo
+                     ? "デモのため外部へは送信しません。"
+                     : "「送信」を押したときだけ、入力欄の文章などをAI接続先に送ります。記録は確認して承認したときだけ保存します。")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var inputRow: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            TextField(isDemo ? "運動内容を入力…" : "運動・体重・目標の内容を入力…", text: Binding(
+                get: { draft.text },
+                set: { draft.text = $0 }
+            ), axis: .vertical)
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .disabled(isInputLocked)
+                // Shift+Enterは改行、Enterだけなら送信（メインウィンドウのチャットと同じ）
+                .onKeyPress(.return, phases: .down) { press in
+                    guard press.modifiers.contains(.shift) else { return .ignored }
+                    return insertLineBreak() ? .handled : .ignored
+                }
+                .onSubmit { submitIfPossible() }
+                .focused($isInputFocused)
+                .accessibilityIdentifier("quickRecordInput")
+            if presentation.isSending || presentation.isCancelling {
+                Button("取消", systemImage: "stop.circle") { presentation.cancel(restoringInto: draft) }
+                    .disabled(presentation.isCancelling)
+                    .accessibilityIdentifier("quickRecordCancelRequest")
+            } else {
+                if presentation.pendingQuestion != nil {
+                    Button("会話を破棄", systemImage: "xmark.circle") { presentation.cancel(restoringInto: draft) }
+                        .labelStyle(.iconOnly)
+                        .help("会話を破棄")
+                        .accessibilityIdentifier("quickRecordDiscardConversation")
+                }
+                // この画面の入力欄だけを空にする。何も送らない
+                Button("消去", systemImage: "delete.left") { draft.text = "" }
+                    .labelStyle(.iconOnly)
+                    .help("入力欄を消去")
+                    .disabled(draft.text.isEmpty || isInputLocked)
+                    .accessibilityIdentifier("quickRecordClearInput")
+                // macOS標準の音声入力を起動する。音声の処理はmacOSの音声入力の設定に従い、アプリはマイクを直接使わない
+                Button {
+                    startDictation()
+                } label: {
+                    Label("音声入力", systemImage: "mic").labelStyle(.iconOnly)
+                }
+                .help("音声入力（macOS標準）")
+                .disabled(isInputLocked)
+                .accessibilityIdentifier("quickRecordStartDictation")
+                Button {
+                    submitIfPossible()
+                } label: {
+                    Label("送信", systemImage: "arrow.up.circle.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!canSubmit)
+                .accessibilityIdentifier("quickRecordSubmit")
+            }
+        }
+    }
+
+    private func submitIfPossible() {
+        guard canSubmit else { return }
+        model.notice = nil
+        Task { await presentation.submit(from: draft) }
+    }
+
+    // 入力欄へカーソルを移してから、メニューの「音声入力を開始」と同じ操作（startDictation:）を送る。
+    // カーソルの移動が反映されてから送るため、1回あとの処理に回す（AIWorkoutChatViewと同じ）
+    private func startDictation() {
+        isInputFocused = true
+        DispatchQueue.main.async {
+            NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+        }
+    }
+
+    // 入力中のテキスト欄のカーソル位置に改行を入れる。日本語入力の変換中は何もしない（AIWorkoutChatViewと同じ）
+    private func insertLineBreak() -> Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, !editor.hasMarkedText() else { return false }
+        editor.insertNewlineIgnoringFieldEditor(nil)
+        return true
+    }
+
+    // 確認画面で保存・キャンセルが確定した（この画面か、別の場所で）。共有の状態から候補を外す
+    private func finishReview(_ session: AIWorkoutProposalCoordinator.ReviewSession) {
+        presentation.refreshReviewState()
+        if case .saved? = session.status { model.notice = "運動記録を保存しました。" }
+    }
+}
+
+#if DEBUG
+// UIテスト用の代わりのウィンドウ（メニューバーのパネルと同じ画面を普通のウィンドウで開く）。
+// DEBUG構成の隔離起動で、起動引数に flag があるときだけ開き、中身もそのときだけ表示する
+enum MenuBarQuickRecordProbe {
+    static let windowID = "melete-quick-record-probe"
+    static let flag = "--melete-quick-record-probe"
+
+    static func isAllowed(isolatedStoreActive: Bool, arguments: [String]) -> Bool {
+        isolatedStoreActive && arguments.contains(flag)
+    }
+
+    // 起動後に1回だけ開く（メインウィンドウを増やしても開き直さない）
+    @MainActor static var didOpen = false
+}
+
+// メインウィンドウに置き、条件を満たすときだけ代わりのウィンドウを開く
+struct MenuBarQuickRecordProbeOpener: View {
+    let isAllowed: Bool
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onAppear {
+                guard isAllowed, !MenuBarQuickRecordProbe.didOpen else { return }
+                MenuBarQuickRecordProbe.didOpen = true
+                openWindow(id: MenuBarQuickRecordProbe.windowID)
+            }
+    }
+}
+#endif
