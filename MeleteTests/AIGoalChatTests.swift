@@ -110,7 +110,12 @@ final class AIGoalChatTests: XCTestCase {
         XCTAssertTrue(provider.received[0].goals.isEmpty)
         let payload = try XCTUnwrap(String(data: provider.received[0].payloadJSON(), encoding: .utf8))
         XCTAssertFalse(payload.contains("\"target\""), "既存の目標の内容を送らない")
-        XCTAssertEqual(review.preview.map(GoalText.title), "合成ベンチ：重量 120kg以上（回数 1回以上）")
+        // 目標名は起動時の表示言語で変わる。種目名・項目名・単位は利用者の入力なので翻訳しない
+        let expectedTitle = switch L10n.language {
+        case .english: "合成ベンチ: 重量 120kg or more (回数 1回 or more)"
+        case .japanese: "合成ベンチ：重量 120kg以上（回数 1回以上）"
+        }
+        XCTAssertEqual(review.preview.map(GoalText.title), expectedTitle)
         XCTAssertEqual(try goals().count, 1, "承認するまで保存しない")
 
         try chat.approveGoal()

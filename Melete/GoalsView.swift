@@ -40,7 +40,24 @@ enum GoalText {
                 L10n.format("goals.quantity.months", goal.months ?? 1)
             )
         case nil:
-            return "この版では表示できない目標"
+            return L10n.string("goals.title.unknown")
+        }
+    }
+
+    // 種類・方向の表示名。保存値（rawValue）は変えず、画面に出す名前だけを翻訳する
+    static func kindTitle(_ kind: GoalKind, localizer: Localizer = L10n.current) -> String {
+        switch kind {
+        case .exercise: localizer.string("goals.kind.exercise")
+        case .bodyWeight: localizer.string("goals.kind.bodyWeight")
+        case .frequency: localizer.string("goals.kind.frequency")
+        case .continuation: localizer.string("goals.kind.continuation")
+        }
+    }
+
+    static func directionTitle(_ direction: BodyWeightGoalDirection, localizer: Localizer = L10n.current) -> String {
+        switch direction {
+        case .decrease: localizer.string("goals.direction.decrease")
+        case .increase: localizer.string("goals.direction.increase")
         }
     }
 
@@ -57,7 +74,7 @@ enum GoalText {
             var parts: [String] = []
             if let start = goal.bodyWeight?.startScaled { parts.append(L10n.format("goals.detail.weightStarting", value(start, unit: BodyWeightInput.unit))) }
             parts.append(progress.currentScaled.map { L10n.format("goals.detail.weightLatest", value($0, unit: BodyWeightInput.unit)) } ?? L10n.string("goals.detail.weightNoRecord"))
-            lines.append(parts.joined(separator: "　"))
+            lines.append(parts.joined(separator: L10n.string("goals.detail.weightSeparator")))
         case .frequency:
             let thisWeek = progress.thisWeekDays ?? 0
             let target = goal.daysPerWeek ?? 1
@@ -238,7 +255,7 @@ struct GoalsView: View {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return GoalWritingErrorText.message(for: error, operation: .save)
         }
     }
 
@@ -248,7 +265,7 @@ struct GoalsView: View {
         do {
             try GoalWriting.delete(target, in: context)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = GoalWritingErrorText.message(for: error, operation: .delete)
         }
     }
 }
@@ -291,6 +308,100 @@ struct GoalFormRequest: Identifiable {
     let id = UUID()
     /// 編集する目標。新しく作るときはnil
     let original: GoalSnapshot?
+}
+
+// 目標のフォームの表示用の文。数量はString Catalogのpluralで、語順は言語ごとの翻訳文で決める。
+// localizerを引数にして、単体テストで英語・日本語の両方を確かめられるようにする
+enum GoalFormText {
+    // 入力検証で出す理由。検証の条件そのものはGoalForm.makeDraftが決め、ここは文言だけを持つ
+    enum ValidationError: CaseIterable {
+        case selectExerciseAndMetric
+        case targetDecimal
+        case targetInteger
+        case condition
+        case invalidWeight
+        case invalidGoal
+
+        func message(localizer: Localizer = L10n.current) -> String {
+            switch self {
+            case .selectExerciseAndMetric: localizer.string("goalForm.error.selectExerciseAndMetric")
+            case .targetDecimal: localizer.string("goalForm.error.targetDecimal")
+            case .targetInteger: localizer.string("goalForm.error.targetInteger")
+            case .condition: localizer.string("goalForm.error.condition")
+            case .invalidWeight: localizer.string("goalForm.error.invalidWeight")
+            case .invalidGoal: localizer.string("goalForm.error.invalidGoal")
+            }
+        }
+    }
+
+    static func daysPerWeek(_ days: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("goals.quantity.daysPerWeek", days)
+    }
+
+    static func months(_ months: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("goals.quantity.months", months)
+    }
+
+    /// 項目の選択肢。項目名と単位は利用者が入力した値なので、翻訳せずにそのまま差し込む
+    static func metricOption(name: String, unit: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("goalForm.metricOption", name, unit)
+    }
+
+    /// 開始時の体重の欄。記録が無いときは「記録なし」
+    static func startingWeight(_ scaled: Int64?, localizer: Localizer = L10n.current) -> String {
+        guard let scaled else { return localizer.string("goalForm.noRecord") }
+        return localizer.format("goalForm.startingWeight.value",
+                                "\(BodyWeightInput.formatted(scaled))\(BodyWeightInput.unit)",
+                                localizer.string("goalForm.latestRecord"))
+    }
+
+    /// 期間の欄。日付は呼び出し側で表示用の文字列にしてから渡す
+    static func periodRange(start: String, deadline: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("goalForm.periodRange", start, deadline)
+    }
+}
+
+// 目標の保存・削除に失敗したときに画面へ出す文。
+// GoalWritingError.errorDescription（AIへの説明などでも使う）は変えず、目標画面の表示だけを翻訳する
+enum GoalWritingErrorText {
+    // 競合などのときに「保存していない」「削除していない」のどちらを伝えるかを分ける
+    enum Operation {
+        case save
+        case delete
+    }
+
+    /// 既知のGoalWritingError・StoreWriteLockErrorは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        if let error = error as? GoalWritingError {
+            return message(for: error, operation: operation, localizer: localizer)
+        }
+        if let error = error as? StoreWriteLockError {
+            return message(for: error, operation: operation, localizer: localizer)
+        }
+        return error.localizedDescription
+    }
+
+    // ロックを取れないときは保存・削除の前に止まるため、操作ごとに「していない」ことと次にすることを伝える
+    static func message(for error: StoreWriteLockError, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        switch (error, operation) {
+        case (.busy, .save): localizer.string("goal.writeError.save.storeBusy")
+        case (.busy, .delete): localizer.string("goal.writeError.delete.storeBusy")
+        case (.unavailable, .save): localizer.string("goal.writeError.save.storeUnavailable")
+        case (.unavailable, .delete): localizer.string("goal.writeError.delete.storeUnavailable")
+        }
+    }
+
+    static func message(for error: GoalWritingError, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        // invalidGoal・pastDeadlineは保存前の検証で出る（削除では出ない）ため、操作で文を分けない
+        switch (error, operation) {
+        case (.invalidGoal, _): localizer.string("goalForm.error.invalidGoal")
+        case (.pastDeadline, _): localizer.string("goal.writeError.pastDeadline")
+        case (.changed, .save): localizer.string("goal.writeError.save.changed")
+        case (.changed, .delete): localizer.string("goal.writeError.delete.changed")
+        case (.unsavedContext, .save): localizer.string("goal.writeError.save.unsavedContext")
+        case (.unsavedContext, .delete): localizer.string("goal.writeError.delete.unsavedContext")
+        }
+    }
 }
 
 // 目標の作成・編集のフォーム。種類は作成時だけ選べる
@@ -384,7 +495,7 @@ struct GoalForm: View {
             }
             Form {
                 Picker(L10n.string("goalForm.kind"), selection: $kind) {
-                    ForEach(GoalKind.allCases) { Text($0.title).tag($0) }
+                    ForEach(GoalKind.allCases) { Text(GoalText.kindTitle($0)).tag($0) }
                 }
                 .disabled(original != nil)
                 .accessibilityIdentifier("goalKindPicker")
@@ -428,7 +539,7 @@ struct GoalForm: View {
             .disabled(original != nil)
             .accessibilityIdentifier("goalExercisePicker")
             Picker(L10n.string("goalForm.metric"), selection: $metricID) {
-                ForEach(selectedExercise?.metrics ?? []) { Text("\($0.name)（\($0.unit)）").tag(Optional($0.id)) }
+                ForEach(selectedExercise?.metrics ?? []) { Text(GoalFormText.metricOption(name: $0.name, unit: $0.unit)).tag(Optional($0.id)) }
             }
             .accessibilityIdentifier("goalMetricPicker")
             HStack {
@@ -441,13 +552,13 @@ struct GoalForm: View {
                 .accessibilityIdentifier("goalConditionToggle")
             if usesCondition {
                 Picker(L10n.string("goalForm.conditionMetric"), selection: $conditionMetricID) {
-                    ForEach(conditionOptions) { Text("\($0.name)（\($0.unit)）").tag(Optional($0.id)) }
+                    ForEach(conditionOptions) { Text(GoalFormText.metricOption(name: $0.name, unit: $0.unit)).tag(Optional($0.id)) }
                 }
                 HStack {
                     TextField(L10n.string("goalForm.conditionValue"), text: $conditionText).accessibilityIdentifier("goalConditionField")
                     Text(selectedCondition?.unit ?? "").foregroundStyle(.secondary)
                 }
-                Text("例：重量100kg以上で、同じセットの回数が1回以上").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.string("goalForm.conditionExample")).font(.caption).foregroundStyle(.secondary)
             }
             deadlinePicker
             Text(L10n.string("goalForm.unitNote"))
@@ -457,7 +568,7 @@ struct GoalForm: View {
 
     @ViewBuilder private var bodyWeightFields: some View {
         Picker(L10n.string("goalForm.direction"), selection: $weightDirection) {
-            ForEach(BodyWeightGoalDirection.allCases) { Text($0.title).tag($0) }
+            ForEach(BodyWeightGoalDirection.allCases) { Text(GoalText.directionTitle($0)).tag($0) }
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("goalWeightDirectionPicker")
@@ -466,7 +577,7 @@ struct GoalForm: View {
             Text(BodyWeightInput.unit).foregroundStyle(.secondary)
         }
         if original == nil {
-            LabeledContent(L10n.string("goalForm.startingWeight"), value: latestWeight.map { "\(BodyWeightInput.formatted($0))\(BodyWeightInput.unit)（\(L10n.string("goalForm.latestRecord"))）" } ?? L10n.string("goalForm.noRecord"))
+            LabeledContent(L10n.string("goalForm.startingWeight"), value: GoalFormText.startingWeight(latestWeight))
         }
         deadlinePicker
         Text(L10n.string(weightDirection == .decrease ? "goalForm.weightDecreaseHint" : "goalForm.weightIncreaseHint"))
@@ -474,19 +585,19 @@ struct GoalForm: View {
     }
 
     @ViewBuilder private var frequencyFields: some View {
-        Stepper("週\(daysPerWeek)日", value: $daysPerWeek, in: GoalWriting.allowedDaysPerWeek)
+        Stepper(GoalFormText.daysPerWeek(daysPerWeek), value: $daysPerWeek, in: GoalWriting.allowedDaysPerWeek)
             .accessibilityIdentifier("goalDaysPerWeekStepper")
-        Text("期限はありません。月曜から日曜の1週間に、運動した日（同じ日に何回運動しても1日）を数えます。体重だけの日は数えません。")
+        Text(L10n.string("goalForm.frequencyHint"))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var continuationFields: some View {
-        Stepper("週\(daysPerWeek)日", value: $daysPerWeek, in: GoalWriting.allowedDaysPerWeek)
+        Stepper(GoalFormText.daysPerWeek(daysPerWeek), value: $daysPerWeek, in: GoalWriting.allowedDaysPerWeek)
             .accessibilityIdentifier("goalDaysPerWeekStepper")
-        Stepper("\(months)か月", value: $months, in: GoalWriting.allowedMonths)
+        Stepper(GoalFormText.months(months), value: $months, in: GoalWriting.allowedMonths)
             .accessibilityIdentifier("goalMonthsStepper")
         if let period = continuationPeriod {
-            LabeledContent(L10n.string("goalForm.period"), value: "\(MainView.displayDay(period.start))〜\(MainView.displayDay(period.deadline))")
+            LabeledContent(L10n.string("goalForm.period"), value: GoalFormText.periodRange(start: MainView.displayDay(period.start), deadline: MainView.displayDay(period.deadline)))
         }
         Text(L10n.string("goalForm.continuationHint"))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -505,7 +616,7 @@ struct GoalForm: View {
 
     private func save() {
         guard let draft = makeDraft() else {
-            validationError = validationError ?? GoalWritingError.invalidGoal.errorDescription
+            validationError = validationError ?? GoalFormText.ValidationError.invalidGoal.message()
             return
         }
         if let message = onSave(draft) {
@@ -522,18 +633,18 @@ struct GoalForm: View {
         switch kind {
         case .exercise:
             guard let exercise = selectedExercise, let metric = selectedMetric else {
-                validationError = "種目と項目を選んでください。"
+                validationError = GoalFormText.ValidationError.selectExerciseAndMetric.message()
                 return nil
             }
             guard let target = MetricInput.parse(targetText, allowsDecimal: metric.allowsDecimal), target > 0 else {
-                validationError = metric.allowsDecimal ? "目標の値は0より大きい数値（小数第3位まで）で入力してください。" : "目標の値は0より大きい整数で入力してください。"
+                validationError = (metric.allowsDecimal ? GoalFormText.ValidationError.targetDecimal : .targetInteger).message()
                 return nil
             }
             var condition: GoalSnapshot.MetricTarget?
             if usesCondition {
                 guard let conditionMetric = selectedCondition,
                       let value = MetricInput.parse(conditionText, allowsDecimal: conditionMetric.allowsDecimal) else {
-                    validationError = "条件の項目と値（0以上の数値）を入力してください。"
+                    validationError = GoalFormText.ValidationError.condition.message()
                     return nil
                 }
                 condition = snapshot(of: conditionMetric, scaled: value)
@@ -543,7 +654,7 @@ struct GoalForm: View {
                                                                    target: snapshot(of: metric, scaled: target), condition: condition))
         case .bodyWeight:
             guard let target = BodyWeightInput.parse(weightText) else {
-                validationError = BodyWeightWritingError.invalidValue.errorDescription
+                validationError = GoalFormText.ValidationError.invalidWeight.message()
                 return nil
             }
             return GoalDraft(kind: .bodyWeight, deadline: deadlineDay, bodyWeightTarget: target, bodyWeightDirection: weightDirection)
