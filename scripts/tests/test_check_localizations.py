@@ -256,6 +256,12 @@ class CheckCatalogDataTests(unittest.TestCase):
         })
         self.assertEqual(findings, [Finding("not_translated", "new.empty", "ja: state=new")])
 
+    def test_review_pending_empty_translation_is_only_a_warning(self):
+        findings, _, _ = self.check({
+            "review.empty": {"localizations": {"en": unit("Text"), "ja": unit("", state="needs_review")}},
+        })
+        self.assertEqual(findings, [Finding("not_translated", "review.empty", "ja: state=needs_review")])
+
     def test_invalid_state_and_value_types_are_structural_failures(self):
         findings, _, _ = self.check({
             "bad.state": {"localizations": {"en": unit("Text"), "ja": unit("訳", state=7)}},

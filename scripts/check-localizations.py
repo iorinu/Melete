@@ -82,7 +82,7 @@ def check_string_unit(key, path, unit, substitution_names):
     # 空白だけの文言（区切りの全角空白など）は意図した翻訳のことがあるので、長さ0のときだけ漏れとする
     if not isinstance(value, str):
         findings.append(Finding("unknown_structure", key, f"{path}: value が文字列ではない"))
-    elif value == "" and state != "new":
+    elif value == "" and state == "translated":
         findings.append(Finding("empty_value", key, f"{path}: value が空または文字列ではない"))
     elif substitution_names is not None:
         # 置き換えは言語ごとに持つので、英語の文言は英語の、日本語の文言は日本語の substitutions と照らし合わせる
