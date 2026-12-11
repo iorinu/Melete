@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # String Catalog（.xcstrings）の英語・日本語の翻訳漏れを探して、警告として一覧に出す。
-# 設計（docs/ja/design/localization-design.md）どおり、漏れがあってもCIは失敗させない。
-# カタログが読めない・壊れている・このスクリプト自体が失敗した場合も、警告を出して終了コード0で終わる。
+# 設計（docs/ja/design/localization-design.md）どおり、翻訳リソースの不足・未翻訳だけではCIを失敗させない。
+# カタログの構造異常・重複キーなどの検査結果や、入出力エラーは失敗させる。
 # 標準ライブラリだけを使い、ネットワークには接続しない。
 # 使い方: scripts/check-localizations.py [カタログのパス ...]（省略時は Melete/Localizable.xcstrings）
 import json
@@ -13,6 +13,9 @@ from collections import Counter
 from pathlib import Path
 
 REQUIRED_LANGUAGES = ("en", "ja")
+# 翻訳リソースの欠落だけは方針どおり警告にとどめる。それ以外の検査結果は
+# カタログの破損・重複・未使用キーなど、CIで見逃さないため失敗扱いにする。
+WARNING_ONLY_KINDS = {"missing_language", "missing_plural", "not_translated"}
 # 言語ごとに必要な複数形の分類。英語は単数と複数、日本語は数で形が変わらないので other だけ
 REQUIRED_PLURAL_CATEGORIES = {"en": ("one", "other"), "ja": ("other",)}
 DEFAULT_CATALOG = Path(__file__).resolve().parent.parent / "Melete" / "Localizable.xcstrings"
@@ -69,12 +72,17 @@ def check_string_unit(key, path, unit, substitution_names):
         return [Finding("unknown_structure", key, f"{path}: stringUnit がオブジェクトではない")]
     findings = []
     state = unit.get("state")
+    if "state" in unit and not isinstance(state, str):
+        findings.append(Finding("unknown_structure", key, f"{path}: state が文字列ではない"))
+        state = None
     # 状態がないものは、Xcodeが翻訳済みとして扱う形ではないので漏れとして数える
     if state != "translated":
         findings.append(Finding("not_translated", key, f"{path}: state={state if state is not None else '(なし)'}"))
     value = unit.get("value")
     # 空白だけの文言（区切りの全角空白など）は意図した翻訳のことがあるので、長さ0のときだけ漏れとする
-    if not isinstance(value, str) or value == "":
+    if not isinstance(value, str):
+        findings.append(Finding("unknown_structure", key, f"{path}: value が文字列ではない"))
+    elif value == "" and state != "new":
         findings.append(Finding("empty_value", key, f"{path}: value が空または文字列ではない"))
     elif substitution_names is not None:
         # 置き換えは言語ごとに持つので、英語の文言は英語の、日本語の文言は日本語の substitutions と照らし合わせる
@@ -263,7 +271,9 @@ def safe_text(text):
             parts.append(f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}")
         else:
             parts.append(char)
-    return "".join(parts).replace("##[", "#\\x23[")
+    # Actions の issue/stop-commands 制御文字列は、行頭以外でも出力に
+    # 含めないよう区切りを可視エスケープする。通常のコロンは保持する。
+    return "".join(parts).replace("##[", "#\\x23[").replace("::", ":\\x3a")
 
 
 def escape_annotation(text):
@@ -322,7 +332,10 @@ def render_annotations(path, findings):
 def render_summary(path, findings, skipped, checked):
     """ジョブの概要（GITHUB_STEP_SUMMARY）に書くMarkdownを作る"""
     lines = [f"### 翻訳漏れの確認: {markdown_code(str(path))}", ""]
-    lines.append(f"検査 {checked} キー、翻訳対象外 {len(skipped)} キー。漏れがあってもCIは失敗しません。")
+    lines.append(
+        f"検査 {checked} キー、翻訳対象外 {len(skipped)} キー。"
+        "翻訳リソースの不足・未翻訳は警告のみですが、カタログの構造異常や入出力エラーなどはCIを失敗させます。"
+    )
     lines.append("")
     if not findings:
         lines.append("漏れは見つかりませんでした。")
@@ -348,14 +361,17 @@ def render_summary(path, findings, skipped, checked):
     return "\n".join(lines) + "\n"
 
 
-def run(paths, out=None, summary_path=None):
-    """カタログを順に確かめて出力する。戻り値は見つかった漏れの合計件数（終了コードには使わない）"""
+def run(paths, out=None, summary_path=None, outcomes=None):
+    """カタログを順に確かめて出力する。戻り値は見つかった漏れの合計件数。"""
     # 既定値に sys.stdout を直接書くと定義時の値で固定されるので、呼ばれたときに決める
     out = out if out is not None else sys.stdout
     total = 0
     for path in paths:
+        outcome_index = len(outcomes) if outcomes is not None else 0
         try:
             findings, skipped, checked = check_catalog_file(path)
+            if outcomes is not None:
+                outcomes.append((findings, False))
             print(render_report(path, findings, skipped, checked), file=out)
             for annotation in render_annotations(path, findings):
                 print(annotation, file=out)
@@ -363,20 +379,29 @@ def run(paths, out=None, summary_path=None):
                 with open(summary_path, "a", encoding="utf-8") as summary:
                     summary.write(render_summary(path, findings, skipped, checked))
             total += len(findings)
-        except Exception as error:  # 想定外の失敗でもCIを止めないため、すべて警告にする
-            print(f"::warning title=翻訳漏れの確認に失敗::{escape_annotation(f'{path}: {type(error).__name__}: {error}')}", file=out)
+        except Exception as error:  # 検査・出力の失敗はmainで失敗扱いにする
+            if outcomes is not None:
+                if len(outcomes) == outcome_index:
+                    outcomes.append(([], True))
+                else:
+                    outcomes[outcome_index] = (outcomes[outcome_index][0], True)
+            try:
+                print(f"::warning title=翻訳漏れの確認に失敗::{escape_annotation(f'{path}: {type(error).__name__}: {error}')}", file=out)
+            except Exception:
+                pass
             total += 1
     return total
 
 
 def main(argv):
     paths = argv[1:] or [str(DEFAULT_CATALOG)]
-    try:
-        run(paths, summary_path=os.environ.get("GITHUB_STEP_SUMMARY"))
-    except Exception as error:  # 出力先の失敗なども含め、ここでも止めない
-        print(f"::warning title=翻訳漏れの確認に失敗::{escape_annotation(f'{type(error).__name__}: {error}')}")
-    # 設計どおり、漏れや失敗があっても常に成功で終わる
-    return 0
+    outcomes = []
+    run(paths, summary_path=os.environ.get("GITHUB_STEP_SUMMARY"), outcomes=outcomes)
+    blocking_findings = any(
+        failed or any(finding.kind not in WARNING_ONLY_KINDS for finding in findings)
+        for findings, failed in outcomes
+    )
+    return 1 if blocking_findings else 0
 
 
 if __name__ == "__main__":

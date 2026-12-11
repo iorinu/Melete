@@ -106,7 +106,7 @@ class CheckCatalogDataTests(unittest.TestCase):
         })
         self.assertEqual(findings, [
             Finding("empty_value", "blank", "ja: value が空または文字列ではない"),
-            Finding("empty_value", "not.string", "en: value が空または文字列ではない"),
+            Finding("unknown_structure", "not.string", "en: value が文字列ではない"),
         ])
 
     def test_whitespace_only_value_is_allowed(self):
@@ -248,7 +248,23 @@ class CheckCatalogDataTests(unittest.TestCase):
         })
         self.assertEqual(findings, [
             Finding("not_translated", "device", "ja/device.mac: state=new"),
-            Finding("empty_value", "device", "ja/device.mac: value が空または文字列ではない"),
+        ])
+
+    def test_new_empty_translation_is_only_an_incomplete_translation_warning(self):
+        findings, _, _ = self.check({
+            "new.empty": {"localizations": {"en": unit("Text"), "ja": unit("", state="new")}},
+        })
+        self.assertEqual(findings, [Finding("not_translated", "new.empty", "ja: state=new")])
+
+    def test_invalid_state_and_value_types_are_structural_failures(self):
+        findings, _, _ = self.check({
+            "bad.state": {"localizations": {"en": unit("Text"), "ja": unit("訳", state=7)}},
+            "bad.value": {"localizations": {"en": unit("Text"), "ja": unit(None)}},
+        })
+        self.assertEqual(findings, [
+            Finding("unknown_structure", "bad.state", "ja: state が文字列ではない"),
+            Finding("not_translated", "bad.state", "ja: state=(なし)"),
+            Finding("unknown_structure", "bad.value", "ja: value が文字列ではない"),
         ])
 
     def test_empty_non_plural_variations_are_unknown_structure(self):
@@ -327,7 +343,10 @@ class CheckCatalogDataTests(unittest.TestCase):
 
 class FileAndOutputTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        tmpdir = os.environ.get("TMPDIR")
+        if not tmpdir or not os.path.isdir(tmpdir):
+            self.skipTest("TMPDIR が設定されていないか、実在するディレクトリではありません")
+        self.temp = tempfile.TemporaryDirectory(dir=tmpdir)
         self.dir = Path(self.temp.name)
 
     def tearDown(self):
@@ -352,14 +371,72 @@ class FileAndOutputTests(unittest.TestCase):
         self.assertEqual(total, 1)
         self.assertIn("読み込めない", out.getvalue())
 
-    def test_main_always_returns_zero(self):
-        path = self.write("Broken.xcstrings", "not json")
+    def test_main_allows_missing_translation_but_fails_on_broken_catalog(self):
+        missing = self.write("MissingTranslation.xcstrings", json.dumps(catalog({
+            "action.save": {"localizations": {"en": unit("Save")}},
+        })))
         out = io.StringIO()
-        # CIでは GITHUB_STEP_SUMMARY が設定されているので、本物のジョブ概要に書かないよう外す
         with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", out):
             os.environ.pop("GITHUB_STEP_SUMMARY", None)
-            self.assertEqual(checker.main(["check-localizations.py", str(path)]), 0)
+            self.assertEqual(checker.main(["check-localizations.py", str(missing)]), 0)
+        self.assertIn("[missing_language]", out.getvalue())
+        self.assertIn("::warning ", out.getvalue())
+
+        path = self.write("Broken.xcstrings", "not json")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", out):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            self.assertEqual(checker.main(["check-localizations.py", str(path)]), 1)
         self.assertIn("JSONが壊れている", out.getvalue())
+
+    def test_main_treats_structural_findings_as_failures_but_not_translation_gaps(self):
+        fixtures = {
+            "MissingPlural.xcstrings": catalog({"days": {"localizations": {
+                "en": plural(other="days"), "ja": plural(other="日")
+            }}}),
+            "Untranslated.xcstrings": catalog({"review": {"localizations": {
+                "en": unit("Review"), "ja": unit("確認", state="needs_review")
+            }}}),
+            "Empty.xcstrings": catalog({"empty": {"localizations": {
+                "en": unit("Text"), "ja": unit("")
+            }}}),
+            "MissingSubstitution.xcstrings": catalog({"bad": {"localizations": {
+                "en": unit("%#@sets@"), "ja": unit("OK")
+            }}}),
+        }
+        for name, data in fixtures.items():
+            path = self.write(name, json.dumps(data))
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", out):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                status = checker.main(["check-localizations.py", str(path)])
+            self.assertEqual(status, 1 if name.startswith(("Empty", "MissingSubstitution")) else 0, name)
+
+    def test_main_fails_for_duplicate_and_missing_file(self):
+        duplicate = self.write("Duplicate.xcstrings", '{"strings":{},"strings":{}}')
+        missing = self.dir / "DoesNotExist.xcstrings"
+        for path in (duplicate, missing):
+            with mock.patch.dict(os.environ, clear=False), mock.patch("sys.stdout", io.StringIO()):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                self.assertEqual(checker.main(["check-localizations.py", str(path)]), 1)
+
+    def test_main_fails_when_summary_output_fails_without_rechecking(self):
+        path = self.write("Ok.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.dir)}), \
+                mock.patch("sys.stdout", io.StringIO()), \
+                mock.patch.object(checker, "check_catalog_file", wraps=checker.check_catalog_file) as check:
+            self.assertEqual(checker.main(["check-localizations.py", str(path)]), 1)
+        check.assert_called_once_with(str(path))
+
+    def test_main_fails_when_report_output_fails(self):
+        class BrokenOutput:
+            def write(self, _text):
+                raise OSError("output failed")
+
+        path = self.write("Ok.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
+        with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", BrokenOutput()):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            self.assertEqual(checker.main(["check-localizations.py", str(path)]), 1)
 
     def test_unexpected_exception_is_a_warning(self):
         path = self.write("Ok.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
@@ -391,6 +468,8 @@ class FileAndOutputTests(unittest.TestCase):
         markdown = summary.read_text(encoding="utf-8")
         self.assertIn("| missing_language |", markdown)
         self.assertIn("`goal.title`", markdown)
+        self.assertIn("翻訳リソースの不足・未翻訳は警告のみ", markdown)
+        self.assertIn("カタログの構造異常や入出力エラーなどはCIを失敗させます", markdown)
 
     def test_clean_catalog_reports_no_warnings(self):
         path = self.write("Localizable.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
@@ -406,6 +485,21 @@ class FileAndOutputTests(unittest.TestCase):
         # 改行は %0A（GitHub上で改行に戻る）ではなく、見える表記 \n にする
         self.assertIn("100%25\\nnext", line)
         self.assertNotIn("\n", line)
+
+    def test_actions_control_sequences_inside_catalog_strings_are_escaped_everywhere(self):
+        payload = "prefix ::error:: injected ::stop-commands::token suffix"
+        path = self.write("Actions.xcstrings", json.dumps(catalog({
+            payload: {"localizations": {"en": unit("Text")}},
+        })))
+        findings, _, _ = checker.check_catalog_file(path)
+        report = checker.render_report(path, findings, [], 1)
+        annotations = "\n".join(checker.render_annotations(path, findings))
+        summary = checker.render_summary(path, findings, [], 1)
+        expected = r"prefix :\x3aerror:\x3a injected :\x3astop-commands:\x3atoken suffix"
+        for output in (report, annotations, summary):
+            self.assertIn(expected, output)
+            self.assertNotIn("::error::", output)
+            self.assertNotIn("::stop-commands::", output)
 
     def assert_no_injected_commands(self, text):
         """出力のどの行も、こちらが出した ::warning 以外のコマンドとして解釈されないことを確かめる"""
@@ -434,17 +528,23 @@ class FileAndOutputTests(unittest.TestCase):
         summary = self.dir / "summary.md"
         total = checker.run([str(path)], out=out, summary_path=str(summary))
         text = out.getvalue()
-        self.assertEqual(total, 4)
+        # state=new の空訳は empty_value を重ねず not_translated の1件だけ
+        self.assertEqual(total, 3)
         self.assert_no_injected_commands(text)
         # 消さずに見える表記で残すので、どのキーかは分かる
-        self.assertIn("evil\\n::error::injected\\r::stop-commands::token\\u2028x\\x1b[31m\\u202e#\\x23[error]legacy", text)
-        self.assertIn("state=new\\n::error::from-state", text)
-        self.assertIn("ja/device.mac\\n::error::case", text)
-        self.assertIn("skip\\n::error::skipped", text)
-        self.assertIn("bad\\n::error::path.xcstrings", text)
+        self.assertIn(r"evil\n:\x3aerror:\x3ainjected\r:\x3astop-commands:\x3atoken\u2028x\x1b[31m\u202e#\x23[error]legacy", text)
+        self.assertIn(r"state=new\n:\x3aerror:\x3afrom-state", text)
+        self.assertIn(r"ja/device.mac\n:\x3aerror:\x3acase", text)
+        self.assertIn(r"skip\n:\x3aerror:\x3askipped", text)
+        self.assertIn(r"bad\n:\x3aerror:\x3apath.xcstrings", text)
+        # catalog 由来の危険なコマンドは実コマンドとして出力せず、意図した warning 境界だけを許す
+        for dangerous in ("::error::", "::stop-commands::"):
+            self.assertNotIn(dangerous, text)
         markdown = summary.read_text(encoding="utf-8")
         self.assert_no_injected_commands(markdown)
-        self.assertIn("`evil\\n::error::injected", markdown)
+        self.assertIn(r"`evil\n:\x3aerror:\x3ainjected", markdown)
+        for dangerous in ("::error::", "::stop-commands::"):
+            self.assertNotIn(dangerous, markdown)
 
     def test_backslash_is_kept_distinguishable_from_escapes(self):
         self.assertEqual(checker.safe_text("a\\nb"), "a\\\\nb")

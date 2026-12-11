@@ -29,12 +29,12 @@ jobs:
 
       # 翻訳漏れの確認ツール自体のテスト（合成したカタログだけを使う）
       - name: 翻訳漏れの確認ツールのテスト
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: python3 -B -m unittest discover -s scripts/tests -v
 
-      # 設計どおり、翻訳漏れは警告として一覧に出すだけで、CIは失敗させない。
-      # スクリプトは常に終了コード0で終わるが、python3 が動かない場合などに備えて continue-on-error も付ける
+      # 翻訳の欠落は警告のみ。壊れた構造や重複キーなどは失敗させる。
       - name: 翻訳漏れの確認（警告のみ）
-        continue-on-error: true
         run: python3 -B scripts/check-localizations.py Melete/Localizable.xcstrings
 
       - name: Xcodeを選ぶ
