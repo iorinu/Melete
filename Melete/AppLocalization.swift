@@ -96,7 +96,15 @@ struct Localizer {
     let language: AppLanguage
     private let primary: Bundle?
     private let english: Bundle?
-    private let showsMissingKeys: Bool
+    /// trueなら未翻訳の文言をキーのまま返す（開発中）
+    let showsMissingKeys: Bool
+
+    enum TranslationLookup: Equatable {
+        case bundleUnavailable
+        case tableUnavailable
+        case missing
+        case present(String)
+    }
 
     // 見つからなかったことを見分けるための値。翻訳文に現れない文字列にする
     private static let missingMarker = "\u{0}melete-missing-translation"
@@ -119,6 +127,16 @@ struct Localizer {
     /// その言語に翻訳があるか（テスト・欠落の確認用）
     func hasTranslation(_ key: String) -> Bool {
         lookup(key, in: primary) != nil
+    }
+
+    /// テスト用。言語のバンドル・文字列テーブルを読めないこと（構成の異常）と、読めたうえでのキーの欠落を区別する。
+    /// 欠落には、空の訳とキーと同じ値（ビルドが訳の無い文言に出力する形）も含める
+    func translationLookup(_ key: String) -> TranslationLookup {
+        guard primary != nil else { return .bundleUnavailable }
+        guard primary?.path(forResource: Self.tableName, ofType: "strings") != nil
+                || primary?.path(forResource: Self.tableName, ofType: "stringsdict") != nil else { return .tableUnavailable }
+        guard let value = lookup(key, in: primary) else { return .missing }
+        return .present(value)
     }
 
     /// 文言を返す。選択言語に無ければ、開発中はキー、製品版は英語（英語にも無ければキー）
@@ -146,7 +164,11 @@ struct Localizer {
     private func lookup(_ key: String, in bundle: Bundle?) -> String? {
         guard let bundle else { return nil }
         let value = bundle.localizedString(forKey: key, value: Self.missingMarker, table: Self.tableName)
-        return value == Self.missingMarker ? nil : value
+        // 次の2つもビルド後の翻訳リソースでは「値がある」形になるが、実際には訳が無いので欠落と同じに扱う。
+        // ・未完了（state が new など）の空の訳は "" として出力される
+        // ・英語に書式指定（%@ など）や複数形がある文言は、その言語の訳が無いと「キー = キー」として出力される
+        // 正しい訳が空やキーと同じ文字列になることはない（翻訳済みの空・キーと同じ訳はCIの検査で失敗にする）
+        return value == Self.missingMarker || value.isEmpty || value == key ? nil : value
     }
 }
 

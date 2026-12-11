@@ -129,7 +129,8 @@ final class AIWorkoutProposalReviewFormTests: XCTestCase {
         try setValue(fixture, "10.5", metric: fixture.reps)
 
         let message = try XCTUnwrap(fixture.session.review.validationMessage())
-        XCTAssertTrue(message.contains("回数"), message)
+        // 利用者が付けた項目名を、どの値か分かるように含める（既定の表示言語の文言）
+        LocalizationAssertion.contains(message, "回数", localizer: L10n.current)
         XCTAssertEqual(AIWorkoutProposalReviewFormAction.approve(fixture.session, in: fixture.context), .failed(message))
         XCTAssertEqual(fixture.session.review.state, .pending)
         XCTAssertEqual(try firstSetValue(fixture, metric: fixture.reps), "10.5")
@@ -168,7 +169,7 @@ final class AIWorkoutProposalReviewFormTests: XCTestCase {
 
         guard case let .failed(message) = outcome else { return XCTFail("保存失敗として扱うこと") }
         XCTAssertFalse(message.contains("SYNTHETIC_SECRET_MARKER_7F3A91"), message)
-        XCTAssertEqual(message, "保存処理中にエラーが発生しました。記録を確認してください。")
+        LocalizationAssertion.equal(message, "保存処理中にエラーが発生しました。記録を確認してください。", localizer: japanese)
         XCTAssertEqual(fixture.session.review.state, .pending)
         XCTAssertEqual(try workoutCount(fixture.container), 0)
     }
@@ -239,10 +240,17 @@ final class AIWorkoutProposalReviewFormTests: XCTestCase {
         ]
         for (input, en, ja) in cases {
             try setValue(fixture, input, metric: fixture.reps)
-            XCTAssertEqual(fixture.session.review.validationMessage(localizer: english), en)
-            XCTAssertEqual(fixture.session.review.validationMessage(localizer: japanese), ja)
-            XCTAssertEqual(AIWorkoutProposalReviewFormAction.approve(fixture.session, in: fixture.context, localizer: english), .failed(en))
-            XCTAssertEqual(AIWorkoutProposalReviewFormAction.approve(fixture.session, in: fixture.context, localizer: japanese), .failed(ja))
+            LocalizationAssertion.equal(fixture.session.review.validationMessage(localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(fixture.session.review.validationMessage(localizer: japanese), ja, localizer: japanese)
+            // 承認は必ず失敗する（保存しない）。文言は訳があるときだけ比べる
+            for (localizer, expected) in [(english, en), (japanese, ja)] {
+                let outcome = AIWorkoutProposalReviewFormAction.approve(fixture.session, in: fixture.context, localizer: localizer)
+                guard case let .failed(message) = outcome else {
+                    XCTFail("approval must fail: \(outcome)")
+                    continue
+                }
+                LocalizationAssertion.equal(message, expected, localizer: localizer)
+            }
             XCTAssertEqual(fixture.session.review.state, .pending)
             XCTAssertEqual(try firstSetValue(fixture, metric: fixture.reps), input)
             XCTAssertEqual(try workoutCount(fixture.container), 0)
@@ -270,12 +278,21 @@ final class AIWorkoutProposalReviewFormTests: XCTestCase {
         }
 
         guard case .saved = outcome else { return XCTFail("\(outcome)") }
-        XCTAssertEqual(outcomes, [
-            .failed("Saving is in progress."),
-            .failed("保存処理中です。"),
-            .failed("This proposal can't be changed because it is no longer under review."),
-            .failed("この候補は確認中ではないため変更できません。"),
-        ])
+        // 保存中の操作はすべて失敗する（状態を変えない）。文言は訳があるときだけ比べる
+        let expectedMessages: [(String, Localizer)] = [
+            ("Saving is in progress.", english),
+            ("保存処理中です。", japanese),
+            ("This proposal can't be changed because it is no longer under review.", english),
+            ("この候補は確認中ではないため変更できません。", japanese),
+        ]
+        XCTAssertEqual(outcomes.count, expectedMessages.count)
+        for (outcome, (expected, localizer)) in zip(outcomes, expectedMessages) {
+            guard case let .failed(message) = outcome else {
+                XCTFail("must fail while saving: \(outcome)")
+                continue
+            }
+            LocalizationAssertion.equal(message, expected, localizer: localizer)
+        }
         XCTAssertEqual(try workoutCount(fixture.container), 1)
     }
 
@@ -288,7 +305,8 @@ final class AIWorkoutProposalReviewFormTests: XCTestCase {
             throw MarkedPersistFailure()
         }
 
-        XCTAssertEqual(outcome, .failed("An error occurred while saving. Check your records."))
+        guard case let .failed(message) = outcome else { return XCTFail("保存失敗として扱うこと: \(outcome)") }
+        LocalizationAssertion.equal(message, "An error occurred while saving. Check your records.", localizer: english)
         XCTAssertEqual(fixture.session.review.state, .pending)
         XCTAssertEqual(try workoutCount(fixture.container), 0)
     }
@@ -302,10 +320,8 @@ final class AIWorkoutProposalReviewFormTests: XCTestCase {
         XCTAssertThrowsError(try setValue(fixture, "70", metric: fixture.weight)) { editError = $0 }
         let error = try XCTUnwrap(editError as? AIWorkoutProposalReviewError)
         XCTAssertEqual(error, .notEditable)
-        XCTAssertEqual(error.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)),
-                       "This proposal can't be changed because it is no longer under review.")
-        XCTAssertEqual(error.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)),
-                       "この候補は確認中ではないため変更できません。")
+        LocalizationAssertion.equal(error.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)), "This proposal can't be changed because it is no longer under review.", localizer: Localizer(language: .english, showsMissingKeys: true))
+        LocalizationAssertion.equal(error.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "この候補は確認中ではないため変更できません。", localizer: Localizer(language: .japanese, showsMissingKeys: true))
         XCTAssertEqual(try firstSetValue(fixture, metric: fixture.weight), "60")
         XCTAssertEqual(try workoutCount(fixture.container), 0)
     }
@@ -337,10 +353,10 @@ final class AIReviewLocalizationTests: XCTestCase {
              "削除する内容と影響を確認してください。「承認して削除」を押したときだけ削除します。削除した内容は元に戻せません。")
         ]
         for (kind, titleEN, titleJA, descriptionEN, descriptionJA) in expected {
-            XCTAssertEqual(Text.title(kind, localizer: english), titleEN)
-            XCTAssertEqual(Text.title(kind, localizer: japanese), titleJA)
-            XCTAssertEqual(Text.description(kind, localizer: english), descriptionEN)
-            XCTAssertEqual(Text.description(kind, localizer: japanese), descriptionJA)
+            LocalizationAssertion.equal(Text.title(kind, localizer: english), titleEN, localizer: english)
+            LocalizationAssertion.equal(Text.title(kind, localizer: japanese), titleJA, localizer: japanese)
+            LocalizationAssertion.equal(Text.description(kind, localizer: english), descriptionEN, localizer: english)
+            LocalizationAssertion.equal(Text.description(kind, localizer: japanese), descriptionJA, localizer: japanese)
 
             // 説明文が案内するボタン名と、実際の承認ボタンの文言が両言語で一致する（承認前の明示確認が食い違わない）
             let isDeletion = kind == .delete
@@ -348,19 +364,22 @@ final class AIReviewLocalizationTests: XCTestCase {
                 let button = Text.approveButton(isDeletion: isDeletion, localizer: localizer)
                 let other = Text.approveButton(isDeletion: !isDeletion, localizer: localizer)
                 let description = Text.description(kind, localizer: localizer)
-                XCTAssertTrue(description.contains(button), "\(kind) \(localizer.language)")
+                // ボタン名・説明文のどちらかの訳が欠落しているときだけ警告にする
+                if LocalizationAssertion.isComparable(description + "\n" + button, localizer: localizer) {
+                    XCTAssertTrue(description.contains(button), "\(kind) \(localizer.language)")
+                }
                 XCTAssertFalse(description.contains(other), "\(kind) \(localizer.language)")
             }
         }
 
-        XCTAssertEqual(Text.approveButton(isDeletion: false, localizer: english), "Approve and Save")
-        XCTAssertEqual(Text.approveButton(isDeletion: false, localizer: japanese), "承認して保存")
-        XCTAssertEqual(Text.approveButton(isDeletion: true, localizer: english), "Approve and Delete")
-        XCTAssertEqual(Text.approveButton(isDeletion: true, localizer: japanese), "承認して削除")
-        XCTAssertEqual(Text.cancelButton(localizer: english), "Cancel")
-        XCTAssertEqual(Text.cancelButton(localizer: japanese), "キャンセル")
-        XCTAssertEqual(Text.dayLabel(localizer: english), "Workout Date")
-        XCTAssertEqual(Text.dayLabel(localizer: japanese), "運動日")
+        LocalizationAssertion.equal(Text.approveButton(isDeletion: false, localizer: english), "Approve and Save", localizer: english)
+        LocalizationAssertion.equal(Text.approveButton(isDeletion: false, localizer: japanese), "承認して保存", localizer: japanese)
+        LocalizationAssertion.equal(Text.approveButton(isDeletion: true, localizer: english), "Approve and Delete", localizer: english)
+        LocalizationAssertion.equal(Text.approveButton(isDeletion: true, localizer: japanese), "承認して削除", localizer: japanese)
+        LocalizationAssertion.equal(Text.cancelButton(localizer: english), "Cancel", localizer: english)
+        LocalizationAssertion.equal(Text.cancelButton(localizer: japanese), "キャンセル", localizer: japanese)
+        LocalizationAssertion.equal(Text.dayLabel(localizer: english), "Workout Date", localizer: english)
+        LocalizationAssertion.equal(Text.dayLabel(localizer: japanese), "運動日", localizer: japanese)
     }
 
     // MARK: - 削除の範囲
@@ -386,8 +405,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             (.workout, "All exercises and sets in this workout record will be deleted.", "この運動記録の全種目・セットを削除します。")
         ]
         for (scope, en, ja) in expected {
-            XCTAssertEqual(Text.deletionConsequence(scope, localizer: english), en, "\(scope)")
-            XCTAssertEqual(Text.deletionConsequence(scope, localizer: japanese), ja, "\(scope)")
+            LocalizationAssertion.equal(Text.deletionConsequence(scope, localizer: english), en, localizer: english, "\(scope)")
+            LocalizationAssertion.equal(Text.deletionConsequence(scope, localizer: japanese), ja, localizer: japanese, "\(scope)")
         }
 
         // 運動記録全体が消える場合と残る場合が、両言語とも同じ文にならない
@@ -413,8 +432,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             (.addedSets, "Added Sets", "セットの追加")
         ]
         for (section, en, ja) in sections {
-            XCTAssertEqual(Text.sectionTitle(section, localizer: english), en)
-            XCTAssertEqual(Text.sectionTitle(section, localizer: japanese), ja)
+            LocalizationAssertion.equal(Text.sectionTitle(section, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(Text.sectionTitle(section, localizer: japanese), ja, localizer: japanese)
         }
     }
 
@@ -430,8 +449,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             (21, "\(name) (21 sets)", "\(name)（21セット）")
         ]
         for (count, en, ja) in expected {
-            XCTAssertEqual(AIWorkoutProposalReviewText.recordSummary(exerciseName: name, setCount: count, localizer: english), en)
-            XCTAssertEqual(AIWorkoutProposalReviewText.recordSummary(exerciseName: name, setCount: count, localizer: japanese), ja)
+            LocalizationAssertion.equal(AIWorkoutProposalReviewText.recordSummary(exerciseName: name, setCount: count, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(AIWorkoutProposalReviewText.recordSummary(exerciseName: name, setCount: count, localizer: japanese), ja, localizer: japanese)
         }
     }
 
@@ -443,73 +462,61 @@ final class AIReviewLocalizationTests: XCTestCase {
         let metric = "Weight %d"
         let unit = "kg%"
 
-        XCTAssertEqual(Text.dayLine("SYNTH-DAY", localizer: english), "Workout date: SYNTH-DAY")
-        XCTAssertEqual(Text.dayLine("SYNTH-DAY", localizer: japanese), "運動日: SYNTH-DAY")
+        LocalizationAssertion.equal(Text.dayLine("SYNTH-DAY", localizer: english), "Workout date: SYNTH-DAY", localizer: english)
+        LocalizationAssertion.equal(Text.dayLine("SYNTH-DAY", localizer: japanese), "運動日: SYNTH-DAY", localizer: japanese)
 
-        XCTAssertEqual(Text.setLine(exerciseName: exercise, setOrder: 3, values: "\(metric) 62.5\(unit)", localizer: english),
-                       "合成種目%@A, set 3: Weight %d 62.5kg%")
-        XCTAssertEqual(Text.setLine(exerciseName: exercise, setOrder: 3, values: "\(metric) 62.5\(unit)", localizer: japanese),
-                       "合成種目%@A・セット3: Weight %d 62.5kg%")
-        XCTAssertEqual(Text.setValues(setOrder: 2, values: "SYNTH", localizer: english), "Set 2: SYNTH")
-        XCTAssertEqual(Text.setValues(setOrder: 2, values: "SYNTH", localizer: japanese), "セット 2: SYNTH")
-        XCTAssertEqual(Text.setHeader(3, localizer: english), "Set 3")
-        XCTAssertEqual(Text.setHeader(3, localizer: japanese), "セット 3")
+        LocalizationAssertion.equal(Text.setLine(exerciseName: exercise, setOrder: 3, values: "\(metric) 62.5\(unit)", localizer: english), "合成種目%@A, set 3: Weight %d 62.5kg%", localizer: english)
+        LocalizationAssertion.equal(Text.setLine(exerciseName: exercise, setOrder: 3, values: "\(metric) 62.5\(unit)", localizer: japanese), "合成種目%@A・セット3: Weight %d 62.5kg%", localizer: japanese)
+        LocalizationAssertion.equal(Text.setValues(setOrder: 2, values: "SYNTH", localizer: english), "Set 2: SYNTH", localizer: english)
+        LocalizationAssertion.equal(Text.setValues(setOrder: 2, values: "SYNTH", localizer: japanese), "セット 2: SYNTH", localizer: japanese)
+        LocalizationAssertion.equal(Text.setHeader(3, localizer: english), "Set 3", localizer: english)
+        LocalizationAssertion.equal(Text.setHeader(3, localizer: japanese), "セット 3", localizer: japanese)
 
-        XCTAssertEqual(Text.dayChange(from: "SYNTH-OLD", to: "SYNTH-NEW", localizer: english), "SYNTH-OLD → SYNTH-NEW")
-        XCTAssertEqual(Text.dayChange(from: "SYNTH-OLD", to: "SYNTH-NEW", localizer: japanese), "SYNTH-OLD → SYNTH-NEW")
+        LocalizationAssertion.equal(Text.dayChange(from: "SYNTH-OLD", to: "SYNTH-NEW", localizer: english), "SYNTH-OLD → SYNTH-NEW", localizer: english)
+        LocalizationAssertion.equal(Text.dayChange(from: "SYNTH-OLD", to: "SYNTH-NEW", localizer: japanese), "SYNTH-OLD → SYNTH-NEW", localizer: japanese)
 
         // 変更前と変更後の値が入れ替わらない
         let previous = Text.valueText("60", unit: unit, localizer: english)
         let new = Text.valueText("65.125", unit: unit, localizer: english)
         XCTAssertEqual(previous, "60kg%")
         XCTAssertEqual(new, "65.125kg%")
-        XCTAssertEqual(Text.valueChangeLine(exerciseName: exercise, setOrder: 1, metricName: metric, previous: previous, new: new, localizer: english),
-                       "合成種目%@A, set 1, Weight %d: 60kg% → 65.125kg%")
-        XCTAssertEqual(Text.valueChangeLine(exerciseName: exercise, setOrder: 1, metricName: metric, previous: previous, new: new, localizer: japanese),
-                       "合成種目%@A・セット1 Weight %d: 60kg% → 65.125kg%")
+        LocalizationAssertion.equal(Text.valueChangeLine(exerciseName: exercise, setOrder: 1, metricName: metric, previous: previous, new: new, localizer: english), "合成種目%@A, set 1, Weight %d: 60kg% → 65.125kg%", localizer: english)
+        LocalizationAssertion.equal(Text.valueChangeLine(exerciseName: exercise, setOrder: 1, metricName: metric, previous: previous, new: new, localizer: japanese), "合成種目%@A・セット1 Weight %d: 60kg% → 65.125kg%", localizer: japanese)
 
-        XCTAssertEqual(Text.valueText("", unit: unit, localizer: english), "Not entered")
-        XCTAssertEqual(Text.valueText("", unit: unit, localizer: japanese), "未入力")
+        LocalizationAssertion.equal(Text.valueText("", unit: unit, localizer: english), "Not entered", localizer: english)
+        LocalizationAssertion.equal(Text.valueText("", unit: unit, localizer: japanese), "未入力", localizer: japanese)
         XCTAssertEqual(Text.valueText("8", unit: "回", localizer: english), "8回")
-        XCTAssertEqual(Text.noValues(localizer: english), "No values")
-        XCTAssertEqual(Text.noValues(localizer: japanese), "値なし")
+        LocalizationAssertion.equal(Text.noValues(localizer: english), "No values", localizer: english)
+        LocalizationAssertion.equal(Text.noValues(localizer: japanese), "値なし", localizer: japanese)
     }
 
     func testNewExerciseAndValueInputTextsInEnglishAndJapanese() {
         typealias Text = AIWorkoutProposalReviewText
-        XCTAssertEqual(Text.newExerciseTitle(localizer: english), "New Exercise to Create")
-        XCTAssertEqual(Text.newExerciseTitle(localizer: japanese), "新しく作る種目")
-        XCTAssertEqual(Text.newExerciseNotice(localizer: english),
-                       "If you approve, this exercise is created together with the record. If you cancel, neither the exercise nor the record is created.")
-        XCTAssertEqual(Text.newExerciseNotice(localizer: japanese), "承認すると、この種目も記録と一緒に作成します。キャンセルすると種目も記録も作成しません。")
+        LocalizationAssertion.equal(Text.newExerciseTitle(localizer: english), "New Exercise to Create", localizer: english)
+        LocalizationAssertion.equal(Text.newExerciseTitle(localizer: japanese), "新しく作る種目", localizer: japanese)
+        LocalizationAssertion.equal(Text.newExerciseNotice(localizer: english), "If you approve, this exercise is created together with the record. If you cancel, neither the exercise nor the record is created.", localizer: english)
+        LocalizationAssertion.equal(Text.newExerciseNotice(localizer: japanese), "承認すると、この種目も記録と一緒に作成します。キャンセルすると種目も記録も作成しません。", localizer: japanese)
 
-        XCTAssertEqual(Text.newExerciseMetricLine(name: "Bench 50%", unit: "kg", allowsDecimal: true, isRequired: true, localizer: english),
-                       "• Bench 50% (kg) · Up to 3 decimal places · Required")
-        XCTAssertEqual(Text.newExerciseMetricLine(name: "Bench 50%", unit: "kg", allowsDecimal: true, isRequired: true, localizer: japanese),
-                       "・Bench 50%（kg）　小数第3位まで・必須")
-        XCTAssertEqual(Text.newExerciseMetricLine(name: "回数", unit: "回", allowsDecimal: false, isRequired: false, localizer: english),
-                       "• 回数 (回) · Integer · Optional")
-        XCTAssertEqual(Text.newExerciseMetricLine(name: "回数", unit: "回", allowsDecimal: false, isRequired: false, localizer: japanese),
-                       "・回数（回）　整数・任意")
+        LocalizationAssertion.equal(Text.newExerciseMetricLine(name: "Bench 50%", unit: "kg", allowsDecimal: true, isRequired: true, localizer: english), "• Bench 50% (kg) · Up to 3 decimal places · Required", localizer: english)
+        LocalizationAssertion.equal(Text.newExerciseMetricLine(name: "Bench 50%", unit: "kg", allowsDecimal: true, isRequired: true, localizer: japanese), "・Bench 50%（kg）　小数第3位まで・必須", localizer: japanese)
+        LocalizationAssertion.equal(Text.newExerciseMetricLine(name: "回数", unit: "回", allowsDecimal: false, isRequired: false, localizer: english), "• 回数 (回) · Integer · Optional", localizer: english)
+        LocalizationAssertion.equal(Text.newExerciseMetricLine(name: "回数", unit: "回", allowsDecimal: false, isRequired: false, localizer: japanese), "・回数（回）　整数・任意", localizer: japanese)
 
-        XCTAssertEqual(Text.entryTitle(exerciseName: "合成%@種目", isNewExercise: true, localizer: english), "合成%@種目 (New)")
-        XCTAssertEqual(Text.entryTitle(exerciseName: "合成%@種目", isNewExercise: true, localizer: japanese), "合成%@種目（新規）")
+        LocalizationAssertion.equal(Text.entryTitle(exerciseName: "合成%@種目", isNewExercise: true, localizer: english), "合成%@種目 (New)", localizer: english)
+        LocalizationAssertion.equal(Text.entryTitle(exerciseName: "合成%@種目", isNewExercise: true, localizer: japanese), "合成%@種目（新規）", localizer: japanese)
         XCTAssertEqual(Text.entryTitle(exerciseName: "合成%@種目", isNewExercise: false, localizer: english), "合成%@種目")
 
-        XCTAssertEqual(Text.metricLabel(name: "重量", unit: "kg", localizer: english), "重量 (kg)")
-        XCTAssertEqual(Text.metricLabel(name: "重量", unit: "kg", localizer: japanese), "重量（kg）")
-        XCTAssertEqual(Text.valuePlaceholder(allowsDecimal: true, localizer: english), "Up to 3 decimal places")
-        XCTAssertEqual(Text.valuePlaceholder(allowsDecimal: true, localizer: japanese), "小数第3位まで")
-        XCTAssertEqual(Text.valuePlaceholder(allowsDecimal: false, localizer: english), "Non-negative integer")
-        XCTAssertEqual(Text.valuePlaceholder(allowsDecimal: false, localizer: japanese), "0以上の整数")
+        LocalizationAssertion.equal(Text.metricLabel(name: "重量", unit: "kg", localizer: english), "重量 (kg)", localizer: english)
+        LocalizationAssertion.equal(Text.metricLabel(name: "重量", unit: "kg", localizer: japanese), "重量（kg）", localizer: japanese)
+        LocalizationAssertion.equal(Text.valuePlaceholder(allowsDecimal: true, localizer: english), "Up to 3 decimal places", localizer: english)
+        LocalizationAssertion.equal(Text.valuePlaceholder(allowsDecimal: true, localizer: japanese), "小数第3位まで", localizer: japanese)
+        LocalizationAssertion.equal(Text.valuePlaceholder(allowsDecimal: false, localizer: english), "Non-negative integer", localizer: english)
+        LocalizationAssertion.equal(Text.valuePlaceholder(allowsDecimal: false, localizer: japanese), "0以上の整数", localizer: japanese)
 
         // 入力欄の読み上げ。日本語は従来の読み上げと同じ文
-        XCTAssertEqual(Text.valueAccessibilityLabel(exerciseName: "合成種目A", setNumber: 2, metricName: "重量", unit: "kg", isRequired: true, localizer: english),
-                       "合成種目A, set 2, 重量 (kg), Required")
-        XCTAssertEqual(Text.valueAccessibilityLabel(exerciseName: "合成種目A", setNumber: 2, metricName: "重量", unit: "kg", isRequired: true, localizer: japanese),
-                       "合成種目A・セット2の重量（kg）必須")
-        XCTAssertEqual(Text.valueAccessibilityLabel(exerciseName: "合成種目A", setNumber: 1, metricName: "補助", unit: "段階", isRequired: false, localizer: japanese),
-                       "合成種目A・セット1の補助（段階）任意")
+        LocalizationAssertion.equal(Text.valueAccessibilityLabel(exerciseName: "合成種目A", setNumber: 2, metricName: "重量", unit: "kg", isRequired: true, localizer: english), "合成種目A, set 2, 重量 (kg), Required", localizer: english)
+        LocalizationAssertion.equal(Text.valueAccessibilityLabel(exerciseName: "合成種目A", setNumber: 2, metricName: "重量", unit: "kg", isRequired: true, localizer: japanese), "合成種目A・セット2の重量（kg）必須", localizer: japanese)
+        LocalizationAssertion.equal(Text.valueAccessibilityLabel(exerciseName: "合成種目A", setNumber: 1, metricName: "補助", unit: "段階", isRequired: false, localizer: japanese), "合成種目A・セット1の補助（段階）任意", localizer: japanese)
     }
 
     func testValueAccessibilityLabelAllowsTranslationsToReorderValues() throws {
@@ -546,20 +553,18 @@ final class AIReviewLocalizationTests: XCTestCase {
         context.insert(empty)
 
         // 項目名の順に並ぶ。値・単位・項目名はそのまま、未入力だけが翻訳される
-        XCTAssertEqual(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(filled), localizer: english), "Memo 100%@ Not entered / 重量 62.5kg")
-        XCTAssertEqual(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(filled), localizer: japanese), "Memo 100%@ 未入力 / 重量 62.5kg")
-        XCTAssertEqual(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(empty), localizer: english), "No values")
-        XCTAssertEqual(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(empty), localizer: japanese), "値なし")
+        LocalizationAssertion.equal(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(filled), localizer: english), "Memo 100%@ Not entered / 重量 62.5kg", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(filled), localizer: japanese), "Memo 100%@ 未入力 / 重量 62.5kg", localizer: japanese)
+        LocalizationAssertion.equal(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(empty), localizer: english), "No values", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutProposalReviewText.valueSummary(WorkoutSetSnapshot(empty), localizer: japanese), "値なし", localizer: japanese)
     }
 
     func testActionErrorMessagesInEnglishAndJapanese() {
         typealias Text = AIWorkoutProposalReviewText
-        XCTAssertEqual(Text.unexpectedError(localizer: english), "An error occurred while saving. Check your records.")
-        XCTAssertEqual(Text.unexpectedError(localizer: japanese), "保存処理中にエラーが発生しました。記録を確認してください。")
-        XCTAssertEqual(Text.changedAfterReview(localizer: english),
-                       "The workout record was changed after you reviewed it, so nothing was saved or deleted. Cancel and ask again.")
-        XCTAssertEqual(Text.changedAfterReview(localizer: japanese),
-                       "対象の運動記録が確認後に変更されたため、保存・削除しませんでした。キャンセルして、もう一度依頼してください。")
+        LocalizationAssertion.equal(Text.unexpectedError(localizer: english), "An error occurred while saving. Check your records.", localizer: english)
+        LocalizationAssertion.equal(Text.unexpectedError(localizer: japanese), "保存処理中にエラーが発生しました。記録を確認してください。", localizer: japanese)
+        LocalizationAssertion.equal(Text.changedAfterReview(localizer: english), "The workout record was changed after you reviewed it, so nothing was saved or deleted. Cancel and ask again.", localizer: english)
+        LocalizationAssertion.equal(Text.changedAfterReview(localizer: japanese), "対象の運動記録が確認後に変更されたため、保存・削除しませんでした。キャンセルして、もう一度依頼してください。", localizer: japanese)
     }
 
     // MARK: - 体重の確認カード
@@ -572,8 +577,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             (.delete, "Delete Body Weight", "体重を削除")
         ]
         for (action, en, ja) in titles {
-            XCTAssertEqual(Text.bodyWeightTitle(action, localizer: english), en)
-            XCTAssertEqual(Text.bodyWeightTitle(action, localizer: japanese), ja)
+            LocalizationAssertion.equal(Text.bodyWeightTitle(action, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(Text.bodyWeightTitle(action, localizer: japanese), ja, localizer: japanese)
         }
 
         let labels: [(String, String, String)] = [
@@ -583,24 +588,23 @@ final class AIReviewLocalizationTests: XCTestCase {
             (Text.after(localizer: english), "After", Text.after(localizer: japanese)),
             (Text.bodyWeightDeleteValueLabel(localizer: english), "Value to Delete", Text.bodyWeightDeleteValueLabel(localizer: japanese))
         ]
-        for (actual, expected, _) in labels { XCTAssertEqual(actual, expected) }
-        XCTAssertEqual(labels.map { $0.2 }, ["測定日", "体重", "変更前", "変更後", "削除する値"])
+        for (actual, expected, _) in labels { LocalizationAssertion.equal(actual, expected, localizer: english) }
+        LocalizationAssertion.equal(labels.map { $0.2 }, ["測定日", "体重", "変更前", "変更後", "削除する値"], localizer: japanese)
 
         // 上書き（1日1件）と、削除は元に戻せないことの警告
-        XCTAssertEqual(Text.bodyWeightOverwriteNote(localizer: english),
-                       "Body weight is limited to one entry per day, so the previous value won't be kept if you approve.")
-        XCTAssertEqual(Text.bodyWeightOverwriteNote(localizer: japanese), "体重は1日1件なので、承認すると変更前の値は残りません。")
-        XCTAssertEqual(Text.irreversibleDeletion(localizer: english), "Deleted data can't be restored.")
-        XCTAssertEqual(Text.irreversibleDeletion(localizer: japanese), "削除した内容は元に戻せません。")
+        LocalizationAssertion.equal(Text.bodyWeightOverwriteNote(localizer: english), "Body weight is limited to one entry per day, so the previous value won't be kept if you approve.", localizer: english)
+        LocalizationAssertion.equal(Text.bodyWeightOverwriteNote(localizer: japanese), "体重は1日1件なので、承認すると変更前の値は残りません。", localizer: japanese)
+        LocalizationAssertion.equal(Text.irreversibleDeletion(localizer: english), "Deleted data can't be restored.", localizer: english)
+        LocalizationAssertion.equal(Text.irreversibleDeletion(localizer: japanese), "削除した内容は元に戻せません。", localizer: japanese)
 
         // 値と単位（kg）は現行の書式のまま。言語で変わらない
         XCTAssertEqual(Text.bodyWeightValue(65_400), "65.4kg")
         XCTAssertEqual(Text.bodyWeightValue(1_005), "1.005kg")
 
-        XCTAssertEqual(Text.approveButton(isDeletion: false, localizer: english), "Approve and Save")
-        XCTAssertEqual(Text.approveButton(isDeletion: true, localizer: japanese), "承認して削除")
-        XCTAssertEqual(Text.cancelButton(localizer: english), "Cancel")
-        XCTAssertEqual(Text.cancelButton(localizer: japanese), "キャンセル")
+        LocalizationAssertion.equal(Text.approveButton(isDeletion: false, localizer: english), "Approve and Save", localizer: english)
+        LocalizationAssertion.equal(Text.approveButton(isDeletion: true, localizer: japanese), "承認して削除", localizer: japanese)
+        LocalizationAssertion.equal(Text.cancelButton(localizer: english), "Cancel", localizer: english)
+        LocalizationAssertion.equal(Text.cancelButton(localizer: japanese), "キャンセル", localizer: japanese)
     }
 
     // MARK: - 目標の確認カード
@@ -613,8 +617,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             (.delete, "Delete Goal", "目標を削除")
         ]
         for (action, en, ja) in titles {
-            XCTAssertEqual(Text.goalTitle(action, localizer: english), en)
-            XCTAssertEqual(Text.goalTitle(action, localizer: japanese), ja)
+            LocalizationAssertion.equal(Text.goalTitle(action, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(Text.goalTitle(action, localizer: japanese), ja, localizer: japanese)
         }
 
         let notes: [(Text.Action, String, String)] = [
@@ -623,8 +627,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             (.delete, "Workout and body weight records will not be deleted. Deleted goals can't be restored.", "運動や体重の記録は削除されません。削除した目標は元に戻せません。")
         ]
         for (action, en, ja) in notes {
-            XCTAssertEqual(Text.goalNote(action, localizer: english), en)
-            XCTAssertEqual(Text.goalNote(action, localizer: japanese), ja)
+            LocalizationAssertion.equal(Text.goalNote(action, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(Text.goalNote(action, localizer: japanese), ja, localizer: japanese)
         }
 
         // 期間は開始日が終了日より前に来る（差し込みの順番が入れ替わっていない）
@@ -632,18 +636,20 @@ final class AIReviewLocalizationTests: XCTestCase {
         let end = "SYNTH-END-2001-05-06"
         let periodEnglish = Text.goalPeriod(start: start, deadline: end, localizer: english)
         let periodJapanese = Text.goalPeriod(start: start, deadline: end, localizer: japanese)
-        XCTAssertEqual(periodEnglish, "Period: \(start)–\(end)")
-        XCTAssertEqual(periodJapanese, "期間：\(start)〜\(end)")
-        for text in [periodEnglish, periodJapanese] {
+        LocalizationAssertion.equal(periodEnglish, "Period: \(start)–\(end)", localizer: english)
+        LocalizationAssertion.equal(periodJapanese, "期間：\(start)〜\(end)", localizer: japanese)
+        // 訳が欠落している文は差し込みが行われないので確かめない（警告）
+        for (text, localizer) in [(periodEnglish, english), (periodJapanese, japanese)]
+        where LocalizationAssertion.isComparable(text, localizer: localizer) {
             let startRange = try XCTUnwrap(text.range(of: start))
             let endRange = try XCTUnwrap(text.range(of: end))
             XCTAssertLessThan(startRange.lowerBound, endRange.lowerBound, text)
         }
 
-        XCTAssertEqual(Text.goalDeadline(end, localizer: english), "Deadline: \(end)")
-        XCTAssertEqual(Text.goalDeadline(end, localizer: japanese), "期限：\(end)")
-        XCTAssertEqual(Text.goalNoDeadline(localizer: english), "No deadline")
-        XCTAssertEqual(Text.goalNoDeadline(localizer: japanese), "期限なし")
+        LocalizationAssertion.equal(Text.goalDeadline(end, localizer: english), "Deadline: \(end)", localizer: english)
+        LocalizationAssertion.equal(Text.goalDeadline(end, localizer: japanese), "期限：\(end)", localizer: japanese)
+        LocalizationAssertion.equal(Text.goalNoDeadline(localizer: english), "No deadline", localizer: english)
+        LocalizationAssertion.equal(Text.goalNoDeadline(localizer: japanese), "期限なし", localizer: japanese)
     }
 
     // MARK: - カタログ
@@ -668,8 +674,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             "aiReview.goal.note.update", "aiReview.goal.note.delete", "aiReview.goal.noDeadline"
         ]
         for key in keys {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+            LocalizationAssertion.warnIfMissing(key: key, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: key, language: .japanese, localizer: japanese)
         }
     }
 
@@ -688,8 +694,8 @@ final class AIReviewLocalizationTests: XCTestCase {
             ("goalForm.description", "Achievement is evaluated using records entered after you create the goal.", "目標を作った後に入力した記録で、達成したかを判定します。")
         ]
         for (key, en, ja) in expected {
-            XCTAssertEqual(english.string(key), en, key)
-            XCTAssertEqual(japanese.string(key), ja, key)
+            LocalizationAssertion.equal(english.string(key), en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(japanese.string(key), ja, key: key, language: .japanese, localizer: japanese)
         }
     }
 }

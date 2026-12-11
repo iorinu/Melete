@@ -55,12 +55,14 @@ final class LegacyStoreMigrationTests: XCTestCase {
         let expectedEnglish = "Couldn't migrate the data from its previous location (\(sourcePath)). Migration failed. The original data has not been changed or deleted. Quit any other running copies of Melete, then open the app again."
         let expectedJapanese = "以前の場所（\(sourcePath)）のデータを移行できませんでした。移行に失敗しました。元データは変更・削除していません。他のMeleteを終了してから、もう一度起動してください。"
 
-        XCTAssertTrue(L10n.localizer(for: .english).hasTranslation("startup.error.legacyStoreMigrationFailed"))
-        XCTAssertTrue(L10n.localizer(for: .japanese).hasTranslation("startup.error.legacyStoreMigrationFailed"))
-        XCTAssertEqual(L10n.localizer(for: .english).format("startup.error.legacyStoreMigrationFailed", sourcePath), expectedEnglish)
-        XCTAssertEqual(L10n.localizer(for: .japanese).format("startup.error.legacyStoreMigrationFailed", sourcePath), expectedJapanese)
+        let english = L10n.localizer(for: .english)
+        let japanese = L10n.localizer(for: .japanese)
+        LocalizationAssertion.equal(english.format("startup.error.legacyStoreMigrationFailed", sourcePath), expectedEnglish,
+                                    key: "startup.error.legacyStoreMigrationFailed", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.format("startup.error.legacyStoreMigrationFailed", sourcePath), expectedJapanese,
+                                    key: "startup.error.legacyStoreMigrationFailed", language: .japanese, localizer: japanese)
         XCTAssertEqual(StartupErrorMessage.description(for: error, legacyDirectory: sourceDirectory),
-                       L10n.format("startup.error.legacyStoreMigrationFailed", sourcePath))
+                       english.format("startup.error.legacyStoreMigrationFailed", sourcePath))
     }
 
     func testCopiesAllStoresIncludingUncheckpointedChangesAndLeavesLegacyUntouched() throws {

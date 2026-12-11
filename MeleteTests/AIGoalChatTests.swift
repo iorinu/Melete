@@ -115,7 +115,7 @@ final class AIGoalChatTests: XCTestCase {
         case .english: "合成ベンチ: 重量 120kg or more (回数 1回 or more)"
         case .japanese: "合成ベンチ：重量 120kg以上（回数 1回以上）"
         }
-        XCTAssertEqual(review.preview.map(GoalText.title), expectedTitle)
+        LocalizationAssertion.equal(review.preview.map(GoalText.title), expectedTitle, localizer: L10n.current)
         XCTAssertEqual(try goals().count, 1, "承認するまで保存しない")
 
         try chat.approveGoal()
@@ -305,7 +305,7 @@ final class AIGoalChatTests: XCTestCase {
         case .english: "Goal deleted."
         case .japanese: "目標を削除しました。"
         }
-        XCTAssertEqual(presentation.noticeMessage, expectedNotice)
+        LocalizationAssertion.equal(presentation.noticeMessage, expectedNotice, localizer: L10n.current)
         XCTAssertTrue(try goals().isEmpty)
     }
 

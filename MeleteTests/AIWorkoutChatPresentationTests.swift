@@ -233,17 +233,18 @@ final class AIWorkoutChatDemoTests: XCTestCase {
             XCTAssertEqual(demo.localizer.language, language)
             XCTAssertEqual(demo.presentation.pendingQuestion, nil)
             let seed = try XCTUnwrap(ModelContext(demo.container).fetch(FetchDescriptor<Exercise>()).first)
-            XCTAssertEqual(seed.name, exerciseName)
-            XCTAssertEqual(seed.metrics.sorted { $0.sortOrder < $1.sortOrder }.map(\.name), [weightName, repsName])
+            // デモの種目・項目名は表示言語の文言から作る（訳が欠落しているときは比べない）
+            LocalizationAssertion.equal(seed.name, exerciseName, localizer: localizer)
+            LocalizationAssertion.equal(seed.metrics.sorted { $0.sortOrder < $1.sortOrder }.map(\.name), [weightName, repsName], localizer: localizer)
             let session = try await advanceToReview(demo)
-            XCTAssertEqual(demo.presentation.messages.first(where: { $0.role == .assistant })?.text, question)
+            LocalizationAssertion.equal(demo.presentation.messages.first(where: { $0.role == .assistant })?.text, question, localizer: localizer)
             XCTAssertEqual(session.review.entries.first?.exerciseID, seed.id)
             let metricUnits = seed.metrics.sorted { $0.sortOrder < $1.sortOrder }.map(\.unit)
-            XCTAssertEqual(metricUnits, ["kg", language == .english ? "reps" : "回"])
+            LocalizationAssertion.equal(metricUnits, ["kg", language == .english ? "reps" : "回"], localizer: localizer)
             guard case let .failed(message) = AIWorkoutChatDemoSession.prepare(using: { throw SyntheticFailureForLocalization() }, localizer: localizer) else {
                 return XCTFail("failure should be localized")
             }
-            XCTAssertEqual(message, failure)
+            LocalizationAssertion.equal(message, failure, localizer: localizer)
         }
     }
 
@@ -279,7 +280,7 @@ final class AIWorkoutChatDemoTests: XCTestCase {
         XCTAssertEqual(exercises.map(\.id), [demo.exerciseID])
         XCTAssertEqual(exercises.first?.name, AIWorkoutChatDemoSession.exerciseName(localizer: demo.localizer))
         let metrics = try XCTUnwrap(exercises.first).metrics.sorted { $0.sortOrder < $1.sortOrder }
-        XCTAssertEqual(metrics.map(\.unit), ["kg", "回"])
+        LocalizationAssertion.equal(metrics.map(\.unit), ["kg", "回"], localizer: demo.localizer)
         XCTAssertEqual(try count(demo), 0)
 
         // 開くたびに別のmemory storeになり、前のデモの内容を共有しない

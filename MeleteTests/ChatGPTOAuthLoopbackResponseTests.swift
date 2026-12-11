@@ -233,9 +233,11 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
     func testBodyIsShortJapanesePlainText() throws {
         for kind in Kind.allCases {
             let text = try bodyText(try parse(try build(kind, language: .japanese)))
-            // ひらがな・カタカナを含む日本語であること
-            let hasKana = text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
-            XCTAssertTrue(hasKana, "\(kind)")
+            // ひらがな・カタカナを含む日本語であること（訳が欠落しているときは警告にして確かめない）
+            if LocalizationAssertion.isComparable(text, localizer: L10n.localizer(for: .japanese)) {
+                let hasKana = text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
+                XCTAssertTrue(hasKana, "\(kind)")
+            }
             // 短い固定文であること（1行・200バイト以下）
             XCTAssertLessThanOrEqual(text.utf8.count, 200, "\(kind)")
             // HTML・URL・queryのような形を含めない（プレーンテキストで、リンクや入力の反映がない）
@@ -253,9 +255,10 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
     func testCallbackReceivedBodyGuidesBackToAppWithoutClaimingSignIn() throws {
         let text = try bodyText(try parse(try build(.callbackReceived, language: .japanese)))
         // ブラウザがcallbackを受け取ったことと、アプリへ戻る案内を含む
-        XCTAssertTrue(text.contains("受け取りました"))
-        XCTAssertTrue(text.contains("アプリ"))
-        XCTAssertTrue(text.contains("戻"))
+        let japanese = L10n.localizer(for: .japanese)
+        LocalizationAssertion.contains(text, "受け取りました", localizer: japanese)
+        LocalizationAssertion.contains(text, "アプリ", localizer: japanese)
+        LocalizationAssertion.contains(text, "戻", localizer: japanese)
         // サインイン完了とは書かない（token交換・検証はこの後アプリ側で行う）
         for word in completionWords {
             XCTAssertFalse(text.contains(word), "成功時の本文に\(word)")
@@ -294,7 +297,8 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
             for kind in Kind.allCases {
                 let response = try parse(build(kind, language: language))
                 XCTAssertEqual(response.statusLine, expectedStatusLines[kind], "\(language) \(kind)")
-                XCTAssertEqual(try bodyText(response), expectedBodies[language]?[kind], "\(language) \(kind)")
+                LocalizationAssertion.equal(try bodyText(response), try XCTUnwrap(expectedBodies[language]?[kind]),
+                                            localizer: L10n.localizer(for: language), "\(kind)")
                 var expected = commonHeaders
                 expected["Content-Length"] = String(response.body.count)
                 if kind == .methodNotAllowed { expected["Allow"] = "GET" }

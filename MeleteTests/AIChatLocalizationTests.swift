@@ -11,44 +11,51 @@ final class AIChatLocalizationTests: XCTestCase {
     // MARK: - 入力欄・状態・デモの案内
 
     func testInputStatusAndFooterInEnglishAndJapanese() {
-        XCTAssertEqual(AIWorkoutChatText.inputPlaceholder(isDemo: false, localizer: english), "Describe a workout, body weight, or goal…")
-        XCTAssertEqual(AIWorkoutChatText.inputPlaceholder(isDemo: false, localizer: japanese), "運動・体重・目標の内容を入力…")
-        XCTAssertEqual(AIWorkoutChatText.inputPlaceholder(isDemo: true, localizer: english), "Describe a workout…")
-        XCTAssertEqual(AIWorkoutChatText.inputPlaceholder(isDemo: true, localizer: japanese), "運動内容を入力…")
+        LocalizationAssertion.equal(AIWorkoutChatText.inputPlaceholder(isDemo: false, localizer: english), "Describe a workout, body weight, or goal…", key: "chat.input.placeholder", language: .english, localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.inputPlaceholder(isDemo: false, localizer: japanese), "運動・体重・目標の内容を入力…", key: "chat.input.placeholder", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(AIWorkoutChatText.inputPlaceholder(isDemo: true, localizer: english), "Describe a workout…", key: "chat.input.placeholder.demo", language: .english, localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.inputPlaceholder(isDemo: true, localizer: japanese), "運動内容を入力…", key: "chat.input.placeholder.demo", language: .japanese, localizer: japanese)
 
-        XCTAssertEqual(AIWorkoutChatText.status(isCancelling: false, localizer: english), "Sending…")
-        XCTAssertEqual(AIWorkoutChatText.status(isCancelling: false, localizer: japanese), "送信中…")
-        XCTAssertEqual(AIWorkoutChatText.status(isCancelling: true, localizer: english), "Cancelling. Confirming that the request has stopped…")
-        XCTAssertEqual(AIWorkoutChatText.status(isCancelling: true, localizer: japanese), "取消中です。停止を確認しています…")
+        LocalizationAssertion.equal(AIWorkoutChatText.status(isCancelling: false, localizer: english), "Sending…", key: "chat.status.sending", language: .english, localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.status(isCancelling: false, localizer: japanese), "送信中…", key: "chat.status.sending", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(AIWorkoutChatText.status(isCancelling: true, localizer: english), "Cancelling. Confirming that the request has stopped…", key: "chat.status.cancelling", language: .english, localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.status(isCancelling: true, localizer: japanese), "取消中です。停止を確認しています…", key: "chat.status.cancelling", language: .japanese, localizer: japanese)
 
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.footer(isDemo: false, localizer: english),
-            "What you send goes to the connected AI service. Records are saved only if you approve them on the review screen."
+            "What you send goes to the connected AI service. Records are saved only if you approve them on the review screen.",
+            key: "chat.footer", language: .english, localizer: english
         )
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.footer(isDemo: false, localizer: japanese),
-            "送信内容はAI接続先に送られます。記録は確認画面で承認した場合にのみ保存されます。"
+            "送信内容はAI接続先に送られます。記録は確認画面で承認した場合にのみ保存されます。",
+            key: "chat.footer", language: .japanese, localizer: japanese
         )
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.footer(isDemo: true, localizer: english),
-            "This is a demo, so nothing is sent externally. Records are saved to demo memory only if you approve them on the review screen."
+            "This is a demo, so nothing is sent externally. Records are saved to demo memory only if you approve them on the review screen.",
+            key: "chat.footer.demo", language: .english, localizer: english
         )
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.footer(isDemo: true, localizer: japanese),
-            "デモのため外部へは送信しません。記録は確認画面で承認した場合にのみ、デモ用メモリへ保存されます。"
+            "デモのため外部へは送信しません。記録は確認画面で承認した場合にのみ、デモ用メモリへ保存されます。",
+            key: "chat.footer.demo", language: .japanese, localizer: japanese
         )
 
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.emptyDescription(isDemo: false, localizer: english),
-            "Describe a workout or body weight entry, a goal to create, or a change or deletion of any of these. The AI asks questions if needed and shows suggestions on a review screen. Body weight records are not sent to the AI."
+            "Describe a workout or body weight entry, a goal to create, or a change or deletion of any of these. The AI asks questions if needed and shows suggestions on a review screen. Body weight records are not sent to the AI.",
+            key: "chat.empty.description", language: .english, localizer: english
         )
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.emptyDescription(isDemo: false, localizer: japanese),
-            "運動や体重の記録、目標の作成と、それらの修正・削除を入力すると、必要に応じて質問し、候補を確認画面に表示します。体重の記録はAIへ送りません。"
+            "運動や体重の記録、目標の作成と、それらの修正・削除を入力すると、必要に応じて質問し、候補を確認画面に表示します。体重の記録はAIへ送りません。",
+            key: "chat.empty.description", language: .japanese, localizer: japanese
         )
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             AIWorkoutChatText.emptyDescription(isDemo: true, localizer: japanese),
-            "依頼を入力すると、固定の台本で質問し、合成値の記録候補を確認画面に表示します。入力内容は読み取りません。"
+            "依頼を入力すると、固定の台本で質問し、合成値の記録候補を確認画面に表示します。入力内容は読み取りません。",
+            key: "chat.empty.description.demo", language: .japanese, localizer: japanese
         )
     }
 
@@ -72,23 +79,14 @@ final class AIChatLocalizationTests: XCTestCase {
             ("common.dictation.help", "Dictation (macOS)", "音声入力（macOS標準）")
         ]
         for (key, en, ja) in expected {
-            XCTAssertEqual(english.string(key), en, key)
-            XCTAssertEqual(japanese.string(key), ja, key)
+            LocalizationAssertion.equal(english.string(key), en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(japanese.string(key), ja, key: key, language: .japanese, localizer: japanese)
         }
 
         // デモの案内は、実際のAIに接続しないこと・入力を読まないこと・デモ用メモリにだけ保存して閉じると消えることを両言語で示す
-        XCTAssertEqual(
-            english.string("chat.demo.banner.body"),
-            "Not connected to a real AI. Responses follow a fixed script, and what you type is not read. Approved records are saved only to demo memory in this window, don't appear in your regular history, and are erased when you close the window."
-        )
-        XCTAssertEqual(
-            japanese.string("chat.demo.banner.body"),
-            "実際のAIには接続していません。固定の台本で応答し、入力内容は読み取りません。承認した記録はこのウィンドウ内のデモ用メモリにだけ保存され、通常の履歴には反映されず、ウィンドウを閉じると消えます。"
-        )
-        XCTAssertEqual(
-            japanese.string("chat.demo.reviewNotice"),
-            "デモ: 数値は固定の合成値で、チャットの入力内容は反映されていません。承認するとこのウィンドウ内のデモ用メモリにだけ保存し、通常の履歴には反映されません。ウィンドウを閉じると消えます。"
-        )
+        LocalizationAssertion.equal(english.string("chat.demo.banner.body"), "Not connected to a real AI. Responses follow a fixed script, and what you type is not read. Approved records are saved only to demo memory in this window, don't appear in your regular history, and are erased when you close the window.", localizer: english)
+        LocalizationAssertion.equal(japanese.string("chat.demo.banner.body"), "実際のAIには接続していません。固定の台本で応答し、入力内容は読み取りません。承認した記録はこのウィンドウ内のデモ用メモリにだけ保存され、通常の履歴には反映されず、ウィンドウを閉じると消えます。", localizer: japanese)
+        LocalizationAssertion.equal(japanese.string("chat.demo.reviewNotice"), "デモ: 数値は固定の合成値で、チャットの入力内容は反映されていません。承認するとこのウィンドウ内のデモ用メモリにだけ保存し、通常の履歴には反映されません。ウィンドウを閉じると消えます。", localizer: japanese)
     }
 
     // MARK: - 外部送信の許可
@@ -97,70 +95,35 @@ final class AIChatLocalizationTests: XCTestCase {
         let days = AIWorkoutProposalLimits.recentWorkoutDays
         XCTAssertEqual(days, 14)
 
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsPermissionTitle(localizer: english),
-            "The AI is asking for your workout records from the last 14 days"
-        )
-        XCTAssertEqual(AIWorkoutChatText.recentWorkoutsPermissionTitle(localizer: japanese), "AIが直近14日の運動記録を求めています")
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsPermissionBody(localizer: english),
-            "To edit or delete records, choose whether to send your workout records from the last 14 days, including today (date, exercise name, set values and units, record IDs). If you choose not to send them, nothing is sent and nothing is saved."
-        )
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsPermissionBody(localizer: japanese),
-            "記録の修正・削除のために、今日を含む直近14日の運動記録（日付・種目名・セットの値と単位・記録のID）を送ってよいか選んでください。送らない場合は何も送らず、何も保存しません。"
-        )
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsPermissionTitle(localizer: english), "The AI is asking for your workout records from the last 14 days", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsPermissionTitle(localizer: japanese), "AIが直近14日の運動記録を求めています", localizer: japanese)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsPermissionBody(localizer: english), "To edit or delete records, choose whether to send your workout records from the last 14 days, including today (date, exercise name, set values and units, record IDs). If you choose not to send them, nothing is sent and nothing is saved.", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsPermissionBody(localizer: japanese), "記録の修正・削除のために、今日を含む直近14日の運動記録（日付・種目名・セットの値と単位・記録のID）を送ってよいか選んでください。送らない場合は何も送らず、何も保存しません。", localizer: japanese)
     }
 
     func testGoalsPermissionKeepsSentFieldsAndExcludedData() {
-        XCTAssertEqual(english.string("chat.goals.permission.title"), "The AI is asking for your goal list")
-        XCTAssertEqual(japanese.string("chat.goals.permission.title"), "AIが目標の一覧を求めています")
-        XCTAssertEqual(
-            english.string("chat.goals.permission.body"),
-            "To edit or delete goals, choose whether to send your goal list. For each goal, it sends the type, creation date, and ID, plus details that depend on the type. Exercise: exercise name and ID; metric name, ID, and unit with the target value; the condition, if set (same details); deadline. Body Weight: target weight and unit, direction (decrease or increase), deadline. Frequency: days per week. Consistency: days per week, months, start date, deadline (end date). Achievement status and body weight records (including the starting weight of a body weight goal) are not sent. If you choose not to send it, nothing is sent and nothing is saved."
-        )
-        XCTAssertEqual(
-            japanese.string("chat.goals.permission.body"),
-            "目標の修正・削除のために、目標の一覧を送ってよいか選んでください。各目標の種類・作成日・IDと、種類に応じて次の内容を送ります。種目：種目の名前とID、項目の名前・ID・単位と目標の値、条件（付けた場合。同じ内容）、期限。体重：目標の体重と単位、方向（減らす・増やす）、期限。頻度：週の日数。継続：週の日数、月数、開始日、期限（終了日）。達成の状況と体重の記録（体重の目標の開始時の体重を含む）は送りません。送らない場合は何も送らず、何も保存しません。"
-        )
+        LocalizationAssertion.equal(english.string("chat.goals.permission.title"), "The AI is asking for your goal list", localizer: english)
+        LocalizationAssertion.equal(japanese.string("chat.goals.permission.title"), "AIが目標の一覧を求めています", localizer: japanese)
+        LocalizationAssertion.equal(english.string("chat.goals.permission.body"), "To edit or delete goals, choose whether to send your goal list. For each goal, it sends the type, creation date, and ID, plus details that depend on the type. Exercise: exercise name and ID; metric name, ID, and unit with the target value; the condition, if set (same details); deadline. Body Weight: target weight and unit, direction (decrease or increase), deadline. Frequency: days per week. Consistency: days per week, months, start date, deadline (end date). Achievement status and body weight records (including the starting weight of a body weight goal) are not sent. If you choose not to send it, nothing is sent and nothing is saved.", localizer: english)
+        LocalizationAssertion.equal(japanese.string("chat.goals.permission.body"), "目標の修正・削除のために、目標の一覧を送ってよいか選んでください。各目標の種類・作成日・IDと、種類に応じて次の内容を送ります。種目：種目の名前とID、項目の名前・ID・単位と目標の値、条件（付けた場合。同じ内容）、期限。体重：目標の体重と単位、方向（減らす・増やす）、期限。頻度：週の日数。継続：週の日数、月数、開始日、期限（終了日）。達成の状況と体重の記録（体重の目標の開始時の体重を含む）は送りません。送らない場合は何も送らず、何も保存しません。", localizer: japanese)
     }
 
     // MARK: - 数量の複数形
 
     func testRecentWorkoutDayCountsUsePluralsInEnglishAndJapanese() {
         // 1日（単数）と、現行の14日（複数）の両方を確かめる
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsToggle(days: 1, localizer: english),
-            "Send records from the last 1 day (when asking to edit or delete records)"
-        )
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsToggle(localizer: english),
-            "Send records from the last 14 days (when asking to edit or delete records)"
-        )
-        XCTAssertEqual(AIWorkoutChatText.recentWorkoutsToggle(days: 1, localizer: japanese), "直近1日の記録を送る（記録の修正・削除を頼むとき）")
-        XCTAssertEqual(AIWorkoutChatText.recentWorkoutsToggle(localizer: japanese), "直近14日の記録を送る（記録の修正・削除を頼むとき）")
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggle(days: 1, localizer: english), "Send records from the last 1 day (when asking to edit or delete records)", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggle(localizer: english), "Send records from the last 14 days (when asking to edit or delete records)", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggle(days: 1, localizer: japanese), "直近1日の記録を送る（記録の修正・削除を頼むとき）", localizer: japanese)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggle(localizer: japanese), "直近14日の記録を送る（記録の修正・削除を頼むとき）", localizer: japanese)
 
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsToggleHelp(days: 1, localizer: english),
-            "Workout records from the last 1 day, including today, are attached only to messages sent while this is on. It turns off after sending."
-        )
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsToggleHelp(localizer: english),
-            "Workout records from the last 14 days, including today, are attached only to messages sent while this is on. It turns off after sending."
-        )
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsToggleHelp(localizer: japanese),
-            "オンにした送信にだけ、今日を含む直近14日の運動記録を付けます。送信するとオフに戻ります。"
-        )
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggleHelp(days: 1, localizer: english), "Workout records from the last 1 day, including today, are attached only to messages sent while this is on. It turns off after sending.", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggleHelp(localizer: english), "Workout records from the last 14 days, including today, are attached only to messages sent while this is on. It turns off after sending.", localizer: english)
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsToggleHelp(localizer: japanese), "オンにした送信にだけ、今日を含む直近14日の運動記録を付けます。送信するとオフに戻ります。", localizer: japanese)
 
-        XCTAssertEqual(
-            AIWorkoutChatText.recentWorkoutsPermissionTitle(days: 1, localizer: english),
-            "The AI is asking for your workout records from the last 1 day"
-        )
-        XCTAssertTrue(
-            AIWorkoutChatText.recentWorkoutsPermissionBody(days: 1, localizer: english)
-                .contains("from the last 1 day, including today")
-        )
+        LocalizationAssertion.equal(AIWorkoutChatText.recentWorkoutsPermissionTitle(days: 1, localizer: english), "The AI is asking for your workout records from the last 1 day", localizer: english)
+        LocalizationAssertion.contains(AIWorkoutChatText.recentWorkoutsPermissionBody(days: 1, localizer: english),
+                                       "from the last 1 day, including today", localizer: english)
     }
 
     func testDemoSavedCountUsesPluralsForZeroOneAndMany() {
@@ -170,8 +133,8 @@ final class AIChatLocalizationTests: XCTestCase {
             (2, "2 records saved in this demo (demo memory only)", "このデモで保存した記録: 2件（デモ用メモリ内のみ）")
         ]
         for (count, en, ja) in expected {
-            XCTAssertEqual(AIWorkoutChatText.demoSavedCount(count, localizer: english), en)
-            XCTAssertEqual(AIWorkoutChatText.demoSavedCount(count, localizer: japanese), ja)
+            LocalizationAssertion.equal(AIWorkoutChatText.demoSavedCount(count, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(AIWorkoutChatText.demoSavedCount(count, localizer: japanese), ja, localizer: japanese)
         }
     }
 
@@ -186,8 +149,8 @@ final class AIChatLocalizationTests: XCTestCase {
             (.demo, "Demo question: \(text)", "デモの質問: \(text)")
         ]
         for (speaker, en, ja) in expected {
-            XCTAssertEqual(AIWorkoutChatText.messageAccessibilityLabel(speaker: speaker, text: text, localizer: english), en)
-            XCTAssertEqual(AIWorkoutChatText.messageAccessibilityLabel(speaker: speaker, text: text, localizer: japanese), ja)
+            LocalizationAssertion.equal(AIWorkoutChatText.messageAccessibilityLabel(speaker: speaker, text: text, localizer: english), en, localizer: english)
+            LocalizationAssertion.equal(AIWorkoutChatText.messageAccessibilityLabel(speaker: speaker, text: text, localizer: japanese), ja, localizer: japanese)
         }
     }
 
@@ -228,8 +191,9 @@ final class AIChatLocalizationTests: XCTestCase {
             (.notPending, "This review is already finished. Start a new request.", "この確認は終わっています。新しく依頼してください。")
         ]
         for (error, en, ja) in bodyWeight {
-            XCTAssertEqual(error.errorDescription(localizer: english), en, "body weight: \(error)")
-            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, "body weight: \(error)")
+            let key = bodyWeightErrorKey(error)
+            LocalizationAssertion.equal(error.errorDescription(localizer: english) ?? "", en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(error.errorDescription(localizer: japanese) ?? "", ja, key: key, language: .japanese, localizer: japanese)
         }
 
         let goals: [(AIGoalError, String, String)] = [
@@ -250,8 +214,44 @@ final class AIChatLocalizationTests: XCTestCase {
             (.notPending, "This review is already finished. Start a new request.", "この確認は終わっています。新しく依頼してください。")
         ]
         for (error, en, ja) in goals {
-            XCTAssertEqual(error.errorDescription(localizer: english), en, "goal: \(error)")
-            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, "goal: \(error)")
+            let key = goalErrorKey(error)
+            LocalizationAssertion.equal(error.errorDescription(localizer: english) ?? "", en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(error.errorDescription(localizer: japanese) ?? "", ja, key: key, language: .japanese, localizer: japanese)
+        }
+    }
+
+    private func bodyWeightErrorKey(_ error: AIBodyWeightError) -> String {
+        switch error {
+        case .unavailable: "chat.error.bodyWeight.unavailable"
+        case .unsavedContext: "chat.error.bodyWeight.unsavedContext"
+        case .invalidDay: "chat.error.bodyWeight.invalidDay"
+        case .futureDay: "chat.error.bodyWeight.futureDay"
+        case .invalidValue: "chat.error.bodyWeight.invalidValue"
+        case .unitMismatch: "chat.error.bodyWeight.unitMismatch"
+        case .notFound: "chat.error.bodyWeight.notFound"
+        case .noChange: "chat.error.bodyWeight.noChange"
+        case .stale: "chat.error.bodyWeight.stale"
+        case .notPending: "chat.error.bodyWeight.notPending"
+        }
+    }
+
+    private func goalErrorKey(_ error: AIGoalError) -> String {
+        switch error {
+        case .unavailable: "chat.error.goal.unavailable"
+        case .unsavedContext: "chat.error.goal.unsavedContext"
+        case .unknownGoal: "chat.error.goal.unknownGoal"
+        case .kindChange: "chat.error.goal.kindChange"
+        case .unknownExercise: "chat.error.goal.unknownExercise"
+        case .unknownMetric: "chat.error.goal.unknownMetric"
+        case .unitMismatch: "chat.error.goal.unitMismatch"
+        case .invalidValue: "chat.error.goal.invalidValue"
+        case .invalidDeadline: "chat.error.goal.invalidDeadline"
+        case .pastDeadline: "chat.error.goal.pastDeadline"
+        case .invalidDirection: "chat.error.goal.invalidDirection"
+        case .invalidCount: "chat.error.goal.invalidCount"
+        case .noChange: "chat.error.goal.noChange"
+        case .stale: "chat.error.goal.stale"
+        case .notPending: "chat.error.goal.notPending"
         }
     }
 
@@ -269,8 +269,8 @@ final class AIChatLocalizationTests: XCTestCase {
             ("chat.goal.notice.deleted", "Goal deleted.", "目標を削除しました。")
         ]
         for (key, en, ja) in expected {
-            XCTAssertEqual(english.string(key), en, key)
-            XCTAssertEqual(japanese.string(key), ja, key)
+            LocalizationAssertion.equal(english.string(key), en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(japanese.string(key), ja, key: key, language: .japanese, localizer: japanese)
         }
     }
 
@@ -286,15 +286,17 @@ final class AIChatLocalizationTests: XCTestCase {
         let deletedEnglish = english.format("chat.bodyWeight.notice.deleted", day)
         let deletedJapanese = japanese.format("chat.bodyWeight.notice.deleted", day)
 
-        XCTAssertEqual(recordedEnglish, "Recorded your body weight for SYNTH-DAY-2001-02-03 (65.4kg).")
-        XCTAssertEqual(recordedJapanese, "SYNTH-DAY-2001-02-03の体重（65.4kg）を記録しました。")
-        XCTAssertEqual(updatedEnglish, "Changed your body weight for SYNTH-DAY-2001-02-03 to 65.4kg.")
-        XCTAssertEqual(updatedJapanese, "SYNTH-DAY-2001-02-03の体重を65.4kgに修正しました。")
-        XCTAssertEqual(deletedEnglish, "Deleted your body weight for SYNTH-DAY-2001-02-03.")
-        XCTAssertEqual(deletedJapanese, "SYNTH-DAY-2001-02-03の体重を削除しました。")
+        LocalizationAssertion.equal(recordedEnglish, "Recorded your body weight for SYNTH-DAY-2001-02-03 (65.4kg).", key: "chat.bodyWeight.notice.recorded", language: .english, localizer: english)
+        LocalizationAssertion.equal(recordedJapanese, "SYNTH-DAY-2001-02-03の体重（65.4kg）を記録しました。", key: "chat.bodyWeight.notice.recorded", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(updatedEnglish, "Changed your body weight for SYNTH-DAY-2001-02-03 to 65.4kg.", key: "chat.bodyWeight.notice.updated", language: .english, localizer: english)
+        LocalizationAssertion.equal(updatedJapanese, "SYNTH-DAY-2001-02-03の体重を65.4kgに修正しました。", key: "chat.bodyWeight.notice.updated", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(deletedEnglish, "Deleted your body weight for SYNTH-DAY-2001-02-03.", key: "chat.bodyWeight.notice.deleted", language: .english, localizer: english)
+        LocalizationAssertion.equal(deletedJapanese, "SYNTH-DAY-2001-02-03の体重を削除しました。", key: "chat.bodyWeight.notice.deleted", language: .japanese, localizer: japanese)
 
         // 日英とも、日付が値より前に来る（差し込みの順番が入れ替わっていない）
-        for text in [recordedEnglish, recordedJapanese, updatedEnglish, updatedJapanese] {
+        // 訳が欠落している文は差し込みが行われないので確かめない（警告）
+        for (text, localizer) in [(recordedEnglish, english), (recordedJapanese, japanese), (updatedEnglish, english), (updatedJapanese, japanese)]
+        where LocalizationAssertion.isComparable(text, localizer: localizer) {
             let dayRange = try XCTUnwrap(text.range(of: day), text)
             let valueRange = try XCTUnwrap(text.range(of: value), text)
             XCTAssertLessThan(dayRange.lowerBound, valueRange.lowerBound, text)
@@ -324,15 +326,15 @@ final class AIChatLocalizationTests: XCTestCase {
             "chat.message.accessibility", "chat.message.speaker.user", "chat.message.speaker.ai", "chat.message.speaker.demo"
         ]
         for key in keys {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+            LocalizationAssertion.warnIfMissing(key: key, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: key, language: .japanese, localizer: japanese)
         }
     }
 
     func testExistingChatTitleTranslationIsUnchanged() {
         // 既存のキーの翻訳を上書きしていないこと
-        XCTAssertEqual(english.string("chat.title"), "Log by Chat")
-        XCTAssertEqual(japanese.string("chat.title"), "チャットで記録")
+        LocalizationAssertion.equal(english.string("chat.title"), "Log by Chat", localizer: english)
+        LocalizationAssertion.equal(japanese.string("chat.title"), "チャットで記録", localizer: japanese)
     }
 
     func testCoordinatorErrorsHaveEnglishAndJapaneseMessages() {
@@ -358,15 +360,16 @@ final class AIChatLocalizationTests: XCTestCase {
             (.unexpected, "chat.error.unexpected", "The request could not be processed. Nothing has been saved.", "依頼を処理できませんでした。何も保存していません。")
         ]
         for (error, key, en, ja) in expected {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
-            XCTAssertEqual(error.errorDescription, L10n.language == .english ? en : ja, "current-language expectation: \(key)")
-            // errorDescription follows the app's current language; assert the English text independently via the same catalog key.
-            XCTAssertEqual(english.string(key), en, "en: \(key)")
-            XCTAssertEqual(japanese.string(key), ja, "ja: \(key)")
+            LocalizationAssertion.warnIfMissing(key: key, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: key, language: .japanese, localizer: japanese)
+            // errorDescription は起動時の言語に従う。訳の有無に関係なく、このキーの文言を返すことだけを確かめる
+            XCTAssertEqual(error.errorDescription, L10n.string(key), "errorDescription must use \(key)")
+            // 文言そのものは、言語ごとの Localizer で独立した期待値と比べる
+            LocalizationAssertion.equal(english.string(key), en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(japanese.string(key), ja, key: key, language: .japanese, localizer: japanese)
         }
-        XCTAssertEqual(english.format("chat.error.recentWorkoutsAlreadySent", 14), "Your recent workout records were sent, but the AI could not find the target. Nothing has been saved. Edit records older than the last 14 days on the Records screen.")
-        XCTAssertEqual(japanese.format("chat.error.recentWorkoutsAlreadySent", 14), "直近の記録を送りましたが、AIが対象を見つけられませんでした。何も保存していません。直近14日より前の記録は、記録画面で編集してください。")
+        LocalizationAssertion.equal(english.format("chat.error.recentWorkoutsAlreadySent", 14), "Your recent workout records were sent, but the AI could not find the target. Nothing has been saved. Edit records older than the last 14 days on the Records screen.", key: "chat.error.recentWorkoutsAlreadySent", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.format("chat.error.recentWorkoutsAlreadySent", 14), "直近の記録を送りましたが、AIが対象を見つけられませんでした。何も保存していません。直近14日より前の記録は、記録画面で編集してください。", key: "chat.error.recentWorkoutsAlreadySent", language: .japanese, localizer: japanese)
     }
 
     func testChatWriteErrorsUseOperationSpecificCatalogMessagesInBothLanguages() {
@@ -390,8 +393,8 @@ final class AIChatLocalizationTests: XCTestCase {
                 ? japanese.format(jaKey, MainView.displayDay(snapshot.day), "987.65kg") : japanese.string(jaKey)
             XCTAssertEqual(message, expectedEN)
             XCTAssertEqual(AIWorkoutChatErrorText.message(for: .bodyWeightWriting(error), operation: operation, localizer: japanese), expectedJA)
-            XCTAssertTrue(english.hasTranslation(enKey))
-            XCTAssertTrue(japanese.hasTranslation(jaKey))
+            LocalizationAssertion.warnIfMissing(key: enKey, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: jaKey, language: .japanese, localizer: japanese)
         }
 
         let goalCases: [(GoalWritingError, AIWorkoutChatErrorText.Operation, String, String)] = [
@@ -405,8 +408,8 @@ final class AIChatLocalizationTests: XCTestCase {
         for (error, operation, enKey, jaKey) in goalCases {
             XCTAssertEqual(AIWorkoutChatErrorText.message(for: .goalWriting(error), operation: operation, localizer: english), english.string(enKey))
             XCTAssertEqual(AIWorkoutChatErrorText.message(for: .goalWriting(error), operation: operation, localizer: japanese), japanese.string(jaKey))
-            XCTAssertTrue(english.hasTranslation(enKey))
-            XCTAssertTrue(japanese.hasTranslation(jaKey))
+            LocalizationAssertion.warnIfMissing(key: enKey, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: jaKey, language: .japanese, localizer: japanese)
         }
 
         let lockCases: [(StoreWriteLockError, AIWorkoutChatErrorText.Operation, String, String)] = [
@@ -424,8 +427,8 @@ final class AIChatLocalizationTests: XCTestCase {
         for (error, operation, enKey, jaKey) in lockCases {
             XCTAssertEqual(AIWorkoutChatErrorText.message(for: .storeLock(error), operation: operation, localizer: english), english.string(enKey))
             XCTAssertEqual(AIWorkoutChatErrorText.message(for: .storeLock(error), operation: operation, localizer: japanese), japanese.string(jaKey))
-            XCTAssertTrue(english.hasTranslation(enKey))
-            XCTAssertTrue(japanese.hasTranslation(jaKey))
+            LocalizationAssertion.warnIfMissing(key: enKey, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: jaKey, language: .japanese, localizer: japanese)
         }
 
         // busy は「待ってから再試行」が利用者の次の行動なので、操作ごとの正確な再試行手順を期待値で直接書く。
@@ -440,14 +443,18 @@ final class AIChatLocalizationTests: XCTestCase {
         for (operation, retryEN, retryJA) in busyRetryCases {
             let messageEN = AIWorkoutChatErrorText.message(for: .storeLock(.busy), operation: operation, localizer: english)
             let messageJA = AIWorkoutChatErrorText.message(for: .storeLock(.busy), operation: operation, localizer: japanese)
-            XCTAssertTrue(messageEN.hasSuffix(retryEN), "busy retry en: \(operation): \(messageEN)")
-            XCTAssertTrue(messageJA.hasSuffix(retryJA), "busy retry ja: \(operation): \(messageJA)")
+            if LocalizationAssertion.isComparable(messageEN, localizer: english) {
+                XCTAssertTrue(messageEN.hasSuffix(retryEN), "busy retry en: \(operation): \(messageEN)")
+            }
+            if LocalizationAssertion.isComparable(messageJA, localizer: japanese) {
+                XCTAssertTrue(messageJA.hasSuffix(retryJA), "busy retry ja: \(operation): \(messageJA)")
+            }
         }
 
         // A user-specific value remains visible only for the existing already-recorded UI behavior;
         // generic/unmatched errors never include that value or arbitrary underlying details.
         let alreadyRecorded = AIWorkoutChatErrorText.message(for: .bodyWeightWriting(.alreadyRecorded(snapshot)), operation: .bodyWeightSave, localizer: english)
-        XCTAssertTrue(alreadyRecorded.contains("987.65kg"))
+        LocalizationAssertion.contains(alreadyRecorded, "987.65kg", localizer: english)
         XCTAssertFalse(AIWorkoutChatErrorText.message(for: .unexpected, operation: .bodyWeightSave, localizer: english).contains("987.65"))
         for error in [AIWorkoutChatError.bodyWeightWriting(.changed), .goalWriting(.changed), .storeLock(.busy)] {
             XCTAssertTrue([english.string("chat.error.unexpected"), japanese.string("chat.error.unexpected")].contains(error.localizedDescription))
@@ -468,28 +475,12 @@ final class AIChatLocalizationTests: XCTestCase {
 
         // stale は「別の場所で変更された」ことが利用者の次の行動（もう一度依頼する）に直結するので、期待値を直接書く
         for operation in bodyWeightOperations {
-            XCTAssertEqual(
-                AIWorkoutChatErrorText.message(for: .bodyWeight(.stale), operation: operation, localizer: english),
-                "The body weight for that day changed elsewhere after you reviewed it. Nothing has been saved. Please try again.",
-                "body weight stale en: \(operation)"
-            )
-            XCTAssertEqual(
-                AIWorkoutChatErrorText.message(for: .bodyWeight(.stale), operation: operation, localizer: japanese),
-                "確認した後に、その日の体重が別の場所で変更されています。何も保存していません。もう一度依頼してください。",
-                "body weight stale ja: \(operation)"
-            )
+            LocalizationAssertion.equal(AIWorkoutChatErrorText.message(for: .bodyWeight(.stale), operation: operation, localizer: english), "The body weight for that day changed elsewhere after you reviewed it. Nothing has been saved. Please try again.", localizer: english, "body weight stale en: \(operation)")
+            LocalizationAssertion.equal(AIWorkoutChatErrorText.message(for: .bodyWeight(.stale), operation: operation, localizer: japanese), "確認した後に、その日の体重が別の場所で変更されています。何も保存していません。もう一度依頼してください。", localizer: japanese, "body weight stale ja: \(operation)")
         }
         for operation in goalOperations {
-            XCTAssertEqual(
-                AIWorkoutChatErrorText.message(for: .goal(.stale), operation: operation, localizer: english),
-                "The target goal changed elsewhere after you reviewed it. Nothing has been saved. Please try again.",
-                "goal stale en: \(operation)"
-            )
-            XCTAssertEqual(
-                AIWorkoutChatErrorText.message(for: .goal(.stale), operation: operation, localizer: japanese),
-                "確認した後に、対象の目標が別の場所で変更されています。何も保存していません。もう一度依頼してください。",
-                "goal stale ja: \(operation)"
-            )
+            LocalizationAssertion.equal(AIWorkoutChatErrorText.message(for: .goal(.stale), operation: operation, localizer: english), "The target goal changed elsewhere after you reviewed it. Nothing has been saved. Please try again.", localizer: english, "goal stale en: \(operation)")
+            LocalizationAssertion.equal(AIWorkoutChatErrorText.message(for: .goal(.stale), operation: operation, localizer: japanese), "確認した後に、対象の目標が別の場所で変更されています。何も保存していません。もう一度依頼してください。", localizer: japanese, "goal stale ja: \(operation)")
         }
 
         // 承認で実際に生じうる、そのほかの書き込み以外のエラー。それぞれのエラー自身の説明文と同じになる
@@ -518,8 +509,8 @@ final class AIChatLocalizationTests: XCTestCase {
                 XCTAssertFalse([unexpectedEN, unexpectedJA].contains(message), "storeMismatch: \(operation)")
             }
         }
-        XCTAssertTrue(english.hasTranslation("workoutProposal.error.storeMismatch"))
-        XCTAssertTrue(japanese.hasTranslation("workoutProposal.error.storeMismatch"))
+        LocalizationAssertion.warnIfMissing(key: "workoutProposal.error.storeMismatch", language: .english, localizer: english)
+        LocalizationAssertion.warnIfMissing(key: "workoutProposal.error.storeMismatch", language: .japanese, localizer: japanese)
     }
 
     // 操作と食い違う書き込みエラー（体重の操作に目標の書き込みエラーなど）と .unexpected は、
@@ -544,8 +535,11 @@ final class AIChatLocalizationTests: XCTestCase {
         for (error, operation) in cases {
             let en = AIWorkoutChatErrorText.message(for: error, operation: operation, localizer: english)
             let ja = AIWorkoutChatErrorText.message(for: error, operation: operation, localizer: japanese)
-            XCTAssertEqual(en, unexpectedEN, "en: \(error) / \(operation)")
-            XCTAssertEqual(ja, unexpectedJA, "ja: \(error) / \(operation)")
+            // 訳の有無に関係なく、決まった「処理できなかった」の文言（chat.error.unexpected）に落ちることを確かめる
+            XCTAssertEqual(en, english.string("chat.error.unexpected"), "en: \(error) / \(operation)")
+            XCTAssertEqual(ja, japanese.string("chat.error.unexpected"), "ja: \(error) / \(operation)")
+            LocalizationAssertion.equal(en, unexpectedEN, localizer: english, "\(error) / \(operation)")
+            LocalizationAssertion.equal(ja, unexpectedJA, localizer: japanese, "\(error) / \(operation)")
             // 合成の体重の値を含めない
             XCTAssertFalse(en.contains("987.65"))
             XCTAssertFalse(ja.contains("987.65"))

@@ -491,14 +491,21 @@ final class AIWorkoutProposalTests: XCTestCase {
             // メッセージには件数と超えた上限の値だけが入り、超えていない上限の説明は入らない。
             // 単体テストの起動では表示言語が英語になるため、日英それぞれ言語を明示して確かめる
             let proposalError = error as? AIWorkoutProposalError
-            let japanese = proposalError?.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)) ?? ""
-            XCTAssertTrue(japanese.contains("\(exerciseIDs.count)件"), japanese, file: file, line: line)
-            XCTAssertEqual(japanese.contains("\(AIWorkoutProposalLimits.maxValuesPerSet)個を超える"), items.contains(.valuesPerSet), japanese, file: file, line: line)
-            XCTAssertEqual(japanese.contains("\(AIWorkoutProposalLimits.maxUnitBytes)バイトを超える"), items.contains(.unitLength), japanese, file: file, line: line)
-            let english = proposalError?.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)) ?? ""
-            XCTAssertTrue(english.hasPrefix("\(exerciseIDs.count) registered exercise"), english, file: file, line: line)
-            XCTAssertEqual(english.contains("more than \(AIWorkoutProposalLimits.maxValuesPerSet) active metrics"), items.contains(.valuesPerSet), english, file: file, line: line)
-            XCTAssertEqual(english.contains("longer than \(AIWorkoutProposalLimits.maxUnitBytes) bytes in UTF-8"), items.contains(.unitLength), english, file: file, line: line)
+            // 訳が欠落している言語は、文言の中身を確かめない（警告）
+            let japaneseLocalizer = Localizer(language: .japanese, showsMissingKeys: true)
+            let japanese = proposalError?.errorDescription(localizer: japaneseLocalizer) ?? ""
+            if LocalizationAssertion.isComparable(japanese, localizer: japaneseLocalizer, file: file, line: line) {
+                XCTAssertTrue(japanese.contains("\(exerciseIDs.count)件"), japanese, file: file, line: line)
+                XCTAssertEqual(japanese.contains("\(AIWorkoutProposalLimits.maxValuesPerSet)個を超える"), items.contains(.valuesPerSet), japanese, file: file, line: line)
+                XCTAssertEqual(japanese.contains("\(AIWorkoutProposalLimits.maxUnitBytes)バイトを超える"), items.contains(.unitLength), japanese, file: file, line: line)
+            }
+            let englishLocalizer = Localizer(language: .english, showsMissingKeys: true)
+            let english = proposalError?.errorDescription(localizer: englishLocalizer) ?? ""
+            if LocalizationAssertion.isComparable(english, localizer: englishLocalizer, file: file, line: line) {
+                XCTAssertTrue(english.hasPrefix("\(exerciseIDs.count) registered exercise"), english, file: file, line: line)
+                XCTAssertEqual(english.contains("more than \(AIWorkoutProposalLimits.maxValuesPerSet) active metrics"), items.contains(.valuesPerSet), english, file: file, line: line)
+                XCTAssertEqual(english.contains("longer than \(AIWorkoutProposalLimits.maxUnitBytes) bytes in UTF-8"), items.contains(.unitLength), english, file: file, line: line)
+            }
             // 種目のIDは文に入れない
             for id in exerciseIDs {
                 XCTAssertFalse(japanese.contains(id.uuidString) || english.contains(id.uuidString), file: file, line: line)
@@ -1582,10 +1589,8 @@ final class AIWorkoutProposalTests: XCTestCase {
 
         XCTAssertEqual(expected.count, 6)
         for (error, key, en, ja) in expected {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
-            XCTAssertEqual(error.errorDescription(localizer: english), en, "en: \(key)")
-            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, "ja: \(key)")
+            LocalizationAssertion.equal(error.errorDescription(localizer: english) ?? "", en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(error.errorDescription(localizer: japanese) ?? "", ja, key: key, language: .japanese, localizer: japanese)
             XCTAssertFalse(error.errorDescription(localizer: english)?.contains(syntheticID.uuidString) ?? true, "synthetic ID must not appear")
             XCTAssertFalse(error.errorDescription(localizer: japanese)?.contains(syntheticID.uuidString) ?? true, "synthetic ID must not appear")
         }
@@ -1701,8 +1706,9 @@ final class AIWorkoutProposalTests: XCTestCase {
         XCTAssertEqual(covered.count, 27, "AIWorkoutProposalError のすべてのcaseを確かめること")
         XCTAssertEqual(expected.count, 25)
         for (error, en, ja) in expected {
-            XCTAssertEqual(error.errorDescription(localizer: english), en, Self.caseName(error))
-            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, Self.caseName(error))
+            let key = "workoutProposal.proposalError.\(Self.caseName(error))"
+            LocalizationAssertion.equal(error.errorDescription(localizer: english) ?? "", en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(error.errorDescription(localizer: japanese) ?? "", ja, key: key, language: .japanese, localizer: japanese)
         }
     }
 
@@ -1722,13 +1728,11 @@ final class AIWorkoutProposalTests: XCTestCase {
         ]
         XCTAssertEqual(Set(items.map { Self.caseName($0.0) }).count, 9, "Item のすべてのcaseを確かめること")
         for (item, enLabel, jaLabel) in items {
-            XCTAssertEqual(item.label(localizer: english), enLabel)
-            XCTAssertEqual(item.label(localizer: japanese), jaLabel)
+            LocalizationAssertion.equal(item.label(localizer: english), enLabel, localizer: english)
+            LocalizationAssertion.equal(item.label(localizer: japanese), jaLabel, localizer: japanese)
             let error = AIWorkoutProposalError.limitExceeded(item)
-            XCTAssertEqual(error.errorDescription(localizer: english),
-                           "The \(enLabel) in the AI's workout proposal exceeded this feature's implementation safety limit (not a limit on how much you can record), so it was not loaded. Split the request and try again.")
-            XCTAssertEqual(error.errorDescription(localizer: japanese),
-                           "AIの記録候補の\(jaLabel)が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。")
+            LocalizationAssertion.equal(error.errorDescription(localizer: english), "The \(enLabel) in the AI's workout proposal exceeded this feature's implementation safety limit (not a limit on how much you can record), so it was not loaded. Split the request and try again.", localizer: english)
+            LocalizationAssertion.equal(error.errorDescription(localizer: japanese), "AIの記録候補の\(jaLabel)が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。", localizer: japanese)
         }
     }
 
@@ -1755,8 +1759,8 @@ final class AIWorkoutProposalTests: XCTestCase {
             let error = AIWorkoutProposalError.catalogExerciseOverLimit(exerciseIDs: ids, items: items)
             let en = error.errorDescription(localizer: english)
             let ja = error.errorDescription(localizer: japanese)
-            XCTAssertEqual(en, enHead + enAction)
-            XCTAssertEqual(ja, jaHead + jaAction)
+            LocalizationAssertion.equal(en, enHead + enAction, localizer: english)
+            LocalizationAssertion.equal(ja, jaHead + jaAction, localizer: japanese)
             for id in ids {
                 XCTAssertFalse(en.contains(id.uuidString) || ja.contains(id.uuidString))
             }
@@ -1772,21 +1776,27 @@ final class AIWorkoutProposalTests: XCTestCase {
                     "workoutProposal.proposalError.catalogOverLimit.reason.valuesPerSet",
                     "workoutProposal.proposalError.catalogOverLimit.reason.unitLength"]
         for key in keys {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+            LocalizationAssertion.warnIfMissing(key: key, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: key, language: .japanese, localizer: japanese)
         }
-        XCTAssertEqual(english.format("workoutProposal.proposalError.unknownWorkout", 1),
-                       "No matching workout was found in the records from the last 1 day. Edit older records on the Records screen.")
-        XCTAssertEqual(english.format("workoutProposal.proposalError.unknownWorkout", 14),
-                       "No matching workout was found in the records from the last 14 days. Edit older records on the Records screen.")
-        XCTAssertEqual(japanese.format("workoutProposal.proposalError.unknownWorkout", 1),
-                       "直近1日の記録に、当てはまる運動記録が見つかりませんでした。それより前の記録は、記録画面で編集してください。")
-        XCTAssertEqual(english.format("workoutProposal.proposalError.catalogOverLimit.summary", 1),
-                       "1 registered exercise exceeds an implementation safety limit (not a metric specification) for exercise definitions sent to the AI")
-        XCTAssertEqual(english.format("workoutProposal.proposalError.catalogOverLimit.summary", 3),
-                       "3 registered exercises exceed an implementation safety limit (not a metric specification) for exercise definitions sent to the AI")
-        XCTAssertEqual(japanese.format("workoutProposal.proposalError.catalogOverLimit.summary", 3),
-                       "登録済みの種目のうち3件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています")
+        LocalizationAssertion.equal(english.format("workoutProposal.proposalError.unknownWorkout", 1),
+                                    "No matching workout was found in the records from the last 1 day. Edit older records on the Records screen.",
+                                    key: "workoutProposal.proposalError.unknownWorkout", language: .english, localizer: english)
+        LocalizationAssertion.equal(english.format("workoutProposal.proposalError.unknownWorkout", 14),
+                                    "No matching workout was found in the records from the last 14 days. Edit older records on the Records screen.",
+                                    key: "workoutProposal.proposalError.unknownWorkout", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.format("workoutProposal.proposalError.unknownWorkout", 1),
+                                    "直近1日の記録に、当てはまる運動記録が見つかりませんでした。それより前の記録は、記録画面で編集してください。",
+                                    key: "workoutProposal.proposalError.unknownWorkout", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(english.format("workoutProposal.proposalError.catalogOverLimit.summary", 1),
+                                    "1 registered exercise exceeds an implementation safety limit (not a metric specification) for exercise definitions sent to the AI",
+                                    key: "workoutProposal.proposalError.catalogOverLimit.summary", language: .english, localizer: english)
+        LocalizationAssertion.equal(english.format("workoutProposal.proposalError.catalogOverLimit.summary", 3),
+                                    "3 registered exercises exceed an implementation safety limit (not a metric specification) for exercise definitions sent to the AI",
+                                    key: "workoutProposal.proposalError.catalogOverLimit.summary", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.format("workoutProposal.proposalError.catalogOverLimit.summary", 3),
+                                    "登録済みの種目のうち3件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています",
+                                    key: "workoutProposal.proposalError.catalogOverLimit.summary", language: .japanese, localizer: japanese)
     }
 
     func testReviewErrorDescriptionsAreLocalizedForEveryCase() {
@@ -1804,10 +1814,8 @@ final class AIWorkoutProposalTests: XCTestCase {
         ]
         XCTAssertEqual(Set(expected.map { Self.caseName($0.0) }).count, 7, "AIWorkoutProposalReviewError のすべてのcaseを確かめること")
         for (error, key, en, ja) in expected {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
-            XCTAssertEqual(error.errorDescription(localizer: english), en, key)
-            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, key)
+            LocalizationAssertion.equal(error.errorDescription(localizer: english) ?? "", en, key: key, language: .english, localizer: english)
+            LocalizationAssertion.equal(error.errorDescription(localizer: japanese) ?? "", ja, key: key, language: .japanese, localizer: japanese)
         }
     }
 
@@ -1827,8 +1835,8 @@ final class AIWorkoutProposalTests: XCTestCase {
             futureError = $0 as? AIWorkoutProposalError
         }
         XCTAssertEqual(futureError, .futureDay)
-        XCTAssertEqual(futureError?.errorDescription(localizer: english), "Workouts can't be recorded for a future date.")
-        XCTAssertEqual(futureError?.errorDescription(localizer: japanese), "未来の日付は記録できません。")
+        LocalizationAssertion.equal(futureError?.errorDescription(localizer: english), "Workouts can't be recorded for a future date.", localizer: english)
+        LocalizationAssertion.equal(futureError?.errorDescription(localizer: japanese), "未来の日付は記録できません。", localizer: japanese)
 
         // 1種目あたりのセット数の上限超過（読み込みの段階で止まる）
         var limitError: AIWorkoutProposalError?
@@ -1836,10 +1844,8 @@ final class AIWorkoutProposalTests: XCTestCase {
             limitError = $0 as? AIWorkoutProposalError
         }
         XCTAssertEqual(limitError, .limitExceeded(.setsPerEntry))
-        XCTAssertEqual(limitError?.errorDescription(localizer: japanese),
-                       "AIの記録候補の1種目あたりのセット数が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。")
-        XCTAssertEqual(limitError?.errorDescription(localizer: english),
-                       "The number of sets per exercise in the AI's workout proposal exceeded this feature's implementation safety limit (not a limit on how much you can record), so it was not loaded. Split the request and try again.")
+        LocalizationAssertion.equal(limitError?.errorDescription(localizer: japanese), "AIの記録候補の1種目あたりのセット数が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。", localizer: japanese)
+        LocalizationAssertion.equal(limitError?.errorDescription(localizer: english), "The number of sets per exercise in the AI's workout proposal exceeded this feature's implementation safety limit (not a limit on how much you can record), so it was not loaded. Split the request and try again.", localizer: english)
 
         // チャット画面のエラー表示は、この型の文をそのまま使う（起動時の表示言語）
         for error in [futureError, limitError].compactMap({ $0 }) {
@@ -1867,11 +1873,10 @@ final class AIWorkoutProposalTests: XCTestCase {
         let notEditable = try XCTUnwrap(cancelError as? AIWorkoutProposalReviewError)
         XCTAssertEqual(inProgress, .inProgress)
         XCTAssertEqual(notEditable, .notEditable)
-        XCTAssertEqual(inProgress.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)), "Saving is in progress.")
-        XCTAssertEqual(inProgress.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "保存処理中です。")
-        XCTAssertEqual(notEditable.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)),
-                       "This proposal can't be changed because it is no longer under review.")
-        XCTAssertEqual(notEditable.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "この候補は確認中ではないため変更できません。")
+        LocalizationAssertion.equal(inProgress.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)), "Saving is in progress.", localizer: Localizer(language: .english, showsMissingKeys: true))
+        LocalizationAssertion.equal(inProgress.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "保存処理中です。", localizer: Localizer(language: .japanese, showsMissingKeys: true))
+        LocalizationAssertion.equal(notEditable.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)), "This proposal can't be changed because it is no longer under review.", localizer: Localizer(language: .english, showsMissingKeys: true))
+        LocalizationAssertion.equal(notEditable.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "この候補は確認中ではないため変更できません。", localizer: Localizer(language: .japanese, showsMissingKeys: true))
         XCTAssertEqual(try workoutCount(fixture), 1)
     }
 }

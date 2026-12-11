@@ -255,15 +255,15 @@ final class ChatGPTLiveChatTests: XCTestCase {
         for entry in expected {
             let shown = AIWorkoutChatError.service(entry.failure).errorDescription
             let wanted = L10n.language == .japanese ? entry.japanese : entry.english
-            XCTAssertEqual(shown, wanted, "\(entry.failure)")
+            LocalizationAssertion.equal(shown, wanted, localizer: L10n.current, "\(entry.failure)")
         }
 
         // 表示中でない言語も含め、英日両方の翻訳が期待値どおりかをカタログから確かめる
         let english = Localizer(language: .english, showsMissingKeys: true)
         let japanese = Localizer(language: .japanese, showsMissingKeys: true)
         for entry in expected {
-            XCTAssertEqual(english.string(entry.key), entry.english, entry.key)
-            XCTAssertEqual(japanese.string(entry.key), entry.japanese, entry.key)
+            LocalizationAssertion.equal(english.string(entry.key), entry.english, localizer: english, entry.key)
+            LocalizationAssertion.equal(japanese.string(entry.key), entry.japanese, localizer: japanese, entry.key)
         }
     }
 }

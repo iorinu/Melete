@@ -9,8 +9,29 @@ final class ChatGPTModelListMessageTests: XCTestCase {
     }
 
     private func message(_ error: Error, language: AppLanguage) -> String {
-        ChatGPTConnectionSettingsModel.modelListMessage(
-            for: error, localizer: Localizer(language: language, showsMissingKeys: true))
+        ChatGPTConnectionSettingsModel.modelListMessage(for: error, localizer: localizer(language))
+    }
+
+    private func localizer(_ language: AppLanguage) -> Localizer {
+        Localizer(language: language, showsMissingKeys: true)
+    }
+
+    // 文言は、訳があるときだけ期待値と比べる（欠落は警告）。既定は日本語
+    private func assertMessage(_ actual: String, _ expected: String, language: AppLanguage = .japanese,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        LocalizationAssertion.equal(actual, expected, localizer: localizer(language), file: file, line: line)
+    }
+
+    private func assertMessage(_ actual: String, contains fragment: String, language: AppLanguage = .japanese,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        LocalizationAssertion.contains(actual, fragment, localizer: localizer(language), file: file, line: line)
+    }
+
+    private func assertMessage(_ actual: String, hasSuffix suffix: String, language: AppLanguage = .japanese,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        if LocalizationAssertion.isComparable(actual, localizer: localizer(language), file: file, line: line) {
+            XCTAssertTrue(actual.hasSuffix(suffix), "\(suffix) / \(actual)", file: file, line: line)
+        }
     }
 
     func testEachConnectionClassificationHasIndependentEnglishAndJapaneseCopy() {
@@ -35,8 +56,8 @@ final class ChatGPTModelListMessageTests: XCTestCase {
              "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。（理由: HTTP 404）")
         ]
         for (error, english, japanese) in cases {
-            XCTAssertEqual(message(error, language: .english), english)
-            XCTAssertEqual(message(error, language: .japanese), japanese)
+            assertMessage(message(error, language: .english), english, language: .english)
+            assertMessage(message(error, language: .japanese), japanese)
         }
     }
 
@@ -48,70 +69,73 @@ final class ChatGPTModelListMessageTests: XCTestCase {
             XCTAssertFalse(unknown.contains(secret), unknown)
             let network = message(ChatGPTModelListError.transportFailed, language: language)
             XCTAssertFalse(network.contains(secret), network)
-            XCTAssertTrue(network.contains("transportFailed"), network)
+            // 原因の種類（値を含まない識別子）を添える
+            assertMessage(network, contains: "transportFailed", language: language)
         }
     }
 
     func testNetworkAndEmptyModelListHaveEnglishAndJapaneseCopy() {
-        XCTAssertEqual(message(ChatGPTModelListError.transportFailed, language: .english),
-                       "Couldn’t connect to ChatGPT. Check your network, then try “Refresh List” again later (Reason: transportFailed).")
-        XCTAssertEqual(message(ChatGPTModelListError.transportFailed, language: .japanese),
+        assertMessage(message(ChatGPTModelListError.transportFailed, language: .english),
+                       "Couldn’t connect to ChatGPT. Check your network, then try “Refresh List” again later (Reason: transportFailed).", language: .english)
+        assertMessage(message(ChatGPTModelListError.transportFailed, language: .japanese),
                        "ChatGPTに接続できませんでした。ネットワークを確認し、時間をおいてから「一覧を更新」を押してください（理由: transportFailed）。")
-        XCTAssertEqual(message(ChatGPTModelListError.noSelectableModel, language: .english),
-                       "There are no models available to select for this ChatGPT account.")
-        XCTAssertEqual(message(ChatGPTModelListError.noSelectableModel, language: .japanese),
+        assertMessage(message(ChatGPTModelListError.noSelectableModel, language: .english),
+                      "There are no models available to select for this ChatGPT account.", language: .english)
+        assertMessage(message(ChatGPTModelListError.noSelectableModel, language: .japanese),
                        "このChatGPTアカウントで選べるモデルがありませんでした。")
     }
 
     func testHTTPStatusesAreClassifiedLikeChat() {
         let signIn = message(ChatGPTModelListError.unexpectedStatus(401))
-        XCTAssertTrue(signIn.contains("ログインし直してください"), signIn)
-        XCTAssertTrue(signIn.hasSuffix("（理由: HTTP 401）"), "原因の種類を添える: \(signIn)")
+        assertMessage(signIn, contains: "ログインし直してください")
+        // 原因の種類を添える
+        assertMessage(signIn, hasSuffix: "（理由: HTTP 401）")
 
-        XCTAssertTrue(message(ChatGPTModelListError.unexpectedStatus(403)).contains("このChatGPTアカウントでは"))
-        XCTAssertTrue(message(ChatGPTModelListError.unexpectedStatus(429)).contains("利用上限"))
+        assertMessage(message(ChatGPTModelListError.unexpectedStatus(403)), contains: "このChatGPTアカウントでは")
+        assertMessage(message(ChatGPTModelListError.unexpectedStatus(429)), contains: "利用上限")
         let unavailable = message(ChatGPTModelListError.unexpectedStatus(503))
-        XCTAssertTrue(unavailable.contains("一時的に利用できません"), unavailable)
-        XCTAssertTrue(unavailable.contains("「一覧を更新」"), "設定画面での次の操作を示す: \(unavailable)")
+        assertMessage(unavailable, contains: "一時的に利用できません")
+        // 設定画面での次の操作を示す
+        assertMessage(unavailable, contains: "「一覧を更新」")
     }
 
     func testUnclassifiedFailuresKeepReasonAndSuggestRetry() {
         let notFound = message(ChatGPTModelListError.unexpectedStatus(404))
-        XCTAssertEqual(notFound, "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。（理由: HTTP 404）")
+        assertMessage(notFound, "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。（理由: HTTP 404）")
         let malformed = message(ChatGPTModelListError.malformedBody)
-        XCTAssertTrue(malformed.hasSuffix("（理由: malformedBody）"), malformed)
+        assertMessage(malformed, hasSuffix: "（理由: malformedBody）")
         let unknownStatus = message(ChatGPTModelListError.unexpectedStatus(nil))
-        XCTAssertTrue(unknownStatus.hasSuffix("（理由: HTTP 不明）"), unknownStatus)
-        XCTAssertEqual(message(ChatGPTModelListError.unexpectedStatus(nil), language: .english),
-                       "Couldn’t get the model list. Wait a while, then choose “Refresh List”. (Reason: HTTP unknown)")
+        assertMessage(unknownStatus, hasSuffix: "（理由: HTTP 不明）")
+        assertMessage(message(ChatGPTModelListError.unexpectedStatus(nil), language: .english),
+                      "Couldn’t get the model list. Wait a while, then choose “Refresh List”. (Reason: HTTP unknown)", language: .english)
     }
 
     func testNetworkFailuresAskToCheckNetwork() {
         for error in [ChatGPTModelListError.timedOut, .transportFailed] {
             let text = message(error)
-            XCTAssertTrue(text.contains("ネットワークを確認"), text)
-            XCTAssertTrue(text.contains("理由: \(error.diagnosticCode)"), text)
+            assertMessage(text, contains: "ネットワークを確認")
+            assertMessage(text, contains: "理由: \(error.diagnosticCode)")
         }
     }
 
     func testNoSelectableModel() {
-        XCTAssertEqual(message(ChatGPTModelListError.noSelectableModel), "このChatGPTアカウントで選べるモデルがありませんでした。")
+        assertMessage(message(ChatGPTModelListError.noSelectableModel), "このChatGPTアカウントで選べるモデルがありませんでした。")
     }
 
     func testCredentialFailuresFromTokenRefresh() {
-        XCTAssertTrue(message(ChatGPTSignInError.refreshRequiresSignIn).contains("ログインし直してください"))
-        XCTAssertTrue(message(ChatGPTSignInError.notSignedIn).contains("「ChatGPTでログイン」"))
-        XCTAssertTrue(message(ChatGPTSignInError.refreshFailed(.timedOut)).contains("一時的に利用できません"))
+        assertMessage(message(ChatGPTSignInError.refreshRequiresSignIn), contains: "ログインし直してください")
+        assertMessage(message(ChatGPTSignInError.notSignedIn), contains: "「ChatGPTでログイン」")
+        assertMessage(message(ChatGPTSignInError.refreshFailed(.timedOut)), contains: "一時的に利用できません")
         // 既知の認証エラーはChatGPTSignInErrorTextへ委譲し、外部の生本文は表示しない
-        XCTAssertEqual(message(ChatGPTSignInError.unexpectedFailure, language: .english),
-                       "An unexpected sign-in error occurred. Try again.")
-        XCTAssertEqual(message(ChatGPTSignInError.unexpectedFailure, language: .japanese),
-                       "ログイン中に予期しないエラーが発生しました。もう一度お試しください。")
+        assertMessage(message(ChatGPTSignInError.unexpectedFailure, language: .english),
+                      "An unexpected sign-in error occurred. Try again.", language: .english)
+        assertMessage(message(ChatGPTSignInError.unexpectedFailure, language: .japanese),
+                      "ログイン中に予期しないエラーが発生しました。もう一度お試しください。")
     }
 
     func testUnclassifiedKnownSignInErrorRetainsSpecificGuidance() {
-        XCTAssertTrue(message(ChatGPTSignInError.storage(.accessDenied)).contains("アクセスが拒否"))
-        XCTAssertTrue(message(ChatGPTSignInError.storage(.accessDenied), language: .english).contains("Access to the credential store was denied"))
+        assertMessage(message(ChatGPTSignInError.storage(.accessDenied)), contains: "アクセスが拒否")
+        assertMessage(message(ChatGPTSignInError.storage(.accessDenied), language: .english), contains: "Access to the credential store was denied", language: .english)
     }
 
     func testUnknownErrorFallsBackToGenericMessage() {
@@ -119,9 +143,9 @@ final class ChatGPTModelListMessageTests: XCTestCase {
         for language in [AppLanguage.english, .japanese] {
             let text = message(Synthetic(), language: language)
             XCTAssertFalse(text.contains("synthetic-private-token-host-id"), text)
-            XCTAssertEqual(text, language == .english
+            assertMessage(text, language == .english
                 ? "Couldn’t get the model list. Wait a while, then choose “Refresh List”."
-                : "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。")
+                : "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。", language: language)
         }
     }
 }

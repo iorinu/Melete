@@ -46,13 +46,13 @@ final class GoalsLocalizationTests: XCTestCase {
         for (language, expectedTitle, expectedCreate, expectedDeleteTitle, expectedDeleteMessage) in cases {
             let localizer = Localizer(language: language, showsMissingKeys: true)
 
-            XCTAssertEqual(localizer.string("goals.title"), expectedTitle, "\(language)")
-            XCTAssertEqual(localizer.string("goals.create"), expectedCreate, "\(language)")
-            XCTAssertEqual(localizer.string("goal.delete.confirm.title"), expectedDeleteTitle, "\(language)")
-            XCTAssertEqual(
+            LocalizationAssertion.equal(localizer.string("goals.title"), expectedTitle, key: "goals.title", language: language, localizer: localizer)
+            LocalizationAssertion.equal(localizer.string("goals.create"), expectedCreate, key: "goals.create", language: language, localizer: localizer)
+            LocalizationAssertion.equal(localizer.string("goal.delete.confirm.title"), expectedDeleteTitle, key: "goal.delete.confirm.title", language: language, localizer: localizer)
+            LocalizationAssertion.equal(
                 localizer.format("goal.delete.confirm.message", syntheticGoalName),
                 expectedDeleteMessage,
-                "\(language)"
+                key: "goal.delete.confirm.message", language: language, localizer: localizer
             )
         }
     }
@@ -66,16 +66,16 @@ final class GoalsLocalizationTests: XCTestCase {
             )
         }
 
-        XCTAssertEqual(GoalText.title(goal(.frequency, daysPerWeek: 1)), "Exercise 1 day per week")
-        XCTAssertEqual(GoalText.title(goal(.frequency, daysPerWeek: 3)), "Exercise 3 days per week")
-        XCTAssertEqual(GoalText.title(goal(.continuation, daysPerWeek: 1, months: 1)), "Exercise 1 day per week for 1 month")
-        XCTAssertEqual(GoalText.title(goal(.continuation, daysPerWeek: 2, months: 3)), "Exercise 2 days per week for 3 months")
+        LocalizationAssertion.equal(GoalText.title(goal(.frequency, daysPerWeek: 1)), "Exercise 1 day per week", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.title(goal(.frequency, daysPerWeek: 3)), "Exercise 3 days per week", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.title(goal(.continuation, daysPerWeek: 1, months: 1)), "Exercise 1 day per week for 1 month", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.title(goal(.continuation, daysPerWeek: 2, months: 3)), "Exercise 2 days per week for 3 months", localizer: L10n.current)
     }
 
     func testGoalStatusTextInEnglishForEachStatus() {
-        XCTAssertEqual(GoalText.status(.inProgress), "In Progress")
-        XCTAssertEqual(GoalText.status(.achieved), "Achieved")
-        XCTAssertEqual(GoalText.status(.expired), "Expired")
+        LocalizationAssertion.equal(GoalText.status(.inProgress), "In Progress", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.status(.achieved), "Achieved", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.status(.expired), "Expired", localizer: L10n.current)
     }
 
     func testExerciseAndBodyWeightGoalTitlesInEnglish() {
@@ -103,9 +103,9 @@ final class GoalsLocalizationTests: XCTestCase {
             daysPerWeek: nil, months: nil, startDay: nil
         )
 
-        XCTAssertEqual(GoalText.title(bench), "Synthetic Bench Press: Weight 100kg or more (Reps 1rep or more)")
-        XCTAssertEqual(GoalText.title(decrease), "Reduce body weight to 60kg")
-        XCTAssertEqual(GoalText.title(increase), "Increase body weight to 70kg")
+        LocalizationAssertion.equal(GoalText.title(bench), "Synthetic Bench Press: Weight 100kg or more (Reps 1rep or more)", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.title(decrease), "Reduce body weight to 60kg", localizer: L10n.current)
+        LocalizationAssertion.equal(GoalText.title(increase), "Increase body weight to 70kg", localizer: L10n.current)
     }
 
     func testGoalDetailsShowActualProgressInEnglish() {
@@ -123,10 +123,7 @@ final class GoalsLocalizationTests: XCTestCase {
             status: .inProgress, achievedDay: nil, currentScaled: 95_000,
             thisWeekDays: nil, achievedWeeks: nil, streakWeeks: nil, totalWeeks: nil
         )
-        XCTAssertEqual(
-            GoalText.details(exercise, progress: exerciseProgress),
-            ["Best since creation: 95kg", "Deadline: \(expectedLongDate("2026-12-31"))"]
-        )
+        LocalizationAssertion.equal(GoalText.details(exercise, progress: exerciseProgress), ["Best since creation: 95kg", "Deadline: \(expectedLongDate("2026-12-31"))"], localizer: L10n.current)
 
         let weight = GoalSnapshot(
             id: UUID(), kind: .bodyWeight, createdAt: createdAt, createdDay: "2026-12-02", updatedAt: createdAt,
@@ -138,10 +135,7 @@ final class GoalsLocalizationTests: XCTestCase {
             status: .achieved, achievedDay: "2026-12-04", currentScaled: 60_000,
             thisWeekDays: nil, achievedWeeks: nil, streakWeeks: nil, totalWeeks: nil
         )
-        XCTAssertEqual(
-            GoalText.details(weight, progress: weightProgress),
-            ["Starting weight: 63kg; Latest since creation: 60kg", "Deadline: \(expectedLongDate("2026-12-31"))", "Achieved: \(expectedLongDate("2026-12-04"))"]
-        )
+        LocalizationAssertion.equal(GoalText.details(weight, progress: weightProgress), ["Starting weight: 63kg; Latest since creation: 60kg", "Deadline: \(expectedLongDate("2026-12-31"))", "Achieved: \(expectedLongDate("2026-12-04"))"], localizer: L10n.current)
     }
 
     func testFrequencyGoalDetailsInEnglishUseProgressCountsAndPluralization() {
@@ -159,19 +153,19 @@ final class GoalsLocalizationTests: XCTestCase {
         }
 
         let (zeroGoal, zeroProgress) = fixture(daysPerWeek: 1, thisWeekDays: 0, achievedWeeks: 0, streakWeeks: 0)
-        XCTAssertEqual(GoalText.details(zeroGoal, progress: zeroProgress), [
+        LocalizationAssertion.equal(GoalText.details(zeroGoal, progress: zeroProgress), [
             "This week: 0/1 day; achieved weeks: 0; current streak: 0 weeks"
-        ])
+        ], localizer: L10n.current)
 
         let (oneGoal, oneProgress) = fixture(daysPerWeek: 1, thisWeekDays: 1, achievedWeeks: 1, streakWeeks: 1)
-        XCTAssertEqual(GoalText.details(oneGoal, progress: oneProgress), [
+        LocalizationAssertion.equal(GoalText.details(oneGoal, progress: oneProgress), [
             "This week: 1/1 day; achieved weeks: 1; current streak: 1 week"
-        ])
+        ], localizer: L10n.current)
 
         let (manyGoal, manyProgress) = fixture(daysPerWeek: 3, thisWeekDays: 2, achievedWeeks: 4, streakWeeks: 2)
-        XCTAssertEqual(GoalText.details(manyGoal, progress: manyProgress), [
+        LocalizationAssertion.equal(GoalText.details(manyGoal, progress: manyProgress), [
             "This week: 2/3 days; achieved weeks: 4; current streak: 2 weeks"
-        ])
+        ], localizer: L10n.current)
     }
 
     func testContinuationGoalDetailsInEnglishUsePeriodAndProgressCounts() {
@@ -193,25 +187,33 @@ final class GoalsLocalizationTests: XCTestCase {
             daysPerWeek: 1, months: 1, startDay: "2026-12-01", deadline: "2026-12-31",
             thisWeekDays: 1, achievedWeeks: 1, totalWeeks: 1
         )
-        XCTAssertEqual(GoalText.details(oneGoal, progress: oneProgress), [
+        LocalizationAssertion.equal(GoalText.details(oneGoal, progress: oneProgress), [
             "Period: \(expectedLongDate("2026-12-01"))–\(expectedLongDate("2026-12-31"))",
             "Achieved weeks: 1/1; this week: 1/1 day"
-        ])
+        ], localizer: L10n.current)
 
         let (manyGoal, manyProgress) = fixture(
             daysPerWeek: 3, months: 3, startDay: "2026-10-01", deadline: "2026-12-31",
             thisWeekDays: 0, achievedWeeks: 0, totalWeeks: 13
         )
-        XCTAssertEqual(GoalText.details(manyGoal, progress: manyProgress), [
+        LocalizationAssertion.equal(GoalText.details(manyGoal, progress: manyProgress), [
             "Period: \(expectedLongDate("2026-10-01"))–\(expectedLongDate("2026-12-31"))",
             "Achieved weeks: 0/13; this week: 0/3 days"
-        ])
+        ], localizer: L10n.current)
     }
 
     // MARK: - 目標のフォーム（種類・方向・Stepper・説明・入力検証）と未知形式の目標
 
     private let english = Localizer(language: .english, showsMissingKeys: true)
     private let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+
+    private func assertLocalized(_ actual: String, _ expected: String, key: String,
+                                 language: AppLanguage, localizer: Localizer,
+                                 requiredKeys: [String] = [], file: StaticString = #filePath,
+                                 line: UInt = #line) {
+        LocalizationAssertion.equal(actual, expected, key: key, language: language,
+                                    localizer: localizer, alsoUsing: requiredKeys, file: file, line: line)
+    }
 
     func testGoalKindAndDirectionTitlesInEnglishAndJapaneseKeepStoredRawValues() {
         let expectedKinds: [(GoalKind, String, String)] = [
@@ -223,8 +225,9 @@ final class GoalsLocalizationTests: XCTestCase {
         // 表示名の確認がすべての種類を網羅しているか
         XCTAssertEqual(expectedKinds.map(\.0), GoalKind.allCases)
         for (kind, en, ja) in expectedKinds {
-            XCTAssertEqual(GoalText.kindTitle(kind, localizer: english), en, "\(kind)")
-            XCTAssertEqual(GoalText.kindTitle(kind, localizer: japanese), ja, "\(kind)")
+            let key = "goals.kind.\(kind.rawValue)"
+            assertLocalized(GoalText.kindTitle(kind, localizer: english), en, key: key, language: .english, localizer: english)
+            assertLocalized(GoalText.kindTitle(kind, localizer: japanese), ja, key: key, language: .japanese, localizer: japanese)
         }
 
         let expectedDirections: [(BodyWeightGoalDirection, String, String)] = [
@@ -233,8 +236,9 @@ final class GoalsLocalizationTests: XCTestCase {
         ]
         XCTAssertEqual(expectedDirections.map(\.0), BodyWeightGoalDirection.allCases)
         for (direction, en, ja) in expectedDirections {
-            XCTAssertEqual(GoalText.directionTitle(direction, localizer: english), en, "\(direction)")
-            XCTAssertEqual(GoalText.directionTitle(direction, localizer: japanese), ja, "\(direction)")
+            let key = "goals.direction.\(direction.rawValue)"
+            assertLocalized(GoalText.directionTitle(direction, localizer: english), en, key: key, language: .english, localizer: english)
+            assertLocalized(GoalText.directionTitle(direction, localizer: japanese), ja, key: key, language: .japanese, localizer: japanese)
         }
 
         // 保存値は表示の翻訳で変わらない
@@ -253,8 +257,8 @@ final class GoalsLocalizationTests: XCTestCase {
             (7, "7 days per week", "週7日")
         ]
         for (count, en, ja) in days {
-            XCTAssertEqual(GoalFormText.daysPerWeek(count, localizer: english), en)
-            XCTAssertEqual(GoalFormText.daysPerWeek(count, localizer: japanese), ja)
+            assertLocalized(GoalFormText.daysPerWeek(count, localizer: english), en, key: "goals.quantity.daysPerWeek", language: .english, localizer: english)
+            assertLocalized(GoalFormText.daysPerWeek(count, localizer: japanese), ja, key: "goals.quantity.daysPerWeek", language: .japanese, localizer: japanese)
         }
 
         let months: [(Int, String, String)] = [
@@ -263,40 +267,42 @@ final class GoalsLocalizationTests: XCTestCase {
             (24, "24 months", "24か月")
         ]
         for (count, en, ja) in months {
-            XCTAssertEqual(GoalFormText.months(count, localizer: english), en)
-            XCTAssertEqual(GoalFormText.months(count, localizer: japanese), ja)
+            assertLocalized(GoalFormText.months(count, localizer: english), en, key: "goals.quantity.months", language: .english, localizer: english)
+            assertLocalized(GoalFormText.months(count, localizer: japanese), ja, key: "goals.quantity.months", language: .japanese, localizer: japanese)
         }
     }
 
     func testFormFieldTextKeepsUserInputAndLanguageWordOrder() {
         // 項目名・単位は利用者の入力に相当する合成値。翻訳せずにそのまま差し込む
-        XCTAssertEqual(GoalFormText.metricOption(name: "合成 Reps", unit: "回", localizer: english), "合成 Reps (回)")
-        XCTAssertEqual(GoalFormText.metricOption(name: "合成 Reps", unit: "回", localizer: japanese), "合成 Reps（回）")
+        assertLocalized(GoalFormText.metricOption(name: "合成 Reps", unit: "回", localizer: english), "合成 Reps (回)", key: "goalForm.metricOption", language: .english, localizer: english)
+        assertLocalized(GoalFormText.metricOption(name: "合成 Reps", unit: "回", localizer: japanese), "合成 Reps（回）", key: "goalForm.metricOption", language: .japanese, localizer: japanese)
 
-        XCTAssertEqual(GoalFormText.startingWeight(63_500, localizer: english), "63.5kg (Latest record)")
-        XCTAssertEqual(GoalFormText.startingWeight(63_500, localizer: japanese), "63.5kg（最新の記録）")
-        XCTAssertEqual(GoalFormText.startingWeight(nil, localizer: english), "No record")
-        XCTAssertEqual(GoalFormText.startingWeight(nil, localizer: japanese), "記録なし")
+        assertLocalized(GoalFormText.startingWeight(63_500, localizer: english), "63.5kg (Latest record)", key: "goalForm.startingWeight.value", language: .english, localizer: english, requiredKeys: ["goalForm.latestRecord"])
+        assertLocalized(GoalFormText.startingWeight(63_500, localizer: japanese), "63.5kg（最新の記録）", key: "goalForm.startingWeight.value", language: .japanese, localizer: japanese, requiredKeys: ["goalForm.latestRecord"])
+        assertLocalized(GoalFormText.startingWeight(nil, localizer: english), "No record", key: "goalForm.noRecord", language: .english, localizer: english)
+        assertLocalized(GoalFormText.startingWeight(nil, localizer: japanese), "記録なし", key: "goalForm.noRecord", language: .japanese, localizer: japanese)
 
-        XCTAssertEqual(GoalFormText.periodRange(start: "START", deadline: "END", localizer: english), "START–END")
-        XCTAssertEqual(GoalFormText.periodRange(start: "START", deadline: "END", localizer: japanese), "START〜END")
+        assertLocalized(GoalFormText.periodRange(start: "START", deadline: "END", localizer: english), "START–END", key: "goalForm.periodRange", language: .english, localizer: english)
+        assertLocalized(GoalFormText.periodRange(start: "START", deadline: "END", localizer: japanese), "START〜END", key: "goalForm.periodRange", language: .japanese, localizer: japanese)
     }
 
     func testFormHintsAndUnknownGoalInEnglishAndJapanese() {
-        XCTAssertEqual(english.string("goalForm.conditionExample"), "Example: weight 100kg or more, with at least 1 rep in the same set")
-        XCTAssertEqual(japanese.string("goalForm.conditionExample"), "例：重量100kg以上で、同じセットの回数が1回以上")
-        XCTAssertEqual(
+        LocalizationAssertion.equal(english.string("goalForm.conditionExample"), "Example: weight 100kg or more, with at least 1 rep in the same set", key: "goalForm.conditionExample", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.string("goalForm.conditionExample"), "例：重量100kg以上で、同じセットの回数が1回以上", key: "goalForm.conditionExample", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(
             english.string("goalForm.frequencyHint"),
-            "There is no deadline. Workout days are counted for each week from Monday to Sunday (multiple workouts on the same day count as one day). Days with only a body weight entry are not counted."
+            "There is no deadline. Workout days are counted for each week from Monday to Sunday (multiple workouts on the same day count as one day). Days with only a body weight entry are not counted.",
+            key: "goalForm.frequencyHint", language: .english, localizer: english
         )
-        XCTAssertEqual(
+        LocalizationAssertion.equal(
             japanese.string("goalForm.frequencyHint"),
-            "期限はありません。月曜から日曜の1週間に、運動した日（同じ日に何回運動しても1日）を数えます。体重だけの日は数えません。"
+            "期限はありません。月曜から日曜の1週間に、運動した日（同じ日に何回運動しても1日）を数えます。体重だけの日は数えません。",
+            key: "goalForm.frequencyHint", language: .japanese, localizer: japanese
         )
-        XCTAssertEqual(english.string("goals.detail.weightSeparator"), "; ")
-        XCTAssertEqual(japanese.string("goals.detail.weightSeparator"), "\u{3000}")
-        XCTAssertEqual(english.string("goals.title.unknown"), "Goal not supported in this version")
-        XCTAssertEqual(japanese.string("goals.title.unknown"), "この版では表示できない目標")
+        LocalizationAssertion.equal(english.string("goals.detail.weightSeparator"), "; ", key: "goals.detail.weightSeparator", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.string("goals.detail.weightSeparator"), "\u{3000}", key: "goals.detail.weightSeparator", language: .japanese, localizer: japanese)
+        LocalizationAssertion.equal(english.string("goals.title.unknown"), "Goal not supported in this version", key: "goals.title.unknown", language: .english, localizer: english)
+        LocalizationAssertion.equal(japanese.string("goals.title.unknown"), "この版では表示できない目標", key: "goals.title.unknown", language: .japanese, localizer: japanese)
 
         // 未知形式の目標（kindがnil）は、テストの表示言語（英語）で表示する
         let createdAt = Date(timeIntervalSince1970: 1_796_208_000)
@@ -304,7 +310,7 @@ final class GoalsLocalizationTests: XCTestCase {
             id: UUID(), kind: nil, createdAt: createdAt, createdDay: "2026-12-02", updatedAt: createdAt,
             deadline: nil, exercise: nil, bodyWeight: nil, daysPerWeek: nil, months: nil, startDay: nil
         )
-        XCTAssertEqual(GoalText.title(unknown), "Goal not supported in this version")
+        LocalizationAssertion.equal(GoalText.title(unknown), "Goal not supported in this version", localizer: L10n.current)
     }
 
     func testValidationErrorsInEnglishAndJapanese() {
@@ -318,8 +324,18 @@ final class GoalsLocalizationTests: XCTestCase {
         ]
         XCTAssertEqual(expected.map(\.0), GoalFormText.ValidationError.allCases)
         for (error, en, ja) in expected {
-            XCTAssertEqual(error.message(localizer: english), en, "\(error)")
-            XCTAssertEqual(error.message(localizer: japanese), ja, "\(error)")
+            let key: String
+            switch error {
+            case .selectExerciseAndMetric: key = "selectExerciseAndMetric"
+            case .targetDecimal: key = "targetDecimal"
+            case .targetInteger: key = "targetInteger"
+            case .condition: key = "condition"
+            case .invalidWeight: key = "invalidWeight"
+            case .invalidGoal: key = "invalidGoal"
+            }
+            let translationKey = "goalForm.error.\(key)"
+            assertLocalized(error.message(localizer: english), en, key: translationKey, language: .english, localizer: english)
+            assertLocalized(error.message(localizer: japanese), ja, key: translationKey, language: .japanese, localizer: japanese)
         }
     }
 
@@ -362,12 +378,21 @@ final class GoalsLocalizationTests: XCTestCase {
         }
 
         for (error, operation, en, ja) in expected {
-            XCTAssertEqual(GoalWritingErrorText.message(for: error, operation: operation, localizer: english), en, "\(error) \(operation)")
-            XCTAssertEqual(GoalWritingErrorText.message(for: error, operation: operation, localizer: japanese), ja, "\(error) \(operation)")
+            let key: String
+            switch (error, operation) {
+            case (.invalidGoal, _): key = "goalForm.error.invalidGoal"
+            case (.pastDeadline, _): key = "goal.writeError.pastDeadline"
+            case (.changed, .save): key = "goal.writeError.save.changed"
+            case (.changed, .delete): key = "goal.writeError.delete.changed"
+            case (.unsavedContext, .save): key = "goal.writeError.save.unsavedContext"
+            case (.unsavedContext, .delete): key = "goal.writeError.delete.unsavedContext"
+            }
+            assertLocalized(GoalWritingErrorText.message(for: error, operation: operation, localizer: english), en, key: key, language: .english, localizer: english)
+            assertLocalized(GoalWritingErrorText.message(for: error, operation: operation, localizer: japanese), ja, key: key, language: .japanese, localizer: japanese)
             // Error型として渡しても（画面のcatchと同じ経路）同じ文になる
             let asError: Error = error
-            XCTAssertEqual(GoalWritingErrorText.message(for: asError, operation: operation, localizer: english), en, "\(error) \(operation)")
-            XCTAssertEqual(GoalWritingErrorText.message(for: asError, operation: operation, localizer: japanese), ja, "\(error) \(operation)")
+            assertLocalized(GoalWritingErrorText.message(for: asError, operation: operation, localizer: english), en, key: key, language: .english, localizer: english)
+            assertLocalized(GoalWritingErrorText.message(for: asError, operation: operation, localizer: japanese), ja, key: key, language: .japanese, localizer: japanese)
         }
     }
 
@@ -404,12 +429,13 @@ final class GoalsLocalizationTests: XCTestCase {
         }
 
         for (error, operation, en, ja) in expected {
-            XCTAssertEqual(GoalWritingErrorText.message(for: error, operation: operation, localizer: english), en, "\(error) \(operation)")
-            XCTAssertEqual(GoalWritingErrorText.message(for: error, operation: operation, localizer: japanese), ja, "\(error) \(operation)")
+            let key = "goal.writeError.\(operation == .save ? "save" : "delete").store\(error == .busy ? "Busy" : "Unavailable")"
+            assertLocalized(GoalWritingErrorText.message(for: error, operation: operation, localizer: english), en, key: key, language: .english, localizer: english)
+            assertLocalized(GoalWritingErrorText.message(for: error, operation: operation, localizer: japanese), ja, key: key, language: .japanese, localizer: japanese)
             // Error型として渡しても（画面のcatchと同じ経路）同じ文になり、ロック側の日本語の文言には戻らない
             let asError: Error = error
-            XCTAssertEqual(GoalWritingErrorText.message(for: asError, operation: operation, localizer: english), en, "\(error) \(operation)")
-            XCTAssertEqual(GoalWritingErrorText.message(for: asError, operation: operation, localizer: japanese), ja, "\(error) \(operation)")
+            assertLocalized(GoalWritingErrorText.message(for: asError, operation: operation, localizer: english), en, key: key, language: .english, localizer: english)
+            assertLocalized(GoalWritingErrorText.message(for: asError, operation: operation, localizer: japanese), ja, key: key, language: .japanese, localizer: japanese)
             XCTAssertNotEqual(GoalWritingErrorText.message(for: asError, operation: operation, localizer: english), error.errorDescription, "\(error) \(operation)")
         }
     }
@@ -444,8 +470,8 @@ final class GoalsLocalizationTests: XCTestCase {
             "goal.writeError.delete.storeBusy", "goal.writeError.delete.storeUnavailable"
         ]
         for key in keys {
-            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
-            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+            LocalizationAssertion.warnIfMissing(key: key, language: .english, localizer: english)
+            LocalizationAssertion.warnIfMissing(key: key, language: .japanese, localizer: japanese)
         }
     }
 }

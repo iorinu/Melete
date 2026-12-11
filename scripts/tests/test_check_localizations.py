@@ -109,6 +109,23 @@ class CheckCatalogDataTests(unittest.TestCase):
             Finding("unknown_structure", "not.string", "en: value が文字列ではない"),
         ])
 
+    def test_translated_value_equal_to_key_is_an_error(self):
+        # アプリは「キー = キー」を訳の欠落として扱うので、翻訳済みの訳がキーと同じなら失敗にする
+        findings, _, _ = self.check({
+            "same.key": {"localizations": {"en": unit("same.key"), "ja": unit("同じではない")}},
+            "same.plural": {"localizations": {
+                "en": plural(one="same.plural", other="%lld items"), "ja": plural(other="%lld件"),
+            }},
+            # 未完了なら not_translated の警告だけにする（空の未完了訳と同じ扱い）
+            "same.new": {"localizations": {"en": unit("Same"), "ja": unit("same.new", state="new")}},
+        })
+        self.assertEqual(findings, [
+            Finding("value_equals_key", "same.key", "en: value がキーと同じ"),
+            Finding("value_equals_key", "same.plural", "en/plural.one: value がキーと同じ"),
+            Finding("not_translated", "same.new", "ja: state=new"),
+        ])
+        self.assertNotIn("value_equals_key", checker.WARNING_ONLY_KINDS)
+
     def test_whitespace_only_value_is_allowed(self):
         # 実カタログの区切り文字（日本語は全角空白1つ）のように、空白だけの文言は意図した翻訳として扱う
         findings, _, _ = self.check({
@@ -398,7 +415,10 @@ class FileAndOutputTests(unittest.TestCase):
     def test_main_treats_structural_findings_as_failures_but_not_translation_gaps(self):
         fixtures = {
             "MissingPlural.xcstrings": catalog({"days": {"localizations": {
-                "en": plural(other="days"), "ja": plural(other="日")
+                "en": plural(other="%lld days"), "ja": plural(other="%lld日")
+            }}}),
+            "ValueEqualsKey.xcstrings": catalog({"same.key": {"localizations": {
+                "en": unit("same.key"), "ja": unit("同じではない")
             }}}),
             "Untranslated.xcstrings": catalog({"review": {"localizations": {
                 "en": unit("Review"), "ja": unit("確認", state="needs_review")
@@ -416,7 +436,7 @@ class FileAndOutputTests(unittest.TestCase):
             with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", out):
                 os.environ.pop("GITHUB_STEP_SUMMARY", None)
                 status = checker.main(["check-localizations.py", str(path)])
-            self.assertEqual(status, 1 if name.startswith(("Empty", "MissingSubstitution")) else 0, name)
+            self.assertEqual(status, 1 if name.startswith(("Empty", "MissingSubstitution", "ValueEqualsKey")) else 0, name)
 
     def test_main_fails_for_duplicate_and_missing_file(self):
         duplicate = self.write("Duplicate.xcstrings", '{"strings":{},"strings":{}}')

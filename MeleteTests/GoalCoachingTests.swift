@@ -202,8 +202,9 @@ final class GoalCoachingTests: XCTestCase {
         guard case .result(_, _, reused: true) = switched.state else { return XCTFail("\(switched.state)") }
         XCTAssertEqual(switched.resultLanguageNotice, .known(.japanese))
         XCTAssertFalse(switched.isOutdated, "言語の違いだけでは内容の変化として扱わない")
-        let notice = GoalCoachingCard.languageNoticeText(.known(.japanese), localizer: Localizer(language: .english, showsMissingKeys: true))
-        XCTAssertTrue(notice.contains("Japanese"), notice)
+        let englishLocalizer = Localizer(language: .english, showsMissingKeys: true)
+        let notice = GoalCoachingCard.languageNoticeText(.known(.japanese), localizer: englishLocalizer)
+        LocalizationAssertion.contains(notice, "Japanese", localizer: englishLocalizer)
 
         // 記録も変えて再起動しても自動送信しない。言語の違いと内容の変化の両方を示す
         try recordWorkout("145")
@@ -360,8 +361,9 @@ final class GoalCoachingTests: XCTestCase {
         let parsed = try parse(reply(sent, outlook: "insufficientData"))
         XCTAssertEqual(parsed.goals.first?.outlook, .insufficientData)
         let japanese = Localizer(language: .japanese, showsMissingKeys: true)
-        XCTAssertEqual(parsed.goals.first?.outlook.title(in: japanese), "情報不足", "情報不足は遅れと区別して表示する")
-        XCTAssertEqual(parsed.goals.first?.outlook.title(in: Localizer(language: .english, showsMissingKeys: true)), "Not enough data")
+        LocalizationAssertion.equal(parsed.goals.first?.outlook.title(in: japanese), "情報不足", localizer: japanese, "情報不足は遅れと区別して表示する")
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        LocalizationAssertion.equal(parsed.goals.first?.outlook.title(in: english), "Not enough data", localizer: english)
         XCTAssertNoThrow(try parse(["kind": "goalCoaching", "message": "目標についてひとこと"]))
         XCTAssertThrowsError(try parse(reply(UUID())), "送っていない目標は受け付けない")
         XCTAssertThrowsError(try parse(reply(sent, outlook: "late")))

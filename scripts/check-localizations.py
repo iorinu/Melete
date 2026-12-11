@@ -32,6 +32,7 @@ KINDS = {
     "missing_substitution": "文言が参照する置き換え（%#@名前@）が同じ言語の substitutions にない",
     "not_translated": "翻訳済み（translated）になっていない",
     "empty_value": "文言が空",
+    "value_equals_key": "文言がキーと同じ（アプリは訳が無いものとして扱う）",
     "unknown_structure": "形式を読み取れない",
     "stale_key": "コードで使われていない（extractionState が stale）",
     "duplicate_key": "JSONの同じオブジェクトに同じ名前が複数ある（最後のものだけを検査する）",
@@ -84,6 +85,10 @@ def check_string_unit(key, path, unit, substitution_names):
         findings.append(Finding("unknown_structure", key, f"{path}: value が文字列ではない"))
     elif value == "" and state == "translated":
         findings.append(Finding("empty_value", key, f"{path}: value が空または文字列ではない"))
+    elif value == key and state == "translated":
+        # ビルドは訳の無い文言（書式指定・複数形のあるもの）を「キー = キー」として出力し、アプリはそれを欠落として扱う。
+        # 翻訳済みの訳がキーと同じだと区別できず表示されなくなるので、壊れた訳として失敗にする
+        findings.append(Finding("value_equals_key", key, f"{path}: value がキーと同じ"))
     elif substitution_names is not None:
         # 置き換えは言語ごとに持つので、英語の文言は英語の、日本語の文言は日本語の substitutions と照らし合わせる
         for name in missing_substitution_references(value, substitution_names):
