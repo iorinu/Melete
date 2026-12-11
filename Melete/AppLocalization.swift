@@ -62,13 +62,19 @@ enum AppLanguageLaunch {
     static func isTestLaunch(arguments: [String], environment: [String: String], xctestLoaded: Bool) -> Bool {
         let flags = ["--melete-ui-test-root", "--melete-ui-test-store", "--melete-v2-experimental"]
         if arguments.contains(where: flags.contains) { return true }
+#if DEBUG && MELETE_SCRATCH_ISOLATION
+        if arguments.contains(uiTestLanguageArgument) { return true }
+#endif
         if environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil { return true }
         return xctestLoaded
     }
 
     /// テストが指定した言語。引数が無い・値が欠けている・知らない値ならnil（英語にする）
     static func requestedTestLanguage(arguments: [String]) -> AppLanguage? {
-        guard let index = arguments.firstIndex(of: uiTestLanguageArgument), arguments.indices.contains(index + 1) else { return nil }
+        let indices = arguments.indices.filter { arguments[$0] == uiTestLanguageArgument }
+        guard indices.count == 1, let index = indices.first,
+              arguments.indices.contains(index + 1),
+              !arguments[index + 1].hasPrefix("--melete-") else { return nil }
         return AppLanguage(rawValue: arguments[index + 1])
     }
 

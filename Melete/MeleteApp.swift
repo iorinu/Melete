@@ -293,17 +293,20 @@ private struct WindowTransparencyConfigurator: NSViewRepresentable {
 #if DEBUG && MELETE_SCRATCH_ISOLATION
 /// scratch検証ビルドの起動引数の「形」だけを確認する。ファイルやストアには一切触れない純粋関数。
 /// 単体テストで挙動を固定できるよう、privateにしていない。
-/// root/storeは各1回必須、V2フラグは0回（V1）か1回（V2）だけ許可する。
+/// root/storeは各1回必須、V2と言語フラグはそれぞれ0回か1回だけ許可する。
 /// フラグ直後の値が欠けている場合の拒否はStartupRouteSelection側の責務。
 enum ScratchLaunchArgumentShape {
     static func isAccepted(arguments: [String]) -> Bool {
-        let flags = ["--melete-ui-test-root", "--melete-ui-test-store", "--melete-v2-experimental"]
+        let flags = ["--melete-ui-test-root", "--melete-ui-test-store", "--melete-v2-experimental", AppLanguageLaunch.uiTestLanguageArgument]
         // argv[0]は実行ファイルのパスなので形チェックの対象外にする
         let values = Array(arguments.dropFirst())
         guard values.filter({ $0 == "--melete-ui-test-root" }).count == 1,
               values.filter({ $0 == "--melete-ui-test-store" }).count == 1,
               values.filter({ $0 == "--melete-v2-experimental" }).count <= 1,
+              values.filter({ $0 == AppLanguageLaunch.uiTestLanguageArgument }).count <= 1,
               !values.contains(where: { $0.hasPrefix("--melete-") && !flags.contains($0) }) else { return false }
+        if values.contains(AppLanguageLaunch.uiTestLanguageArgument),
+           AppLanguageLaunch.requestedTestLanguage(arguments: arguments) == nil { return false }
         return true
     }
 }

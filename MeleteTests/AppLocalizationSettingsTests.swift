@@ -26,6 +26,19 @@ final class AppLanguageResolutionTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: AppLanguage.defaultsKey), "xx-unknown")
     }
 
+    func testRequestedTestLanguageRequiresOneValidValue() {
+        XCTAssertEqual(AppLanguageLaunch.requestedTestLanguage(arguments: ["app", "--melete-ui-language", "ja"]), .japanese)
+        XCTAssertEqual(AppLanguageLaunch.requestedTestLanguage(arguments: ["app", "--melete-ui-language", "en"]), .english)
+        for arguments in [
+            ["app", "--melete-ui-language"],
+            ["app", "--melete-ui-language", "fr"],
+            ["app", "--melete-ui-language", "ja", "--melete-ui-language", "en"],
+            ["app", "--melete-ui-language", "--melete-ui-test-store", "/synthetic/store"]
+        ] {
+            XCTAssertNil(AppLanguageLaunch.requestedTestLanguage(arguments: arguments))
+        }
+    }
+
     func testIsolatedTestLaunchIgnoresStoredLanguageAndSettingsDoNotPersist() async {
         let sentinel = "preserve-this-value"
         defaults.set(sentinel, forKey: AppLanguage.defaultsKey)
