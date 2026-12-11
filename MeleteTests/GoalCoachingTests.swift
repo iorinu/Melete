@@ -284,6 +284,58 @@ final class GoalCoachingTests: XCTestCase {
         XCTAssertEqual(GoalCoachingCache(defaults: defaults).loadToday(day: prepared.request.today)?.language, .known(.english))
     }
 
+    func testAutoRunAfterDeletingAllGoalsShowsOldLanguageCacheAsOutdatedWithoutSending() async throws {
+        let provider = FakeProvider(.success(["kind": "goalCoaching", "message": "合成結果", "goals": []]))
+        for (sourceLanguage, displayLanguage) in [(AppLanguage.japanese, AppLanguage.english), (.english, .japanese)] {
+            let goal = try createGoal(exerciseGoal())
+            let sendsBeforeManualGeneration = provider.received.count
+            await model(provider, language: sourceLanguage).refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+            XCTAssertEqual(provider.received.count, sendsBeforeManualGeneration + 1, "手動生成ごとに1件送信する")
+            try GoalWriting.delete(goal, in: goalContainer.mainContext)
+            let relaunched = model(provider, language: displayLanguage)
+            let sendsBeforeAutoRun = provider.received.count
+            await relaunched.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+            XCTAssertEqual(provider.received.count, sendsBeforeAutoRun, "目標削除後も言語違いのキャッシュから送信しない")
+            XCTAssertEqual(relaunched.resultLanguageNotice, .known(sourceLanguage))
+            XCTAssertTrue(relaunched.isOutdated, "全目標削除を古い結果として示す")
+            guard case .result(_, _, reused: true) = relaunched.state else { return XCTFail("\(relaunched.state)") }
+        }
+
+        // 手動更新は既存の安全条件どおり、目標なしで送信せず noGoals になる。
+        let manual = model(provider, language: .english)
+        await manual.refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(manual.state, .noGoals)
+        XCTAssertEqual(provider.received.count, 2)
+    }
+
+    func testAutoRunAfterDeletingAllGoalsShowsLegacyCacheAsUnknownAndOutdated() async throws {
+        let goal = try createGoal(exerciseGoal())
+        let provider = FakeProvider(.success(reply(goal.id)))
+        let original = model(provider, language: .english)
+        let prepared = try XCTUnwrap(original.prepare(purposes: [], workoutContext: context, calendar: calendar))
+        let legacyPayload = try prepared.request.with(responseLanguage: nil).payloadJSON()
+        let legacyEntry: [String: Any] = [
+            "day": prepared.request.today,
+            "fingerprint": GoalCoachingCache.fingerprint(payload: legacyPayload, model: "synthetic-model"),
+            "coaching": ["message": "合成の旧形式", "goals": []],
+            "createdAt": clock.addingTimeInterval(-600).timeIntervalSinceReferenceDate,
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: legacyEntry), forKey: GoalCoachingCache.key)
+        try GoalWriting.delete(goal, in: goalContainer.mainContext)
+
+        let relaunched = model(provider, language: .japanese)
+        await relaunched.autoRunIfNeeded(enabled: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertTrue(provider.received.isEmpty)
+        XCTAssertEqual(relaunched.resultLanguageNotice, .unknown)
+        XCTAssertTrue(relaunched.isOutdated)
+        guard case let .result(result, _, reused: true) = relaunched.state else { return XCTFail("\(relaunched.state)") }
+        XCTAssertEqual(result.message, "合成の旧形式")
+
+        await relaunched.refresh(force: true, purposes: [], workoutContext: context, calendar: calendar)
+        XCTAssertEqual(relaunched.state, .noGoals)
+        XCTAssertTrue(provider.received.isEmpty, "手動 refresh でも目標なしなら送信しない")
+    }
+
     func testFailedManualRecreateKeepsCacheAndDoesNotClaimCurrentLanguage() async throws {
         let goal = try createGoal(exerciseGoal())
         let provider = FakeProvider(.success(reply(goal.id)))

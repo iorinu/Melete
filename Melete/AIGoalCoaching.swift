@@ -308,6 +308,13 @@ struct GoalCoachingCache {
             resultLanguageNotice = nil
             return
         }
+        // 起動後の自動実行では、目標が全削除されていても別言語・旧形式の当日結果を
+        // 保持する。手動 refresh の「目標なし」条件は変えず、現在言語のキャッシュも対象外。
+        if !force, prepared.request.goals.isEmpty,
+           let stored = cache.loadToday(day: prepared.request.today), stored.language != .known(language) {
+            show(stored, outdated: contentChanged(since: stored, purposes: purposes, workoutContext: workoutContext, calendar: calendar))
+            return
+        }
         guard !prepared.request.goals.isEmpty else {
             state = .noGoals
             isOutdated = false
