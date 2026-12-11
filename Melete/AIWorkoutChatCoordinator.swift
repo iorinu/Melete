@@ -862,40 +862,90 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .recentWorkoutsPermissionPending: "AIが直近の記録を求めています。送るか送らないかを選んでから、次の依頼をしてください。"
-        case .noRecentWorkoutsRequest: "直近の記録を求めている依頼はありません。新しく依頼してください。"
-        case .recentWorkoutsAlreadySent: "直近の記録を送りましたが、AIが対象を見つけられませんでした。何も保存していません。直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は、記録画面で編集してください。"
-        case .invalidQuestion: "AIからの質問を読み込めませんでした。何も保存していません。もう一度依頼してください。"
-        case .noPendingQuestion: "回答する質問がありません。新しく依頼してください。"
-        case .questionPending: "AIからの質問に回答していません。回答するか、キャンセルして会話を破棄してから新しく依頼してください。"
-        case .conversationLimitExceeded: "会話がこの機能の実装上の安全上限（暫定の値で、仕様ではありません）を超えたため続けられません。何も保存していません。新しく依頼し直してください。"
-        case .emptyMessage: "依頼の内容を入力してください。"
-        case .busy: "進行中の依頼があります。保存またはキャンセルしてから、もう一度依頼してください。"
-        case .cancelled: "依頼を取り消しました。何も保存していません。"
-        case .providerFailed: "AIとの通信に失敗しました。何も保存していません。もう一度依頼してください。"
-        case .service(.notSignedIn):
-            "ChatGPTにログインしていません。設定（⌘,）の「AI接続」からログインしてください。何も保存していません。"
-        case .service(.signInRequired):
-            "ChatGPTへの接続が無効になっています。設定（⌘,）の「AI接続」でログアウトしてから、ログインし直してください。何も保存していません。"
-        case .service(.usageLimitReached):
-            "ChatGPTの利用上限に達しました。ChatGPTの設定の「使用状況」（chatgpt.com/settings/usage）で確認してください。何も保存していません。"
-        case .service(.temporarilyUnavailable):
-            "ChatGPTが一時的に利用できません。時間をおいてから、もう一度依頼してください。何も保存していません。"
-        case .service(.notAvailableForAccount):
-            "このChatGPTアカウントでは、このアプリからChatGPTプランを利用できません。何も保存していません。"
-        case .service(.unsupportedRequest):
-            "選んだモデルまたは依頼の内容は、この接続では使えません。設定（⌘,）の「AI接続」で別のモデルを選んでください。何も保存していません。"
+        case .recentWorkoutsPermissionPending: L10n.string("chat.error.recentWorkoutsPermissionPending")
+        case .noRecentWorkoutsRequest: L10n.string("chat.error.noRecentWorkoutsRequest")
+        case .recentWorkoutsAlreadySent: L10n.format("chat.error.recentWorkoutsAlreadySent", AIWorkoutProposalLimits.recentWorkoutDays)
+        case .invalidQuestion: L10n.string("chat.error.invalidQuestion")
+        case .noPendingQuestion: L10n.string("chat.error.noPendingQuestion")
+        case .questionPending: L10n.string("chat.error.questionPending")
+        case .conversationLimitExceeded: L10n.string("chat.error.conversationLimitExceeded")
+        case .emptyMessage: L10n.string("chat.error.emptyMessage")
+        case .busy: L10n.string("chat.error.busy")
+        case .cancelled: L10n.string("chat.error.cancelled")
+        case .providerFailed: L10n.string("chat.error.providerFailed")
+        case .service(.notSignedIn): L10n.string("chat.error.service.notSignedIn")
+        case .service(.signInRequired): L10n.string("chat.error.service.signInRequired")
+        case .service(.usageLimitReached): L10n.string("chat.error.service.usageLimitReached")
+        case .service(.temporarilyUnavailable): L10n.string("chat.error.service.temporarilyUnavailable")
+        case .service(.notAvailableForAccount): L10n.string("chat.error.service.notAvailableForAccount")
+        case .service(.unsupportedRequest): L10n.string("chat.error.service.unsupportedRequest")
         case let .proposal(error): error.errorDescription
         case let .bodyWeight(error): error.errorDescription
-        case let .bodyWeightWriting(error): error.errorDescription
-        case let .storeLock(error): error.errorDescription
+        // These write failures need the operation context to avoid implying the wrong action.
+        // Callers displaying an approval failure use AIWorkoutChatErrorText below.
+        case .bodyWeightWriting(_), .storeLock(_): L10n.string("chat.error.unexpected")
         case let .goal(error): error.errorDescription
-        case let .goalWriting(error): error.errorDescription
-        case .goalsPermissionPending: "AIが目標の一覧を求めています。送るか送らないかを選んでから、次の依頼をしてください。"
-        case .noGoalsRequest: "目標の一覧を求めている依頼はありません。新しく依頼してください。"
-        case .goalsAlreadySent: "目標の一覧を送りましたが、AIが対象を見つけられませんでした。何も保存していません。目標の画面で編集してください。"
+        case .goalWriting(_): L10n.string("chat.error.unexpected")
+        case .goalsPermissionPending: L10n.string("chat.error.goalsPermissionPending")
+        case .noGoalsRequest: L10n.string("chat.error.noGoalsRequest")
+        case .goalsAlreadySent: L10n.string("chat.error.goalsAlreadySent")
         case let .request(error): error.errorDescription
-        case .unexpected: "依頼を処理できませんでした。何も保存していません。"
+        case .unexpected: L10n.string("chat.error.unexpected")
+        }
+    }
+}
+
+/// Approval errors are rendered with the operation that was actually requested. Known write
+/// errors reuse the Body Weight / Goals screen catalog; known non-write approval errors
+/// (.bodyWeight / .goal / .request) keep their own catalog text. Arbitrary underlying error text
+/// is never exposed here.
+enum AIWorkoutChatErrorText {
+    enum Operation {
+        case bodyWeightSave
+        case bodyWeightOverwrite
+        case bodyWeightDelete
+        case goalSave
+        case goalDelete
+    }
+
+    static func message(for error: AIWorkoutChatError, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        switch (error, operation) {
+        case let (.bodyWeightWriting(.alreadyRecorded(existing)), .bodyWeightSave),
+             let (.bodyWeightWriting(.alreadyRecorded(existing)), .bodyWeightOverwrite):
+            return localizer.format("weight.writeError.alreadyRecorded", MainView.displayDay(existing.day), "\(BodyWeightInput.formatted(existing.scaledValue))\(BodyWeightInput.unit)")
+        case let (.bodyWeightWriting(writeError), .bodyWeightSave):
+            return BodyWeightWritingErrorText.message(for: writeError, operation: .save, localizer: localizer)
+        case let (.bodyWeightWriting(writeError), .bodyWeightOverwrite):
+            return BodyWeightWritingErrorText.message(for: writeError, operation: .overwrite, localizer: localizer)
+        case let (.bodyWeightWriting(writeError), .bodyWeightDelete):
+            return BodyWeightWritingErrorText.message(for: writeError, operation: .delete, localizer: localizer)
+        case let (.storeLock(lockError), .bodyWeightSave):
+            return BodyWeightWritingErrorText.message(for: lockError, operation: .save, localizer: localizer)
+        case let (.storeLock(lockError), .bodyWeightOverwrite):
+            return BodyWeightWritingErrorText.message(for: lockError, operation: .overwrite, localizer: localizer)
+        case let (.storeLock(lockError), .bodyWeightDelete):
+            return BodyWeightWritingErrorText.message(for: lockError, operation: .delete, localizer: localizer)
+        case let (.goalWriting(writeError), .goalSave):
+            return GoalWritingErrorText.message(for: writeError, operation: .save, localizer: localizer)
+        case let (.goalWriting(writeError), .goalDelete):
+            return GoalWritingErrorText.message(for: writeError, operation: .delete, localizer: localizer)
+        case let (.storeLock(lockError), .goalSave):
+            return GoalWritingErrorText.message(for: lockError, operation: .save, localizer: localizer)
+        case let (.storeLock(lockError), .goalDelete):
+            return GoalWritingErrorText.message(for: lockError, operation: .delete, localizer: localizer)
+        // 書き込みの入口以外の承認の失敗（stale・notPendingなど）は、アプリが作った固定の文なので具体的な理由を出す。
+        // 体重の操作には体重のエラーだけ、目標の操作には目標のエラーだけを対応させ、別の種類を示す文は出さない
+        case let (.bodyWeight(bodyWeightError), .bodyWeightSave),
+             let (.bodyWeight(bodyWeightError), .bodyWeightOverwrite),
+             let (.bodyWeight(bodyWeightError), .bodyWeightDelete):
+            return bodyWeightError.errorDescription(localizer: localizer) ?? localizer.string("chat.error.unexpected")
+        case let (.goal(goalError), .goalSave), let (.goal(goalError), .goalDelete):
+            return goalError.errorDescription(localizer: localizer) ?? localizer.string("chat.error.unexpected")
+        // 保存先の不一致などの依頼の管理のエラーは、体重・目標どちらの操作でも同じ文になる
+        case let (.request(requestError), _):
+            return requestError.errorDescription(localizer: localizer) ?? localizer.string("chat.error.unexpected")
+        default:
+            return localizer.string("chat.error.unexpected")
         }
     }
 }

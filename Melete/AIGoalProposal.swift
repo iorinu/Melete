@@ -202,22 +202,26 @@ enum AIGoalError: LocalizedError, Equatable {
     case notPending
 
     var errorDescription: String? {
+        errorDescription(localizer: L10n.current)
+    }
+
+    func errorDescription(localizer: Localizer) -> String? {
         switch self {
-        case .unavailable: "目標のデータを開けていないため、目標の作成・修正・削除はできません。何も保存していません。"
-        case .unsavedContext: "目標に未保存の変更があります。目標の画面を開き直してから、もう一度依頼してください。"
-        case .unknownGoal: "対象の目標が見つかりませんでした。何も保存していません。もう一度依頼してください。"
-        case .kindChange: "目標の種類は変えられません。今の目標を削除してから、新しく作るよう依頼してください。何も保存していません。"
-        case .unknownExercise: "目標の種目が、登録済みの種目（アーカイブしていないもの）に当てはまりませんでした。何も保存していません。"
-        case .unknownMetric: "目標の項目が、種目の記録項目に当てはまりませんでした。何も保存していません。"
-        case .unitMismatch: "目標の単位が記録項目と一致しません。換算せずに保存を中止しました。"
-        case .invalidValue: "目標の値が正しくありません（種目の目標は0より大きい数値、体重は0より大きく1000未満で小数第2位まで）。何も保存していません。"
-        case .invalidDeadline: "目標の期限を読み取れませんでした。何も保存していません。"
-        case .pastDeadline: "期限は今日以降の日付にしてください。何も保存していません。"
-        case .invalidDirection: "体重の目標の方向（減らす・増やす）を読み取れませんでした。何も保存していません。"
-        case .invalidCount: "週の日数は1〜7日、継続の月数は1〜24か月で依頼してください。何も保存していません。"
-        case .noChange: "目標の内容が今と同じです。何も変更していません。"
-        case .stale: "確認した後に、対象の目標が別の場所で変更されています。何も保存していません。もう一度依頼してください。"
-        case .notPending: "この確認は終わっています。新しく依頼してください。"
+        case .unavailable: localizer.string("chat.error.goal.unavailable")
+        case .unsavedContext: localizer.string("chat.error.goal.unsavedContext")
+        case .unknownGoal: localizer.string("chat.error.goal.unknownGoal")
+        case .kindChange: localizer.string("chat.error.goal.kindChange")
+        case .unknownExercise: localizer.string("chat.error.goal.unknownExercise")
+        case .unknownMetric: localizer.string("chat.error.goal.unknownMetric")
+        case .unitMismatch: localizer.string("chat.error.goal.unitMismatch")
+        case .invalidValue: localizer.string("chat.error.goal.invalidValue")
+        case .invalidDeadline: localizer.string("chat.error.goal.invalidDeadline")
+        case .pastDeadline: localizer.string("chat.error.goal.pastDeadline")
+        case .invalidDirection: localizer.string("chat.error.goal.invalidDirection")
+        case .invalidCount: localizer.string("chat.error.goal.invalidCount")
+        case .noChange: localizer.string("chat.error.goal.noChange")
+        case .stale: localizer.string("chat.error.goal.stale")
+        case .notPending: localizer.string("chat.error.goal.notPending")
         }
     }
 }

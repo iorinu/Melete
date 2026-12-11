@@ -132,7 +132,7 @@ struct MeleteApp: App {
             isolatedStoreActive = false
             storeMode = .v1
             scratchProcessMarker = nil
-            startupError = error.localizedDescription
+            startupError = StartupErrorMessage.description(for: error, legacyDirectory: URL.applicationSupportDirectory)
             bodyWeightStore = .unavailable
             goalStore = .unavailable
         }
@@ -245,6 +245,18 @@ struct MeleteApp: App {
                                appLanguage: appLanguage)
                 .environment(\.locale, L10n.dateLocale)
         }
+    }
+}
+
+/// 起動表示の境界で、旧ストア移行の既知エラーだけを表示言語に変換する。
+/// それ以外のエラーは従来どおりLocalizedErrorの説明を使う。
+enum StartupErrorMessage {
+    static func description(for error: Error, legacyDirectory: URL) -> String {
+        guard case let LegacyStoreMigrationError.copyFailed(fileName) = error else {
+            return error.localizedDescription
+        }
+        let sourcePath = legacyDirectory.appendingPathComponent(fileName).path
+        return L10n.format("startup.error.legacyStoreMigrationFailed", sourcePath)
     }
 }
 

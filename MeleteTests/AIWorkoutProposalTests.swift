@@ -488,11 +488,21 @@ final class AIWorkoutProposalTests: XCTestCase {
             // IDは実装と同じくuuidString順に並ぶ
             let expected = AIWorkoutProposalError.catalogExerciseOverLimit(exerciseIDs: exerciseIDs.sorted { $0.uuidString < $1.uuidString }, items: items)
             XCTAssertEqual(error as? AIWorkoutProposalError, expected, "\(error)", file: file, line: line)
-            // メッセージには件数と超えた上限の値だけが入り、超えていない上限の説明は入らない
-            let message = (error as? AIWorkoutProposalError)?.errorDescription ?? ""
-            XCTAssertTrue(message.contains("\(exerciseIDs.count)件"), message, file: file, line: line)
-            XCTAssertEqual(message.contains("\(AIWorkoutProposalLimits.maxValuesPerSet)個を超える"), items.contains(.valuesPerSet), message, file: file, line: line)
-            XCTAssertEqual(message.contains("\(AIWorkoutProposalLimits.maxUnitBytes)バイトを超える"), items.contains(.unitLength), message, file: file, line: line)
+            // メッセージには件数と超えた上限の値だけが入り、超えていない上限の説明は入らない。
+            // 単体テストの起動では表示言語が英語になるため、日英それぞれ言語を明示して確かめる
+            let proposalError = error as? AIWorkoutProposalError
+            let japanese = proposalError?.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)) ?? ""
+            XCTAssertTrue(japanese.contains("\(exerciseIDs.count)件"), japanese, file: file, line: line)
+            XCTAssertEqual(japanese.contains("\(AIWorkoutProposalLimits.maxValuesPerSet)個を超える"), items.contains(.valuesPerSet), japanese, file: file, line: line)
+            XCTAssertEqual(japanese.contains("\(AIWorkoutProposalLimits.maxUnitBytes)バイトを超える"), items.contains(.unitLength), japanese, file: file, line: line)
+            let english = proposalError?.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)) ?? ""
+            XCTAssertTrue(english.hasPrefix("\(exerciseIDs.count) registered exercise"), english, file: file, line: line)
+            XCTAssertEqual(english.contains("more than \(AIWorkoutProposalLimits.maxValuesPerSet) active metrics"), items.contains(.valuesPerSet), english, file: file, line: line)
+            XCTAssertEqual(english.contains("longer than \(AIWorkoutProposalLimits.maxUnitBytes) bytes in UTF-8"), items.contains(.unitLength), english, file: file, line: line)
+            // 種目のIDは文に入れない
+            for id in exerciseIDs {
+                XCTAssertFalse(japanese.contains(id.uuidString) || english.contains(id.uuidString), file: file, line: line)
+            }
         }
         XCTAssertNil(catalog, file: file, line: line)
         XCTAssertFalse(fixture.context.hasChanges, file: file, line: line)
@@ -1555,5 +1565,313 @@ final class AIWorkoutProposalTests: XCTestCase {
         XCTAssertEqual(coordinator.status(of: request.id), .saved(workoutID: workout.id))
         XCTAssertEqual(try workoutCount(fixture), 1)
         XCTAssertFalse(fixture.context.hasChanges)
+    }
+
+    func testCoordinatorErrorDescriptionsAreLocalizedWithoutSyntheticIdentifiers() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let syntheticID = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
+        let expected: [(AIWorkoutProposalCoordinatorError, String, String, String)] = [
+            (.unknownRequest, "workoutProposal.error.unknownRequest", "This request could not be found. Please try again.", "この依頼は見つかりませんでした。もう一度依頼してください。"),
+            (.conflictingResponse, "workoutProposal.error.conflictingResponse", "A different workout proposal was received for this request, so it was not loaded. Please try again.", "同じ依頼に対して異なる記録候補を受け取ったため、読み込みませんでした。もう一度依頼してください。"),
+            (.alreadySaved(workoutID: syntheticID), "workoutProposal.error.alreadySaved", "The workout for this request has already been saved.", "この依頼の記録は保存済みです。"),
+            (.cancelled, "workoutProposal.error.cancelled", "This request has been cancelled.", "この依頼はキャンセルされています。"),
+            (.noReview, "workoutProposal.error.noReview", "There is no workout proposal to review yet.", "確認する記録候補がまだありません。"),
+            (.storeMismatch, "workoutProposal.error.storeMismatch", "The request was started with a different data store, so the operation was stopped. Please try again.", "依頼を始めたときとは別の保存先が指定されたため、処理を中止しました。もう一度依頼してください。")
+        ]
+
+        XCTAssertEqual(expected.count, 6)
+        for (error, key, en, ja) in expected {
+            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
+            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+            XCTAssertEqual(error.errorDescription(localizer: english), en, "en: \(key)")
+            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, "ja: \(key)")
+            XCTAssertFalse(error.errorDescription(localizer: english)?.contains(syntheticID.uuidString) ?? true, "synthetic ID must not appear")
+            XCTAssertFalse(error.errorDescription(localizer: japanese)?.contains(syntheticID.uuidString) ?? true, "synthetic ID must not appear")
+        }
+    }
+
+    // MARK: - 記録候補・確認のエラー文の日英（AI運動候補の画面に出る文）
+
+    // caseの名前。switchを網羅させているので、caseを追加するとここがコンパイルエラーになり、下の期待値の追加漏れに気づける
+    private static func caseName(_ error: AIWorkoutProposalError) -> String {
+        switch error {
+        case .unsavedContext: "unsavedContext"
+        case .malformed: "malformed"
+        case .unsupportedKind: "unsupportedKind"
+        case .invalidDay: "invalidDay"
+        case .futureDay: "futureDay"
+        case .emptyEntries: "emptyEntries"
+        case .duplicateExercise: "duplicateExercise"
+        case .unknownExercise: "unknownExercise"
+        case .staleDefinition: "staleDefinition"
+        case .emptySets: "emptySets"
+        case .unknownMetric: "unknownMetric"
+        case .duplicateMetric: "duplicateMetric"
+        case .unitMismatch: "unitMismatch"
+        case .invalidValue: "invalidValue"
+        case .missingRequiredValue: "missingRequiredValue"
+        case .newExerciseMismatch: "newExerciseMismatch"
+        case .invalidNewExercise: "invalidNewExercise"
+        case .newExerciseNameExists: "newExerciseNameExists"
+        case .limitExceeded: "limitExceeded"
+        case .catalogExerciseOverLimit: "catalogExerciseOverLimit"
+        case .catalogDefinitionInconsistent: "catalogDefinitionInconsistent"
+        case .unknownWorkout: "unknownWorkout"
+        case .staleRecord: "staleRecord"
+        case .unknownRecordTarget: "unknownRecordTarget"
+        case .duplicateValueChange: "duplicateValueChange"
+        case .emptyChange: "emptyChange"
+        case .exerciseUnavailableForAddition: "exerciseUnavailableForAddition"
+        }
+    }
+
+    private static func caseName(_ item: AIWorkoutProposalLimits.Item) -> String {
+        switch item {
+        case .responseSize: "responseSize"
+        case .entries: "entries"
+        case .setsPerEntry: "setsPerEntry"
+        case .valuesPerSet: "valuesPerSet"
+        case .totalValues: "totalValues"
+        case .valueLength: "valueLength"
+        case .unitLength: "unitLength"
+        case .nameLength: "nameLength"
+        case .newExerciseMetrics: "newExerciseMetrics"
+        }
+    }
+
+    private static func caseName(_ error: AIWorkoutProposalReviewError) -> String {
+        switch error {
+        case .notEditable: "notEditable"
+        case .unknownField: "unknownField"
+        case .inProgress: "inProgress"
+        case .alreadySaved: "alreadySaved"
+        case .cancelled: "cancelled"
+        case .storeMismatch: "storeMismatch"
+        case .unsupportedOperation: "unsupportedOperation"
+        }
+    }
+
+    // 文に入っている数字（14日・16個・64バイト）は、期待値に直接書いている。上限の値が変わったら期待値も見直す
+    func testLimitValuesUsedInMessagesAreUnchanged() {
+        XCTAssertEqual(AIWorkoutProposalLimits.recentWorkoutDays, 14)
+        XCTAssertEqual(AIWorkoutProposalLimits.maxValuesPerSet, 16)
+        XCTAssertEqual(AIWorkoutProposalLimits.maxUnitBytes, 64)
+    }
+
+    // すべてのcase（関連値のあるcaseは関連値ごと）について、日英それぞれ独立に書いた期待値と一致することを確かめる
+    func testProposalErrorDescriptionsAreLocalizedForEveryCase() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let expected: [(AIWorkoutProposalError, String, String)] = [
+            (.unsavedContext, "There are unsaved changes. Save them first, then try again.", "未保存の変更があります。先に保存してからやり直してください。"),
+            (.malformed, "The AI's workout proposal couldn't be read.", "AIの記録候補を読み取れませんでした。"),
+            (.unsupportedKind, "This type of operation isn't supported.", "この種類の操作には対応していません。"),
+            (.invalidDay, "The workout date couldn't be read.", "実施日を読み取れませんでした。"),
+            (.futureDay, "Workouts can't be recorded for a future date.", "未来の日付は記録できません。"),
+            (.emptyEntries, "No exercises to record are included.", "記録する種目が含まれていません。"),
+            (.duplicateExercise, "The same exercise appears more than once.", "同じ種目が重複しています。"),
+            (.unknownExercise, "It didn't match any registered exercise.", "登録済みの種目に当てはまりませんでした。"),
+            (.staleDefinition, "An exercise or metric has changed. Please try again.", "種目または記録項目が変更されています。もう一度依頼してください。"),
+            (.emptySets, "No sets are included.", "セットが含まれていません。"),
+            (.unknownMetric, "It includes a metric that the exercise doesn't have.", "種目にない記録項目が含まれています。"),
+            (.duplicateMetric, "The same metric appears more than once in a single set.", "同じ記録項目が1つのセットに重複しています。"),
+            (.unitMismatch, "The unit doesn't match the metric. No conversion was made and saving was stopped.", "単位が記録項目と一致しません。換算せずに保存を中止しました。"),
+            (.invalidValue, "It includes a value that isn't a valid number of 0 or more.", "0以上の有効な数値ではない値が含まれています。"),
+            (.missingRequiredValue, "A value for a required metric is missing.", "必須の記録項目の値が足りません。"),
+            (.newExerciseMismatch, "The new exercise doesn't match how it's used in the workout. Please try again.", "新しい種目の指定が記録と対応していません。もう一度依頼してください。"),
+            (.invalidNewExercise, "The new exercise's name, metrics, or units couldn't be read (for example, a blank field or duplicate metric names). Please try again.",
+             "新しい種目の名前・記録項目・単位を読み取れませんでした（空欄や項目名の重複など）。もう一度依頼してください。"),
+            (.newExerciseNameExists, "An exercise with the same name already exists (including archived exercises). Use the registered exercise, or check it on the Exercises screen.",
+             "同じ名前の種目がすでにあります（アーカイブ済みを含む）。登録済みの種目を使うか、種目の画面で確認してください。"),
+            (.catalogDefinitionInconsistent, "An exercise or metric was changed elsewhere, so the exercise list to send to the AI couldn't be created. Reopen the screen and try again.",
+             "種目または記録項目が別の場所で変更されたため、AIに送る種目一覧を作れませんでした。画面を開き直してからやり直してください。"),
+            (.unknownWorkout, "No matching workout was found in the records from the last 14 days. Edit older records on the Records screen.",
+             "直近14日の記録に、当てはまる運動記録が見つかりませんでした。それより前の記録は、記録画面で編集してください。"),
+            (.staleRecord, "The target workout was changed or deleted elsewhere. Please try again.", "対象の運動記録が別の場所で変更されたか、削除されています。もう一度依頼してください。"),
+            (.unknownRecordTarget, "The specified set, exercise record, or value wasn't found in the target workout. Please try again.",
+             "対象の運動記録に、指定されたセット・種目記録・値が見つかりませんでした。もう一度依頼してください。"),
+            (.duplicateValueChange, "The same value is changed more than once. Please try again.", "同じ値の修正が重複しています。もう一度依頼してください。"),
+            (.emptyChange, "No changes are included.", "変更する内容が含まれていません。"),
+            (.exerciseUnavailableForAddition, "Sets can't be added to archived exercises or to exercises without active metrics.",
+             "アーカイブ済みの種目や、有効な記録項目がない種目にはセットを追加できません。"),
+        ]
+        // 関連値のあるcase（limitExceeded・catalogExerciseOverLimit）は下の別のテストで関連値ごとに確かめる
+        let covered = Set(expected.map { Self.caseName($0.0) }).union(["limitExceeded", "catalogExerciseOverLimit"])
+        XCTAssertEqual(covered.count, 27, "AIWorkoutProposalError のすべてのcaseを確かめること")
+        XCTAssertEqual(expected.count, 25)
+        for (error, en, ja) in expected {
+            XCTAssertEqual(error.errorDescription(localizer: english), en, Self.caseName(error))
+            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, Self.caseName(error))
+        }
+    }
+
+    func testLimitExceededMessageNamesEveryItemInBothLanguages() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let items: [(AIWorkoutProposalLimits.Item, String, String)] = [
+            (.responseSize, "response size", "応答の大きさ"),
+            (.entries, "number of exercises", "種目の数"),
+            (.setsPerEntry, "number of sets per exercise", "1種目あたりのセット数"),
+            (.valuesPerSet, "number of values per set", "1セットあたりの値の数"),
+            (.totalValues, "total number of values", "値の総数"),
+            (.valueLength, "value length", "値の長さ"),
+            (.unitLength, "unit length", "単位の長さ"),
+            (.nameLength, "name length", "名前の長さ"),
+            (.newExerciseMetrics, "number of metrics for the new exercise", "新しい種目の記録項目の数"),
+        ]
+        XCTAssertEqual(Set(items.map { Self.caseName($0.0) }).count, 9, "Item のすべてのcaseを確かめること")
+        for (item, enLabel, jaLabel) in items {
+            XCTAssertEqual(item.label(localizer: english), enLabel)
+            XCTAssertEqual(item.label(localizer: japanese), jaLabel)
+            let error = AIWorkoutProposalError.limitExceeded(item)
+            XCTAssertEqual(error.errorDescription(localizer: english),
+                           "The \(enLabel) in the AI's workout proposal exceeded this feature's implementation safety limit (not a limit on how much you can record), so it was not loaded. Split the request and try again.")
+            XCTAssertEqual(error.errorDescription(localizer: japanese),
+                           "AIの記録候補の\(jaLabel)が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。")
+        }
+    }
+
+    // 件数（1件・複数件）と、超えた上限の組み合わせごとに全文を確かめる。種目IDは文に入れない
+    func testCatalogOverLimitMessageUsesCountAndReasonsInBothLanguages() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let one = [UUID(uuidString: "11111111-2222-3333-4444-555555555555")!]
+        let two = one + [UUID(uuidString: "66666666-7777-8888-9999-AAAAAAAAAAAA")!]
+        let enAction = "Sending without some exercises could make the AI mistake them for unregistered exercises, so sending was stopped. Review the metrics or units of those exercises."
+        let jaAction = "一部の種目を除いて送ると未登録の種目と誤認されるおそれがあるため、送信を中止しました。該当する種目の記録項目または単位を見直してください。"
+        let cases: [([UUID], Set<AIWorkoutProposalLimits.Item>, String, String)] = [
+            (one, [.valuesPerSet],
+             "1 registered exercise exceeds an implementation safety limit (not a metric specification) for exercise definitions sent to the AI (more than 16 active metrics). ",
+             "登録済みの種目のうち1件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています（有効な記録項目が16個を超える）。"),
+            (one, [.unitLength],
+             "1 registered exercise exceeds an implementation safety limit (not a metric specification) for exercise definitions sent to the AI (a unit longer than 64 bytes in UTF-8). ",
+             "登録済みの種目のうち1件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています（単位がUTF-8で64バイトを超える）。"),
+            (two, [.unitLength, .valuesPerSet],
+             "2 registered exercises exceed an implementation safety limit (not a metric specification) for exercise definitions sent to the AI (more than 16 active metrics; a unit longer than 64 bytes in UTF-8). ",
+             "登録済みの種目のうち2件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています（有効な記録項目が16個を超える、単位がUTF-8で64バイトを超える）。"),
+        ]
+        for (ids, items, enHead, jaHead) in cases {
+            let error = AIWorkoutProposalError.catalogExerciseOverLimit(exerciseIDs: ids, items: items)
+            let en = error.errorDescription(localizer: english)
+            let ja = error.errorDescription(localizer: japanese)
+            XCTAssertEqual(en, enHead + enAction)
+            XCTAssertEqual(ja, jaHead + jaAction)
+            for id in ids {
+                XCTAssertFalse(en.contains(id.uuidString) || ja.contains(id.uuidString))
+            }
+        }
+    }
+
+    // 複数形と引数の型（%lld に Int を渡す）を、実際のcatalogから取り出して確かめる。
+    // 実際の文では日数は14のままなので、1（英語の単数）もここで確かめる
+    func testPluralEntriesResolveFromTheRealCatalog() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let keys = ["workoutProposal.proposalError.unknownWorkout", "workoutProposal.proposalError.catalogOverLimit.summary",
+                    "workoutProposal.proposalError.catalogOverLimit.reason.valuesPerSet",
+                    "workoutProposal.proposalError.catalogOverLimit.reason.unitLength"]
+        for key in keys {
+            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
+            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+        }
+        XCTAssertEqual(english.format("workoutProposal.proposalError.unknownWorkout", 1),
+                       "No matching workout was found in the records from the last 1 day. Edit older records on the Records screen.")
+        XCTAssertEqual(english.format("workoutProposal.proposalError.unknownWorkout", 14),
+                       "No matching workout was found in the records from the last 14 days. Edit older records on the Records screen.")
+        XCTAssertEqual(japanese.format("workoutProposal.proposalError.unknownWorkout", 1),
+                       "直近1日の記録に、当てはまる運動記録が見つかりませんでした。それより前の記録は、記録画面で編集してください。")
+        XCTAssertEqual(english.format("workoutProposal.proposalError.catalogOverLimit.summary", 1),
+                       "1 registered exercise exceeds an implementation safety limit (not a metric specification) for exercise definitions sent to the AI")
+        XCTAssertEqual(english.format("workoutProposal.proposalError.catalogOverLimit.summary", 3),
+                       "3 registered exercises exceed an implementation safety limit (not a metric specification) for exercise definitions sent to the AI")
+        XCTAssertEqual(japanese.format("workoutProposal.proposalError.catalogOverLimit.summary", 3),
+                       "登録済みの種目のうち3件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています")
+    }
+
+    func testReviewErrorDescriptionsAreLocalizedForEveryCase() {
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let expected: [(AIWorkoutProposalReviewError, String, String, String)] = [
+            (.notEditable, "workoutProposal.reviewError.notEditable", "This proposal can't be changed because it is no longer under review.", "この候補は確認中ではないため変更できません。"),
+            (.unknownField, "workoutProposal.reviewError.unknownField", "The field you tried to edit isn't in this proposal.", "修正しようとした項目が候補にありません。"),
+            (.inProgress, "workoutProposal.reviewError.inProgress", "Saving is in progress.", "保存処理中です。"),
+            (.alreadySaved, "workoutProposal.reviewError.alreadySaved", "This proposal has already been saved.", "この候補は保存済みです。"),
+            (.cancelled, "workoutProposal.reviewError.cancelled", "This proposal has been cancelled.", "この候補はキャンセルされています。"),
+            (.storeMismatch, "workoutProposal.reviewError.storeMismatch", "A different data store was specified than when the review started, so saving was stopped.",
+             "確認を始めたときとは別の保存先が指定されたため、保存を中止しました。"),
+            (.unsupportedOperation, "workoutProposal.reviewError.unsupportedOperation", "This proposal can't be saved this way.", "この候補はこの方法では保存できません。"),
+        ]
+        XCTAssertEqual(Set(expected.map { Self.caseName($0.0) }).count, 7, "AIWorkoutProposalReviewError のすべてのcaseを確かめること")
+        for (error, key, en, ja) in expected {
+            XCTAssertTrue(english.hasTranslation(key), "en: \(key)")
+            XCTAssertTrue(japanese.hasTranslation(key), "ja: \(key)")
+            XCTAssertEqual(error.errorDescription(localizer: english), en, key)
+            XCTAssertEqual(error.errorDescription(localizer: japanese), ja, key)
+        }
+    }
+
+    // 実際の検証の経路で出たエラーの文。チャット画面は AIWorkoutChatError.proposal を通して、起動時の表示言語の文を出す
+    func testRealValidationFailuresProduceLocalizedMessages() throws {
+        let fixture = try makeFixture()
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        let id = fixture.exercise.id.uuidString
+
+        // 未来の日付（実施日は検証時の「今」より後）
+        let futureRequest = try CoordinatedRequest(in: fixture.context)
+        let futureData = try proposalData(day: "2026-01-16", entries: [["exerciseID": id, "sets": standardSets(fixture)]])
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
+        var futureError: AIWorkoutProposalError?
+        XCTAssertThrowsError(try futureRequest.review(AIWorkoutProposal.decode(from: futureData), in: fixture.context, calendar: calendar, now: now)) {
+            futureError = $0 as? AIWorkoutProposalError
+        }
+        XCTAssertEqual(futureError, .futureDay)
+        XCTAssertEqual(futureError?.errorDescription(localizer: english), "Workouts can't be recorded for a future date.")
+        XCTAssertEqual(futureError?.errorDescription(localizer: japanese), "未来の日付は記録できません。")
+
+        // 1種目あたりのセット数の上限超過（読み込みの段階で止まる）
+        var limitError: AIWorkoutProposalError?
+        XCTAssertThrowsError(try AIWorkoutProposal.decode(from: proposalData(entries: [["exerciseID": id, "sets": standardSets(fixture, count: AIWorkoutProposalLimits.maxSetsPerEntry + 1)]]))) {
+            limitError = $0 as? AIWorkoutProposalError
+        }
+        XCTAssertEqual(limitError, .limitExceeded(.setsPerEntry))
+        XCTAssertEqual(limitError?.errorDescription(localizer: japanese),
+                       "AIの記録候補の1種目あたりのセット数が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。")
+        XCTAssertEqual(limitError?.errorDescription(localizer: english),
+                       "The number of sets per exercise in the AI's workout proposal exceeded this feature's implementation safety limit (not a limit on how much you can record), so it was not loaded. Split the request and try again.")
+
+        // チャット画面のエラー表示は、この型の文をそのまま使う（起動時の表示言語）
+        for error in [futureError, limitError].compactMap({ $0 }) {
+            XCTAssertEqual(AIWorkoutChatError.proposal(error).errorDescription, error.errorDescription(localizer: L10n.current))
+        }
+        XCTAssertEqual(futureRequest.status, .awaitingResponse)
+        XCTAssertEqual(try workoutCount(fixture), 0)
+    }
+
+    // 保存処理中の再承認・取消で出る確認のエラーを、実際の承認の経路で日英それぞれ確かめる
+    func testReentrantReviewErrorsDuringSaveAreLocalized() throws {
+        let fixture = try makeFixture()
+        let (request, review) = try makeReview(fixture)
+        var approveError: Error?
+        var cancelError: Error?
+
+        try request.approve(in: fixture.context) { context in
+            XCTAssertEqual(review.state, .saving)
+            XCTAssertThrowsError(try request.approve(in: context)) { approveError = $0 }
+            XCTAssertThrowsError(try review.cancel()) { cancelError = $0 }
+            try context.save()
+        }
+
+        let inProgress = try XCTUnwrap(approveError as? AIWorkoutProposalReviewError)
+        let notEditable = try XCTUnwrap(cancelError as? AIWorkoutProposalReviewError)
+        XCTAssertEqual(inProgress, .inProgress)
+        XCTAssertEqual(notEditable, .notEditable)
+        XCTAssertEqual(inProgress.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)), "Saving is in progress.")
+        XCTAssertEqual(inProgress.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "保存処理中です。")
+        XCTAssertEqual(notEditable.errorDescription(localizer: Localizer(language: .english, showsMissingKeys: true)),
+                       "This proposal can't be changed because it is no longer under review.")
+        XCTAssertEqual(notEditable.errorDescription(localizer: Localizer(language: .japanese, showsMissingKeys: true)), "この候補は確認中ではないため変更できません。")
+        XCTAssertEqual(try workoutCount(fixture), 1)
     }
 }

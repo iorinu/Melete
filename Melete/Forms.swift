@@ -115,7 +115,7 @@ struct ExerciseNameEditForm: View {
                 Button(L10n.string("common.cancel")) { dismiss() }
                 Button(L10n.string("common.save")) {
                     guard let cleaned = ExerciseNameEditing.validatedName(name) else {
-                        validationError = ExerciseNameEditError.emptyName.localizedDescription
+                        validationError = ExerciseManagementErrorText.message(for: ExerciseNameEditError.emptyName, operation: .renameExercise)
                         return
                     }
                     guard let error = onSave(cleaned) else { dismiss(); return }
@@ -290,20 +290,20 @@ enum WorkoutSetDraftEditing {
             let currentMetrics = currentSnapshots.sorted(by: WorkoutEntryDraft.metricSnapshotOrder)
             guard entry.exercise.id == entry.exerciseID, entry.exercise.name == entry.exerciseName,
                   !entry.exerciseWasArchived, !entry.exercise.isArchived, currentMetrics == metrics else {
-                return .failure(WorkoutSetDraftValidationError(message: "\(entry.exerciseName)または記録項目が変更されています。入力内容はこの画面を開いている間は保持されますが、画面を閉じると消去されます。画面を開き直す前に数値を記録してください。"))
+                return .failure(WorkoutSetDraftValidationError(reason: .exerciseOrMetricsChanged(exerciseName: entry.exerciseName)))
             }
             guard !metrics.isEmpty else {
-                return .failure(WorkoutSetDraftValidationError(message: "\(entry.exerciseName)は有効な記録項目がないため、セットを保存できません。項目を復帰してから再度お試しください。"))
+                return .failure(WorkoutSetDraftValidationError(reason: .noActiveMetrics(exerciseName: entry.exerciseName)))
             }
             for (index, set) in entry.sets.enumerated() {
                 for metric in metrics {
                     let raw = set.values[metric.id] ?? ""
                     let value = raw.isEmpty ? nil : MetricInput.parse(raw, allowsDecimal: metric.allowsDecimal)
                     if !raw.isEmpty && value == nil {
-                        return .failure(WorkoutSetDraftValidationError(message: "\(entry.exerciseName)・セット\(index + 1)の「\(metric.name)」は0以上の有効な数値を入力してください。"))
+                        return .failure(WorkoutSetDraftValidationError(reason: .invalidNumber(exerciseName: entry.exerciseName, setNumber: index + 1, metricName: metric.name)))
                     }
                     if metric.isRequired && value == nil {
-                        return .failure(WorkoutSetDraftValidationError(message: "\(entry.exerciseName)・セット\(index + 1)の「\(metric.name)」は必須です。"))
+                        return .failure(WorkoutSetDraftValidationError(reason: .requiredValueMissing(exerciseName: entry.exerciseName, setNumber: index + 1, metricName: metric.name)))
                     }
                 }
             }
@@ -323,8 +323,38 @@ enum WorkoutSetDraftEditing {
     }
 }
 
-struct WorkoutSetDraftValidationError: Error {
-    let message: String
+// 入力の検証で見つかった問題。種類と値（種目名・セット番号・項目名）だけを持ち、表示文は表示するときに表示言語で作る。
+// 種目名・項目名は利用者が付けた名前なので翻訳しない
+struct WorkoutSetDraftValidationError: Error, Equatable {
+    enum Reason: Equatable {
+        // 種目・記録項目が画面を開いた後に変わった（入力は画面を閉じると消える）
+        case exerciseOrMetricsChanged(exerciseName: String)
+        // 有効な記録項目が1つもない
+        case noActiveMetrics(exerciseName: String)
+        // 0以上の数値として読めない値（setNumberは1から数える）
+        case invalidNumber(exerciseName: String, setNumber: Int, metricName: String)
+        // 必須の項目が空
+        case requiredValueMissing(exerciseName: String, setNumber: Int, metricName: String)
+    }
+
+    let reason: Reason
+
+    // 画面に出す文。起動時に決めた表示言語を使う
+    var message: String { message(localizer: L10n.current) }
+
+    // テストで言語を固定できるよう、Localizerを受け取る版
+    func message(localizer: Localizer) -> String {
+        switch reason {
+        case let .exerciseOrMetricsChanged(exerciseName):
+            localizer.format("form.workout.validation.exerciseChanged", exerciseName)
+        case let .noActiveMetrics(exerciseName):
+            localizer.format("form.workout.validation.noActiveMetrics", exerciseName)
+        case let .invalidNumber(exerciseName, setNumber, metricName):
+            localizer.format("form.workout.validation.invalidNumber", exerciseName, setNumber, metricName)
+        case let .requiredValueMissing(exerciseName, setNumber, metricName):
+            localizer.format("form.workout.validation.required", exerciseName, setNumber, metricName)
+        }
+    }
 }
 
 struct WorkoutForm: View {
@@ -448,7 +478,7 @@ struct WorkoutForm: View {
               let exercise = exercises.first(where: { $0.id == selectedExerciseID }),
               !entries.contains(where: { $0.exercise.id == exercise.id }) else { return }
         do { entries.append(try makeEntryDraft(exercise)); validationError = nil }
-        catch { validationError = error.localizedDescription; return }
+        catch { validationError = WorkoutCreationErrorText.message(for: error, operation: .addEntry); return }
         self.selectedExerciseID = exercises.first(where: { candidate in !entries.contains(where: { $0.exercise.id == candidate.id }) })?.id
     }
 
@@ -482,6 +512,195 @@ struct WorkoutForm: View {
 
 }
 
+enum WorkoutCreationErrorText {
+    enum Operation {
+        case saveWorkout
+        case addEntry
+    }
+
+    static func message(for error: Error, operation: Operation = .saveWorkout, localizer: Localizer = L10n.current) -> String {
+        switch operation {
+        case .saveWorkout:
+            return saveWorkoutMessage(for: error, localizer: localizer)
+        case .addEntry:
+            // Draftの準備は保存を行わない。原因や未知の生エラーは表示せず、既存入力が維持されることを伝える。
+            return localizer.string("form.workout.addEntryError")
+        }
+    }
+
+    private static func saveWorkoutMessage(for error: Error, localizer: Localizer) -> String {
+        let key: String
+        switch error {
+        case let error as WorkoutCreationV1Error:
+            switch error {
+            case .unsavedContext: key = "form.workout.createError.unsavedContext"
+            case .invalidEntries: key = "form.workout.createError.invalidEntries"
+            case .staleDefinition: key = "form.workout.createError.staleDefinition"
+            case .duplicateExerciseName: key = "form.workout.createError.duplicateExerciseName"
+            }
+        case let error as WorkoutCreationV2Error:
+            switch error {
+            case .unsavedContext: key = "form.workout.createError.unsavedContext"
+            case .invalidEntries: key = "form.workout.createError.invalidEntries"
+            case .missingReference: key = "form.workout.createError.missingReference"
+            case .ambiguousMetric: key = "form.workout.createError.ambiguousMetric"
+            }
+        case let error as StoreWriteLockError:
+            switch error {
+            case .busy: key = "form.workout.createError.lockBusy"
+            case .unavailable: key = "form.workout.createError.lockUnavailable"
+            }
+        case let error as MetricValueRevisionLinkingError:
+            switch error {
+            case .missingEntity, .metricMismatch, .valueAlreadyLinked: key = "form.workout.createError.revisionLink"
+            case .duplicateRevision: key = "form.workout.createError.duplicateRevision"
+            case .snapshotMismatch: key = "form.workout.createError.snapshotMismatch"
+            }
+        default: key = "form.workout.createError.unexpected"
+        }
+        return localizer.string(key)
+    }
+}
+
+// 運動記録の編集（日付・数値・追加セットの保存）、セットの追加、セット・種目記録・運動全体の削除に失敗したときに画面へ出す文。
+// Models.swift の各エラーの errorDescription はAIの承認の流れなどでも使われ得るため変えず、この画面の表示だけを型ごとに翻訳する。
+// 文は「理由」＋「何をしていないか（操作ごと）」＋「次にすること」で組み立てる。種目名・項目名は利用者の値なので翻訳しない
+enum WorkoutRecordErrorText {
+    enum Operation: Equatable {
+        // 編集画面の保存（日付・数値・追加セット）
+        case saveEdits
+        // 「セットを追加」で入力欄を用意する（保存はしない）
+        case addSet(hasUnsavedInput: Bool)
+        // セット削除の確認を開く（まだ削除しない）
+        case prepareSetDeletion(hasUnsavedInput: Bool)
+        case deleteSet
+        // 種目記録削除の確認を開く（まだ削除しない）
+        case prepareRecordDeletion(hasUnsavedInput: Bool)
+        case deleteRecord
+        // 履歴の削除ボタンで運動全体の削除確認を開く（まだ削除しない）
+        case prepareWorkoutDeletion
+        case deleteWorkout
+
+        // 編集画面に保存していない入力（日付・数値・追加セット）があるか
+        var hasUnsavedInput: Bool {
+            switch self {
+            case .saveEdits: true
+            case let .addSet(hasUnsavedInput), let .prepareSetDeletion(hasUnsavedInput), let .prepareRecordDeletion(hasUnsavedInput): hasUnsavedInput
+            // セット・種目記録の削除は、編集画面に未保存の入力が無いことを確かめてから実行する。履歴の画面には入力欄が無い
+            case .deleteSet, .deleteRecord, .prepareWorkoutDeletion, .deleteWorkout: false
+            }
+        }
+
+        // 履歴の画面からの運動全体の削除か（編集画面からの操作と、次にすることの案内を分ける）
+        var isFromHistory: Bool {
+            switch self {
+            case .prepareWorkoutDeletion, .deleteWorkout: true
+            default: false
+            }
+        }
+    }
+
+    /// 既知のエラーは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        let outcome = outcome(operation, localizer: localizer)
+        switch error {
+        case let error as WorkoutValueEditError:
+            return message(for: error, outcome: outcome, operation: operation, localizer: localizer)
+        case let error as WorkoutValueEditingV2Error:
+            switch error {
+            case .workoutContextMismatch: return reopenMessage("workoutRecord.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        // V2の保存・セットの追加は、未保存の変更を WorkoutCreationV2Error で拒否する。ほかのcaseは新規作成側なので従来どおりの表示にする
+        case WorkoutCreationV2Error.unsavedContext:
+            return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+        // セット・種目記録・運動全体の削除はどれも WorkoutSetDeletionError を投げる（種目記録の削除専用のエラー型は無い）
+        case let error as WorkoutSetDeletionError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .changed:
+                let key = operation.isFromHistory ? "workoutRecord.error.deletion.changed.history" : "workoutRecord.error.deletion.changed"
+                return reopenMessage(key, outcome, operation, localizer: localizer)
+            }
+        case let error as WorkoutDeletionError:
+            switch error {
+            case .notFound: return localizer.format("workoutRecord.error.deletion.notFound", outcome)
+            }
+        // V2で追加セットの値を項目の改定に結び付けるときのエラー
+        case let error as MetricValueRevisionLinkingError:
+            let key = switch error {
+            case .missingEntity: "workoutRecord.error.revisionLink.missingEntity"
+            case .metricMismatch: "workoutRecord.error.revisionLink.metricMismatch"
+            case .valueAlreadyLinked: "workoutRecord.error.revisionLink.valueAlreadyLinked"
+            case .duplicateRevision: "main.metrics.error.duplicateRevision"
+            case .snapshotMismatch: "main.metrics.error.snapshotMismatch"
+            }
+            return reopenMessage(key, outcome, operation, localizer: localizer)
+        // ロックを取れないときは照合・保存・削除の前に止まるため、何もしていないことと次にすることを伝える
+        case let error as StoreWriteLockError:
+            switch error {
+            case .busy: return localizer.format("main.exercises.error.storeBusy", outcome)
+            case .unavailable: return localizer.format("main.exercises.error.storeUnavailable", outcome)
+            }
+        default:
+            return error.localizedDescription
+        }
+    }
+
+    /// 編集画面を開いた時点で保存済みの運動日が不正なときの案内（まだ何も操作していないので、保存の失敗とは書かない）
+    static func invalidStoredDayNotice(localizer: Localizer = L10n.current) -> String {
+        localizer.string("workoutRecord.notice.invalidStoredDay")
+    }
+
+    private static func message(for error: WorkoutValueEditError, outcome: String, operation: Operation, localizer: Localizer) -> String {
+        switch error {
+        // 入力の誤りは、新規記録の入力画面と同じ文に「何をしていないか」を続ける
+        case let .invalid(exerciseName, setOrder, metricName):
+            return localizer.format("workoutRecord.error.validationWithOutcome",
+                                    localizer.format("form.workout.validation.invalidNumber", exerciseName, setOrder, metricName), outcome)
+        case let .required(exerciseName, setOrder, metricName):
+            return localizer.format("workoutRecord.error.validationWithOutcome",
+                                    localizer.format("form.workout.validation.required", exerciseName, setOrder, metricName), outcome)
+        case .futureDay:
+            return localizer.format("workoutRecord.error.validationWithOutcome", localizer.string("form.workout.validation.dayNotFuture"), outcome)
+        case .invalidDrafts: return localizer.format("workoutRecord.error.invalidDrafts", outcome)
+        case .invalidStoredDay: return reopenMessage("workoutRecord.error.invalidStoredDay", outcome, operation, localizer: localizer)
+        case .exerciseUnavailable: return reopenMessage("workoutRecord.error.exerciseUnavailable", outcome, operation, localizer: localizer)
+        case .metricsChanged:
+            // セットの入力欄を用意するとき（V2）と、保存するときで文を分ける
+            if case .addSet = operation { return reopenMessage("workoutRecord.error.metricsChanged.addSet", outcome, operation, localizer: localizer) }
+            return reopenMessage("workoutRecord.error.metricsChanged.save", outcome, operation, localizer: localizer)
+        case .duplicateAdditionDraft: return reopenMessage("workoutRecord.error.duplicateAdditionDraft", outcome, operation, localizer: localizer)
+        case .setOrderOverflow: return localizer.format("workoutRecord.error.setOrderOverflow", outcome)
+        case .emptySetMetrics: return localizer.format("workoutRecord.error.emptySetMetrics", outcome)
+        case .storedValueMismatch: return reopenMessage("workoutRecord.error.storedValueMismatch", outcome, operation, localizer: localizer)
+        case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+        // V1の保存では、開いた後の別の画面などでの変更（競合）も、保存先の取り違えもこのcaseになる
+        case .workoutContextMismatch: return reopenMessage("workoutRecord.error.changedOrWrongContext", outcome, operation, localizer: localizer)
+        }
+    }
+
+    // 操作ごとの「何をしていないか」。編集画面に入力がある操作では、入力が残っていることも続ける
+    private static func outcome(_ operation: Operation, localizer: Localizer) -> String {
+        let key = switch operation {
+        case .saveEdits: "workoutRecord.outcome.saveEdits"
+        case .addSet: "workoutRecord.outcome.addSet"
+        case .prepareSetDeletion, .deleteSet: "workoutRecord.outcome.deleteSet"
+        case .prepareRecordDeletion, .deleteRecord: "workoutRecord.outcome.deleteRecord"
+        case .prepareWorkoutDeletion, .deleteWorkout: "workoutRecord.outcome.deleteWorkout"
+        }
+        let base = localizer.string(key)
+        return operation.hasUnsavedInput ? localizer.format("workoutRecord.outcome.withInputRemaining", base) : base
+    }
+
+    // 画面を開き直す・閉じるよう案内する文。編集画面の入力は閉じると消える（Stateを持つのは画面だけ）ため、
+    // 入力がある操作では、閉じる前に控えるよう続ける（種目の管理画面と同じ警告文を使う）
+    private static func reopenMessage(_ key: String, _ outcome: String, _ operation: Operation, localizer: Localizer) -> String {
+        let message = localizer.format(key, outcome)
+        guard operation.hasUnsavedInput else { return message }
+        return localizer.format("main.exercises.error.withInputLossWarning", message)
+    }
+}
+
 struct WorkoutValueEditForm: View {
     @Environment(\.dismiss) private var dismiss
     let workout: Workout
@@ -500,7 +719,7 @@ struct WorkoutValueEditForm: View {
     @State private var pendingSetDeletion: WorkoutSetDeletionTarget?
     @State private var pendingRecordDeletion: WorkoutRecordDeletionTarget?
 
-    init(workout: Workout, exercises: [Exercise], onSave: @escaping (Date, [WorkoutValueEditDraft], [WorkoutSetAdditionDraft], WorkoutAdditionBaseline) -> String?, makeAdditionDraft: @escaping (ExerciseRecord, Exercise) throws -> WorkoutSetAdditionDraft? = { record, exercise in WorkoutValueEditing.appendSetDraft(for: record, exercise: exercise) }, onDeleteSet: @escaping (WorkoutSetDeletionTarget) -> String? = { _ in "削除を利用できません。" }, captureSetDeletionTarget: @escaping (Workout, ExerciseRecord, SetRecord) throws -> WorkoutSetDeletionTarget = { workout, record, set in WorkoutSetDeletionTarget(workout: workout, record: record, set: set) }, onDeleteRecord: @escaping (WorkoutRecordDeletionTarget) -> String? = { _ in "削除を利用できません。" }, captureRecordDeletionTarget: @escaping (Workout, ExerciseRecord) throws -> WorkoutRecordDeletionTarget = { workout, record in WorkoutRecordDeletionTarget(workout: workout, record: record) }) {
+    init(workout: Workout, exercises: [Exercise], onSave: @escaping (Date, [WorkoutValueEditDraft], [WorkoutSetAdditionDraft], WorkoutAdditionBaseline) -> String?, makeAdditionDraft: @escaping (ExerciseRecord, Exercise) throws -> WorkoutSetAdditionDraft? = { record, exercise in WorkoutValueEditing.appendSetDraft(for: record, exercise: exercise) }, onDeleteSet: @escaping (WorkoutSetDeletionTarget) -> String? = { _ in L10n.string("form.workout.deletion.unavailable") }, captureSetDeletionTarget: @escaping (Workout, ExerciseRecord, SetRecord) throws -> WorkoutSetDeletionTarget = { workout, record, set in WorkoutSetDeletionTarget(workout: workout, record: record, set: set) }, onDeleteRecord: @escaping (WorkoutRecordDeletionTarget) -> String? = { _ in L10n.string("form.workout.deletion.unavailable") }, captureRecordDeletionTarget: @escaping (Workout, ExerciseRecord) throws -> WorkoutRecordDeletionTarget = { workout, record in WorkoutRecordDeletionTarget(workout: workout, record: record) }) {
         self.workout = workout
         self.exercises = exercises
         self.onSave = onSave
@@ -513,7 +732,14 @@ struct WorkoutValueEditForm: View {
         _baseline = State(initialValue: WorkoutAdditionBaseline(workout))
         let storedDay = WorkoutValueEditing.date(from: workout.day)
         _day = State(initialValue: storedDay ?? Calendar.current.startOfDay(for: .now))
-        _validationError = State(initialValue: storedDay == nil ? WorkoutValueEditError.invalidStoredDay.localizedDescription : nil)
+        _validationError = State(initialValue: storedDay == nil ? WorkoutRecordErrorText.invalidStoredDayNotice() : nil)
+    }
+
+    // 日付・数値・追加セットに保存していない入力があるか（削除前の確認と同じ基準）。
+    // 保存済みの運動日が不正で比べられないときは、入力が消える警告を落とさないよう「ある」として扱う
+    private var hasUnsavedInput: Bool {
+        guard let originalDay = WorkoutValueEditing.date(from: workout.day) else { return true }
+        return !WorkoutValueEditing.deletionDraftsAreClean(drafts, originalDrafts: WorkoutValueEditing.drafts(for: workout), day: day, originalDay: originalDay, additions: additions.items)
     }
 
     var body: some View {
@@ -530,14 +756,14 @@ struct WorkoutValueEditForm: View {
                     Section(record.exerciseName) {
                         Button(L10n.string("form.workout.deleteRecord"), role: .destructive) {
                             do { pendingRecordDeletion = try captureRecordDeletionTarget(workout, record) }
-                            catch { validationError = error.localizedDescription }
+                            catch { validationError = WorkoutRecordErrorText.message(for: error, operation: .prepareRecordDeletion(hasUnsavedInput: hasUnsavedInput)) }
                         }
                         ForEach(record.sets.sorted { $0.sortOrder < $1.sortOrder }) { set in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(L10n.format("form.workout.setNumber", set.sortOrder)).font(.headline)
                                 Button(L10n.string("form.workout.deleteSet"), role: .destructive) {
                                     do { pendingSetDeletion = try captureSetDeletionTarget(workout, record, set) }
-                                    catch { validationError = error.localizedDescription }
+                                    catch { validationError = WorkoutRecordErrorText.message(for: error, operation: .prepareSetDeletion(hasUnsavedInput: hasUnsavedInput)) }
                                 }
                                 .accessibilityIdentifier("deleteWorkoutSet_\(set.id.uuidString)")
                                 ForEach(drafts.indices.filter { index in
@@ -587,7 +813,7 @@ struct WorkoutValueEditForm: View {
                             if exercise.metrics.contains(where: \.isActive) {
                                 Button(L10n.string("form.workout.addSet"), systemImage: "plus") {
                                     do { if let draft = try makeAdditionDraft(record, exercise) { additions.append(draft) } }
-                                    catch { validationError = error.localizedDescription }
+                                    catch { validationError = WorkoutRecordErrorText.message(for: error, operation: .addSet(hasUnsavedInput: hasUnsavedInput)) }
                                 }
                                 .accessibilityIdentifier("addWorkoutSet_\(record.id.uuidString)")
                             } else {
@@ -636,13 +862,13 @@ struct WorkoutValueEditForm: View {
 
     private func save() {
         guard WorkoutValueEditing.date(from: workout.day) != nil else {
-            validationError = WorkoutValueEditError.invalidStoredDay.localizedDescription
+            validationError = WorkoutRecordErrorText.invalidStoredDayNotice()
             return
         }
 
         switch WorkoutValueEditing.validatedValues(from: drafts) {
         case .failure(let error):
-            validationError = error.localizedDescription
+            validationError = WorkoutRecordErrorText.message(for: error, operation: .saveEdits)
         case .success:
             if let error = onSave(day, drafts, additions.items, baseline) {
                 validationError = error
@@ -678,9 +904,9 @@ struct WorkoutValueEditForm: View {
     }
 
     private static func valueSummary(_ set: WorkoutSetSnapshot) -> String {
+        // 履歴のセット行と同じ表示にする（未入力には単位を付けない）
         let summary = set.values.map { value in
-            let amount = value.scaledValue.map { NSDecimalNumber(decimal: Decimal($0) / Decimal(1000)).stringValue } ?? L10n.string("form.workout.value.unentered")
-            return L10n.format("form.workout.valueSummary", value.name, amount, value.unit)
+            WorkoutHistoryText.value(name: value.name, scaledValue: value.scaledValue, unit: value.unit)
         }.joined(separator: L10n.string("form.workout.valueSummary.separator"))
         return summary.isEmpty ? L10n.string("form.workout.noValues") : summary
     }

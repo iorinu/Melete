@@ -175,12 +175,15 @@ final class ChatGPTSignInService {
     }
 
     static func makeProductionFlow(agentHostID: String) -> ChatGPTOAuthLoginFlow {
-        ChatGPTOAuthLoginFlow(
+        // 認証フロー開始時のアプリ表示言語を捕捉し、ブラウザ応答の全状態で使う。
+        let responseLanguage = L10n.language
+        return ChatGPTOAuthLoginFlow(
             agentHostID: agentHostID,
             lifetime: ChatGPTOAuthAttempt.maxLifetime,
             makeListener: { expectedState, sink, failureHandler, responseCompletionHandler in
                 ChatGPTOAuthLoopbackListener(
                     expectedState: expectedState,
+                    language: responseLanguage,
                     callbackSink: sink,
                     failureHandler: failureHandler,
                     responseCompletionHandler: responseCompletionHandler

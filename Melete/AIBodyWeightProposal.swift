@@ -66,17 +66,21 @@ enum AIBodyWeightError: LocalizedError, Equatable {
     case notPending
 
     var errorDescription: String? {
+        errorDescription(localizer: L10n.current)
+    }
+
+    func errorDescription(localizer: Localizer) -> String? {
         switch self {
-        case .unavailable: "体重のデータを開けていないため、体重の記録・修正・削除はできません。何も保存していません。"
-        case .unsavedContext: "体重に未保存の変更があります。体重の画面を開き直してから、もう一度依頼してください。"
-        case .invalidDay: "体重の測定日を読み取れませんでした。何も保存していません。"
-        case .futureDay: "未来の日付には体重を記録できません。何も保存していません。"
-        case .invalidValue: "体重は0より大きく1000未満の数値（小数第2位まで）で依頼してください。何も保存していません。"
-        case .unitMismatch: "体重の単位はkgだけです。換算せずに保存を中止しました。kgで依頼してください。"
-        case .notFound: "その日の体重の記録はありません。何も削除していません。"
-        case .noChange: "その日の体重はすでに同じ値です。何も変更していません。"
-        case .stale: "確認した後に、その日の体重が別の場所で変更されています。何も保存していません。もう一度依頼してください。"
-        case .notPending: "この確認は終わっています。新しく依頼してください。"
+        case .unavailable: localizer.string("chat.error.bodyWeight.unavailable")
+        case .unsavedContext: localizer.string("chat.error.bodyWeight.unsavedContext")
+        case .invalidDay: localizer.string("chat.error.bodyWeight.invalidDay")
+        case .futureDay: localizer.string("chat.error.bodyWeight.futureDay")
+        case .invalidValue: localizer.string("chat.error.bodyWeight.invalidValue")
+        case .unitMismatch: localizer.string("chat.error.bodyWeight.unitMismatch")
+        case .notFound: localizer.string("chat.error.bodyWeight.notFound")
+        case .noChange: localizer.string("chat.error.bodyWeight.noChange")
+        case .stale: localizer.string("chat.error.bodyWeight.stale")
+        case .notPending: localizer.string("chat.error.bodyWeight.notPending")
         }
     }
 }

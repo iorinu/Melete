@@ -44,7 +44,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         let expectedCallback = try ChatGPTOAuthLoopbackHTTPRequestParser.parse(request, boundPort: port).callback
 
         let outcome = await exchange(port: port, request: request)
-        let expectedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let expectedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         XCTAssertEqual(outcome, .closed(expectedResponse), "固定のcallbackReceived responseを返してから接続を閉じていない")
 
         // sinkはresponseの書き込みより前に呼ばれる契約なので、responseを受け取った時点で届いている
@@ -61,12 +61,12 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         let port = try await start(listener)
 
         let invalid = await exchange(port: port, request: callbackRequest(path: "/auth/callback?code=synthetic-code-0001&state=wrong-state", port: port))
-        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed)
+        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed, language: .japanese)
         XCTAssertEqual(invalid, .closed(failed))
         XCTAssertTrue(recorder.callbacks.isEmpty)
 
         let valid = await exchange(port: port, request: callbackRequest(path: "/auth/callback?\(syntheticQuery)", port: port))
-        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         XCTAssertEqual(valid, .closed(received))
         XCTAssertEqual(recorder.callbacks.count, 1)
     }
@@ -92,7 +92,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
             "\(code)&state=\(syntheticState)&&x_synthetic=1",                        // 正しいstate + 空セグメント
             "\(code)&state=\(syntheticState)&x_synthetic=%FF",                       // 正しいstate + 不正なUTF-8
         ]
-        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed)
+        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed, language: .japanese)
         for (index, query) in queries.enumerated() {
             let outcome = await exchange(port: port, request: callbackRequest(path: "/auth/callback?\(query)", port: port))
             // queryの中身はメッセージに出さず、番号だけで識別する
@@ -104,7 +104,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         let validRequest = callbackRequest(path: "/auth/callback?\(syntheticQuery)", port: port)
         let expectedCallback = try ChatGPTOAuthLoopbackHTTPRequestParser.parse(validRequest, boundPort: port).callback
         let valid = await exchange(port: port, request: validRequest)
-        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         XCTAssertEqual(valid, .closed(received))
         XCTAssertEqual(recorder.callbacks, [expectedCallback])
     }
@@ -119,12 +119,12 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         let maliciousRequest = callbackRequest(path: "/auth/callback?\(syntheticQuery)&scope=openid&scope=profile", port: port)
         let expectedCallback = try ChatGPTOAuthLoopbackHTTPRequestParser.parse(maliciousRequest, boundPort: port).callback
         let first = await exchange(port: port, request: maliciousRequest)
-        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         XCTAssertEqual(first, .closed(received))
         XCTAssertEqual(recorder.callbacks, [expectedCallback])
 
         let second = await exchange(port: port, request: callbackRequest(path: "/auth/callback?\(syntheticQuery)", port: port))
-        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed)
+        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed, language: .japanese)
         XCTAssertEqual(second, .closed(failed))
         XCTAssertEqual(recorder.callbacks.count, 1, "配送枠が2回使われた")
     }
@@ -138,7 +138,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         async let first = exchange(port: port, request: request)
         async let second = exchange(port: port, request: request)
         let outcomes = await [first, second]
-        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         XCTAssertEqual(outcomes.filter { $0 == .closed(received) }.count, 1)
         XCTAssertEqual(recorder.callbacks.count, 1)
     }
@@ -163,7 +163,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         pipelined.append(secondRequest)
 
         let outcome = await exchange(port: port, request: pipelined)
-        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let received = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         // 受け取ったバイト列が固定のcallbackReceived 1件とちょうど一致すること（第2 requestへのresponseが続いていないこと）を確かめる。
         // 閉じ方（FIN・RST）は、listenerが未読の余剰データをどう扱うかで変わりうるため問わない
         switch outcome {
@@ -192,7 +192,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
         let port = try await start(listener)
 
         let outcome = await exchange(port: port, request: callbackRequest(path: "/favicon.ico", port: port))
-        let expectedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .notFound)
+        let expectedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .notFound, language: .japanese)
         XCTAssertEqual(outcome, .closed(expectedResponse), "固定のnotFound responseを返してから接続を閉じていない")
         XCTAssertTrue(recorder.callbacks.isEmpty, "/favicon.icoでsinkが呼ばれた")
 
@@ -280,7 +280,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
 
         // sink実行中に届いた正当なcallbackは、配送枠を使い切っているので配送しない
         let duplicate = await exchange(port: port, request: callbackRequest(path: "/auth/callback?\(syntheticQuery)", port: port))
-        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed)
+        let failed = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed, language: .japanese)
         XCTAssertEqual(duplicate, .closed(failed), "sink実行中の重複callbackに固定のcallbackFailedを返していない")
 
         // 2つのstopを同時に呼ぶ。どちらも制限時間内に戻らなければ、runWithinが失敗させる
@@ -317,7 +317,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
     // MARK: - listener操作（制限時間付き）
 
     private func makeListener(_ recorder: CallbackRecorder) -> Listener {
-        let listener = Listener(expectedState: syntheticState, callbackSink: { recorder.record($0) })
+        let listener = Listener(expectedState: syntheticState, language: .japanese, callbackSink: { recorder.record($0) })
         createdListeners.append(listener)
         return listener
     }
@@ -327,7 +327,7 @@ final class ChatGPTOAuthLoopbackListenerTests: XCTestCase {
     private func makeBlockingListener(_ gate: BlockingSinkGate) -> (Listener, ReleaseProbe) {
         let token = SinkCaptureToken()
         let probe = ReleaseProbe(token)
-        let listener = Listener(expectedState: syntheticState, callbackSink: { _ in
+        let listener = Listener(expectedState: syntheticState, language: .japanese, callbackSink: { _ in
             // withExtendedLifetimeでtokenをclosureに捕まえさせ、sinkが戻るまで確実に生かしておく
             withExtendedLifetime(token) { gate.block() }
         })

@@ -8,7 +8,7 @@ import Foundation
 // - 開発中（DEBUG）は未翻訳の文言をキーのまま表示し、製品版は英語で表示する
 // - macOSが出すメニューなどの言語はmacOSの設定に任せる（AppleLanguagesは書き換えない）
 
-enum AppLanguage: String, CaseIterable, Identifiable, Equatable {
+enum AppLanguage: String, CaseIterable, Identifiable, Equatable, Hashable {
     case english = "en"
     case japanese = "ja"
 

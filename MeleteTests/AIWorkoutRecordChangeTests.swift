@@ -217,7 +217,8 @@ final class AIWorkoutRecordChangeTests: XCTestCase {
         // 確認画面を開いている間に、別の場所で同じ値が変わった
         try changeValueElsewhere(valueID, to: 70_000)
 
-        let outcome = AIWorkoutProposalReviewFormAction.approve(session, in: context)
+        // 文言の照合は日本語で行う（単体テストの起動では表示言語が英語になるため、言語を明示する）
+        let outcome = AIWorkoutProposalReviewFormAction.approve(session, in: context, localizer: Localizer(language: .japanese, showsMissingKeys: true))
         guard case let .failed(message) = outcome else { return XCTFail("確認後の変更は上書きしない: \(outcome)") }
         XCTAssertTrue(message.contains("確認後に変更"), message)
         XCTAssertEqual(session.review.state, .pending, "失敗したら確認中に戻る")

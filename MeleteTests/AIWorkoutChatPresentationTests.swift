@@ -220,6 +220,35 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
 // 実ストア・ネットワークには触れない（factoryは外からcontainerを受け取らない）。
 @MainActor
 final class AIWorkoutChatDemoTests: XCTestCase {
+    func testScriptSeedAndFailureMessageUseSessionLanguage() async throws {
+        let expected: [(AppLanguage, String, String, String, String, String)] = [
+            (.english, "(Demo) How many sets did you do?\nThis is a fixed script. Your answer is not read; the next screen shows a candidate with fixed synthetic values.", "Demo Exercise (Synthetic)", "Weight", "Reps", "The demo couldn't be prepared. Nothing was saved. Your regular records are unaffected."),
+            (.japanese, "（デモ）何セット行いましたか？\nこれは固定の台本です。回答の内容は読み取らず、次に決まった合成値の記録候補を表示します。", "デモ種目（合成）", "重量", "回数", "デモを準備できませんでした。何も保存していません。通常の記録には影響ありません。"),
+        ]
+        for (language, question, exerciseName, weightName, repsName, failure) in expected {
+            let localizer = L10n.localizer(for: language)
+            guard case let .ready(demo) = AIWorkoutChatDemoSession.prepare(localizer: localizer) else {
+                return XCTFail("demo should be prepared")
+            }
+            XCTAssertEqual(demo.localizer.language, language)
+            XCTAssertEqual(demo.presentation.pendingQuestion, nil)
+            let seed = try XCTUnwrap(ModelContext(demo.container).fetch(FetchDescriptor<Exercise>()).first)
+            XCTAssertEqual(seed.name, exerciseName)
+            XCTAssertEqual(seed.metrics.sorted { $0.sortOrder < $1.sortOrder }.map(\.name), [weightName, repsName])
+            let session = try await advanceToReview(demo)
+            XCTAssertEqual(demo.presentation.messages.first(where: { $0.role == .assistant })?.text, question)
+            XCTAssertEqual(session.review.entries.first?.exerciseID, seed.id)
+            let metricUnits = seed.metrics.sorted { $0.sortOrder < $1.sortOrder }.map(\.unit)
+            XCTAssertEqual(metricUnits, ["kg", language == .english ? "reps" : "回"])
+            guard case let .failed(message) = AIWorkoutChatDemoSession.prepare(using: { throw SyntheticFailureForLocalization() }, localizer: localizer) else {
+                return XCTFail("failure should be localized")
+            }
+            XCTAssertEqual(message, failure)
+        }
+    }
+
+    private struct SyntheticFailureForLocalization: Error {}
+
     private func count(_ session: AIWorkoutChatDemoSession) throws -> Int {
         try ModelContext(session.container).fetchCount(FetchDescriptor<Workout>())
     }
@@ -228,7 +257,7 @@ final class AIWorkoutChatDemoTests: XCTestCase {
     private func advanceToReview(_ demo: AIWorkoutChatDemoSession, first: String = "合成の依頼", answer: String = "合成の回答") async throws -> AIWorkoutProposalCoordinator.ReviewSession {
         demo.presentation.inputText = first
         await demo.presentation.submit()
-        XCTAssertEqual(demo.presentation.pendingQuestion, AIWorkoutChatDemoSession.question)
+        XCTAssertEqual(demo.presentation.pendingQuestion, AIWorkoutChatDemoSession.question(localizer: demo.localizer))
         XCTAssertNil(demo.presentation.reviewSession)
         demo.presentation.inputText = answer
         await demo.presentation.submit()
@@ -236,7 +265,7 @@ final class AIWorkoutChatDemoTests: XCTestCase {
     }
 
     func testFactoryCreatesSeparateMemoryOnlyV1StoreWithFixedSyntheticSeed() throws {
-        let demo = try AIWorkoutChatDemoSession.make()
+        let demo = try AIWorkoutChatDemoSession.make(localizer: L10n.localizer(for: .japanese))
         XCTAssertFalse(demo.container.configurations.isEmpty)
         XCTAssertTrue(demo.container.configurations.allSatisfy(\.isStoredInMemoryOnly))
         XCTAssertEqual(Set(demo.container.schema.entities.map(\.name)),
@@ -248,7 +277,7 @@ final class AIWorkoutChatDemoTests: XCTestCase {
 
         let exercises = try ModelContext(demo.container).fetch(FetchDescriptor<Exercise>())
         XCTAssertEqual(exercises.map(\.id), [demo.exerciseID])
-        XCTAssertEqual(exercises.first?.name, AIWorkoutChatDemoSession.exerciseName)
+        XCTAssertEqual(exercises.first?.name, AIWorkoutChatDemoSession.exerciseName(localizer: demo.localizer))
         let metrics = try XCTUnwrap(exercises.first).metrics.sorted { $0.sortOrder < $1.sortOrder }
         XCTAssertEqual(metrics.map(\.unit), ["kg", "回"])
         XCTAssertEqual(try count(demo), 0)
@@ -342,7 +371,7 @@ final class AIWorkoutChatDemoTests: XCTestCase {
         guard case let .failed(message) = AIWorkoutChatDemoSession.prepare(using: { throw SyntheticFailure() }) else {
             return XCTFail("初期化失敗はfailedになること")
         }
-        XCTAssertEqual(message, AIWorkoutChatDemoSession.unavailableMessage)
+        XCTAssertEqual(message, AIWorkoutChatDemoSession.unavailableMessage())
         XCTAssertFalse(message.contains("内部の詳細"))
 
         guard case .ready = AIWorkoutChatDemoSession.prepare() else { return XCTFail("通常はデモを準備できること") }

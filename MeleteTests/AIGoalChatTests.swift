@@ -300,8 +300,61 @@ final class AIGoalChatTests: XCTestCase {
 
         presentation.approveGoalReview()
         XCTAssertNil(presentation.goalReview)
-        XCTAssertEqual(presentation.noticeMessage, "目標を削除しました。")
+        // 知らせは起動時の表示言語で変わる
+        let expectedNotice = switch L10n.language {
+        case .english: "Goal deleted."
+        case .japanese: "目標を削除しました。"
+        }
+        XCTAssertEqual(presentation.noticeMessage, expectedNotice)
         XCTAssertTrue(try goals().isEmpty)
+    }
+
+    // 承認の失敗（stale）は、画面でも「依頼を処理できませんでした」にまとめず、具体的な理由を出す
+    func testPresentationShowsStaleReasonWhenApprovalIsRejected() async throws {
+        let existing = try makeExistingGoal()
+        let provider = QueueProvider([["kind": "requestGoals"], ["kind": "deleteGoal", "goalID": existing.id.uuidString]])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        presentation.inputText = "ベンチの目標を消して"
+        await presentation.submit()
+        await presentation.sendGoals()
+        XCTAssertNotNil(presentation.goalReview)
+
+        // 確認中に目標画面で変更された
+        var draft = GoalDraft(kind: .exercise, deadline: existing.deadline, exercise: existing.exercise)
+        draft.exercise = GoalSnapshot.ExerciseTarget(exerciseID: exercise.id, exerciseName: "合成ベンチ",
+                                                     target: .init(metricID: weightMetric.id, name: "重量", unit: "kg", scaled: 110_000), condition: nil)
+        try GoalWriting.update(existing, with: draft, in: goalContext, calendar: calendar, now: now)
+
+        presentation.approveGoalReview()
+        XCTAssertEqual(presentation.errorMessage, AIGoalError.stale.errorDescription)
+        XCTAssertNotEqual(presentation.errorMessage, AIWorkoutChatError.unexpected.errorDescription)
+        XCTAssertNil(presentation.goalReview, "確認カードは終わったので閉じる")
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertEqual(try goals().count, 1, "変わった目標を削除しない")
+    }
+
+    // coordinator の冒頭の確認が投げる AIGoalError.notPending も、画面では具体的な理由になる
+    func testPresentationShowsNotPendingReasonWhenCoordinatorNoLongerHasReview() async throws {
+        let chat = coordinator(QueueProvider([["kind": "createGoal", "goal": benchGoal()]]))
+        let presentation = AIWorkoutChatPresentation(coordinator: chat, context: context, calendar: calendar)
+        presentation.inputText = "ベンチ100kg"
+        await presentation.submit()
+        let review = try XCTUnwrap(presentation.goalReview)
+
+        // 画面の確認カードは残ったまま、coordinator 側だけ確認を終える
+        try chat.cancelCurrent()
+        XCTAssertEqual(review.state, .cancelled)
+        XCTAssertThrowsError(try chat.approveGoal()) { error in
+            // coordinator の投げる型は従来どおり（互換性のため変えていない）
+            XCTAssertEqual(error as? AIGoalError, .notPending)
+        }
+
+        presentation.approveGoalReview()
+        XCTAssertEqual(presentation.errorMessage, AIGoalError.notPending.errorDescription)
+        XCTAssertNotEqual(presentation.errorMessage, AIWorkoutChatError.unexpected.errorDescription)
+        XCTAssertNil(presentation.goalReview, "終わった確認カードは閉じる")
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertTrue(try goals().isEmpty, "何も保存しない")
     }
 
     func testPresentationDeclineRestoresText() async throws {

@@ -154,46 +154,44 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     /// モデル一覧の取得に失敗したときの表示。チャットと同じ分類（ChatGPTWorkoutChatProvider.classify）を使い、
     /// 利用者が次にすることを示す。原因の切り分けのため、最後に種類（HTTPのstatus codeなど）を添える。
     /// 応答本文・トークン・ヘッダーは含めない
-    static func modelListMessage(for error: Error) -> String {
+    static func modelListMessage(for error: Error, localizer: Localizer = L10n.current) -> String {
         let failure: AIWorkoutChatServiceFailure?
         let reason: String?
         switch error {
         case let error as ChatGPTModelListError:
-            reason = error.diagnosticCode
+            let diagnosticCode = error.diagnosticCode
+            reason = diagnosticCode == "HTTP 不明" && localizer.language == .english ? "HTTP unknown" : diagnosticCode
             switch error {
             case .unexpectedStatus(let status?):
                 failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: nil,
                                                                httpDiagnostic: .httpStatus(status))
-            case .timedOut, .transportFailed:
-                return "ChatGPTに接続できませんでした。ネットワークを確認し、時間をおいてから「一覧を更新」を押してください（理由: \(error.diagnosticCode)）。"
             case .noSelectableModel:
-                return "このChatGPTアカウントで選べるモデルがありませんでした。"
+                return localizer.string("ai.modelList.noSelectableModel")
+            case .timedOut, .transportFailed:
+                return localizer.format("ai.modelList.networkFailure", error.diagnosticCode)
             default:
                 failure = nil
             }
         case let error as ChatGPTSignInError:
             reason = nil
             failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: error, httpDiagnostic: nil)
-            if failure == nil { return error.errorDescription ?? "モデル一覧を取得できませんでした。" }
+            if failure == nil { return ChatGPTSignInErrorText.message(for: error, localizer: localizer) }
         default:
             reason = nil
             failure = nil
         }
-        let suffix = reason.map { "（理由: \($0)）" } ?? ""
+        let key: String
         switch failure {
-        case .notSignedIn:
-            return "ChatGPTにログインしていません。「ChatGPTでログイン」からログインしてください。" + suffix
-        case .signInRequired:
-            return "ChatGPTへの接続が無効になっています。ログアウトしてから、ログインし直してください。" + suffix
-        case .usageLimitReached:
-            return "ChatGPTの利用上限に達しました。ChatGPTの設定の「使用状況」（chatgpt.com/settings/usage）で確認してください。" + suffix
-        case .temporarilyUnavailable:
-            return "ChatGPTが一時的に利用できません。時間をおいてから「一覧を更新」を押してください。" + suffix
-        case .notAvailableForAccount:
-            return "このChatGPTアカウントでは、このアプリからChatGPTプランを利用できません。" + suffix
-        case .unsupportedRequest, nil:
-            return "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。" + suffix
+        case .notSignedIn: key = "ai.modelList.notSignedIn"
+        case .signInRequired: key = "ai.modelList.signInRequired"
+        case .usageLimitReached: key = "ai.modelList.usageLimit"
+        case .temporarilyUnavailable: key = "ai.modelList.temporarilyUnavailable"
+        case .notAvailableForAccount: key = "ai.modelList.notAvailableForAccount"
+        case .unsupportedRequest, nil: key = "ai.modelList.genericRetry"
         }
+        let message = localizer.string(key)
+        guard let reason else { return message }
+        return localizer.format("ai.modelList.withDiagnostic", message, reason)
     }
 
     private func persistSelectedModel() {
@@ -219,9 +217,9 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
                 try await service.signIn()
                 self?.message = nil
             } catch let error as ChatGPTSignInError {
-                self?.message = error.errorDescription
+                self?.message = ChatGPTSignInErrorText.message(for: error)
             } catch {
-                self?.message = ChatGPTSignInError.unexpectedFailure.errorDescription
+                self?.message = L10n.string("ai.signInError.unexpected")
             }
             self?.activity = .idle
             self?.signInTask = nil
@@ -251,9 +249,9 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
                     self?.message = L10n.string("ai.signOut.revocationFailed")
                 }
             } catch let error as ChatGPTSignInError {
-                self?.message = error.errorDescription
+                self?.message = ChatGPTSignInErrorText.message(for: error)
             } catch {
-                self?.message = ChatGPTSignInError.unexpectedFailure.errorDescription
+                self?.message = L10n.string("ai.signInError.unexpected")
             }
             self?.activity = .idle
             self?.refresh()
@@ -368,7 +366,6 @@ struct ChatGPTConnectionSettingsView: View {
                     .labelsHidden()
                     .accessibilityIdentifier("melete-ai-model-picker")
                 }
-                // 注意: モデル一覧の取得失敗の文言（modelListMessage。未翻訳）は、このボタンを日本語名で案内している
                 Button(L10n.string("ai.settings.model.refresh")) { model.loadModels() }
                     .disabled(model.isLoadingModels)
             }
@@ -436,8 +433,55 @@ struct ChatGPTConnectionSettingsView: View {
             // access tokenは使うときに自動で更新するので、期限の時刻は表示しない（利用者と合意）
             return L10n.string("ai.settings.status.signedIn")
         case .unavailable(let error):
-            // 認証情報の保存先のエラー文言は未翻訳（ChatGPT・OAuthのエラー群は次の段階で翻訳する）
-            return error.errorDescription ?? L10n.string("ai.settings.status.storeUnavailable")
+            return ChatGPTSignInErrorText.message(for: .storage(error))
+        }
+    }
+}
+
+/// 設定画面の表示境界で、秘密値を持たない既知の認証エラーだけを分類する。
+enum ChatGPTSignInErrorText {
+    static func message(for error: ChatGPTSignInError, localizer: Localizer = L10n.current) -> String {
+        let key: String
+        switch error {
+        case .alreadyInProgress: key = "ai.signInError.inProgress"
+        case .storage(let nested):
+            switch nested {
+            case .protectedStorageUnavailable: key = "ai.signInError.storageUnavailable"
+            case .accessDenied: key = "ai.signInError.storageDenied"
+            case .unavailableInTests: key = "ai.signInError.storageUnavailable"
+            case .missingBundleIdentifier, .operationFailed, .invalidValue: key = "ai.signInError.storageFailure"
+            case .corruptedData: key = "ai.signInError.storageCorrupted"
+            }
+        case .browserOpenFailed: key = "ai.signInError.browser"
+        case .loginFailed(.cancelled), .cancelled: key = "ai.signInError.cancelled"
+        case .loginFailed(.expired): key = "ai.signInError.expired"
+        case .loginFailed: key = "ai.signInError.loginFailed"
+        case .tokenExchangeFailed(let nested): key = transportKey(nested)
+        case .signingKeysUnavailable(let nested): key = jwksKey(nested)
+        case .tokenRejected(let nested):
+            key = nested == .expired ? "ai.signInError.expired" : "ai.signInError.responseRejected"
+        case .accountMismatch: key = "ai.signInError.accountMismatch"
+        case .notSignedIn: key = "ai.signInError.notSignedIn"
+        case .refreshFailed(let nested): key = transportKey(nested, refresh: true)
+        case .refreshRequiresSignIn: key = "ai.signInError.refreshRequiresSignIn"
+        case .refreshRejected: key = "ai.signInError.refreshRejected"
+        case .unexpectedFailure: key = "ai.signInError.unexpected"
+        }
+        return localizer.string(key)
+    }
+
+    private static func transportKey(_ error: ChatGPTOAuthTokenHTTPTransportError, refresh: Bool = false) -> String {
+        switch error {
+        case .timedOut, .transportFailed:
+            return refresh ? "ai.signInError.refreshTemporary" : "ai.signInError.temporary"
+        default: return "ai.signInError.responseRejected"
+        }
+    }
+
+    private static func jwksKey(_ error: ChatGPTOAuthJWKSHTTPTransportError) -> String {
+        switch error {
+        case .timedOut, .transportFailed: return "ai.signInError.temporary"
+        default: return "ai.signInError.loginFailed"
         }
     }
 }

@@ -94,8 +94,164 @@ struct MetricDefinitionEditingSession: Identifiable {
 enum MetricDefinitionEditingSessionError: LocalizedError, Equatable {
     case missingBaseline
 
-    var errorDescription: String? {
-        "項目の履歴基準を取得できないため、編集を保存できません。画面を開き直してください。"
+    // このエラーは記録項目の編集画面を開くときに画面へ出すだけ（AIへは渡さない）なので、表示言語で返す
+    var errorDescription: String? { message(localizer: L10n.current) }
+
+    func message(localizer: Localizer) -> String {
+        switch self {
+        case .missingBaseline: localizer.string("main.metrics.error.missingBaseline")
+        }
+    }
+}
+
+// 種目・記録項目の管理（作成・名前変更・アーカイブ・項目定義）に失敗したときに画面へ出す文。
+// Models.swift の各エラーの errorDescription は他でも使われ得るため変えず、この画面の表示だけを型ごとに翻訳する。
+// 文は「理由」＋「何をしていないか（操作ごと）」＋「次にすること」で組み立てる
+enum ExerciseManagementErrorText {
+    enum Operation: Equatable {
+        case createExercise
+        case renameExercise
+        case archiveExercise
+        case restoreExercise
+        // V2で項目の編集画面を開く（下書きの取得。保存はしない）
+        case openMetricDefinitions
+        case saveMetricDefinitions
+
+        // 画面に入力中の内容（フォームの下書き）がある操作か。アーカイブ・戻す・編集画面を開くは入力がない
+        var hasUnsavedInput: Bool {
+            switch self {
+            case .createExercise, .renameExercise, .saveMetricDefinitions: true
+            case .archiveExercise, .restoreExercise, .openMetricDefinitions: false
+            }
+        }
+    }
+
+    /// 既知のエラーは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        let outcome = outcome(operation, localizer: localizer)
+        switch error {
+        case let error as ExerciseNameEditError:
+            switch error {
+            case .emptyName: return localizer.format("main.exercises.error.emptyName", outcome)
+            }
+        case let error as ExerciseNameEditingInContextError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .wrongContext: return reopenMessage("main.exercises.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        case let error as ExerciseArchiveToggleInContextError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .wrongContext: return reopenMessage("main.exercises.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        case let error as ExerciseCreationInContextError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            }
+        case let error as MetricDefinitionEditingError:
+            switch error {
+            case .invalid: return localizer.format("main.metrics.error.invalid", outcome)
+            case .changed: return reopenMessage("main.metrics.error.changed", outcome, operation, localizer: localizer)
+            case .sortOrderOverflow: return localizer.format("main.metrics.error.sortOrderOverflow", outcome)
+            }
+        case let error as MetricDefinitionEditingV1Error:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .wrongContext: return reopenMessage("main.exercises.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        case let error as MetricDefinitionEditingV2Error:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            // 開くとき（下書きの取得）は保存しないので、保存できない変更・入力し直しには触れない別の文にする
+            case .changed:
+                let key = operation == .openMetricDefinitions ? "main.metrics.error.changedBeforeOpen" : "main.metrics.error.changedOrUnsupported"
+                return reopenMessage(key, outcome, operation, localizer: localizer)
+            case .revisionOverflow: return localizer.format("main.metrics.error.revisionOverflow", outcome)
+            }
+        // 項目定義の編集で投げられるのは重複・不一致の2つだけ。ほかは記録の保存側のエラーなので、従来どおりの表示にする
+        case MetricValueRevisionLinkingError.duplicateRevision:
+            return reopenMessage("main.metrics.error.duplicateRevision", outcome, operation, localizer: localizer)
+        case MetricValueRevisionLinkingError.snapshotMismatch:
+            return reopenMessage("main.metrics.error.snapshotMismatch", outcome, operation, localizer: localizer)
+        // ロックを取れないときは照合・保存の前に止まるため、何もしていないことと次にすることを伝える
+        case let error as StoreWriteLockError:
+            switch error {
+            case .busy: return localizer.format("main.exercises.error.storeBusy", outcome)
+            case .unavailable: return localizer.format("main.exercises.error.storeUnavailable", outcome)
+            }
+        default:
+            return error.localizedDescription
+        }
+    }
+
+    // 画面を開き直す・閉じるよう案内する文。フォームの入力は画面を閉じると消える（Stateを持つのは画面だけ）ため、
+    // 入力中の内容がある操作では、閉じる前に控えるよう続ける。入力がない操作には付けない
+    private static func reopenMessage(_ key: String, _ outcome: String, _ operation: Operation, localizer: Localizer) -> String {
+        let message = localizer.format(key, outcome)
+        guard operation.hasUnsavedInput else { return message }
+        return localizer.format("main.exercises.error.withInputLossWarning", message)
+    }
+
+    // 失敗したときに「何をしていないか」の文。失敗時は各境界が元に戻すので、記録済みの値も変わっていない
+    static func outcome(_ operation: Operation, localizer: Localizer = L10n.current) -> String {
+        switch operation {
+        case .createExercise: localizer.string("main.exercises.outcome.create")
+        case .renameExercise: localizer.string("main.exercises.outcome.rename")
+        case .archiveExercise: localizer.string("main.exercises.outcome.archive")
+        case .restoreExercise: localizer.string("main.exercises.outcome.restore")
+        case .openMetricDefinitions: localizer.string("main.exercises.outcome.openMetrics")
+        case .saveMetricDefinitions: localizer.string("main.exercises.outcome.saveMetrics")
+        }
+    }
+}
+
+// 履歴画面のセット行の表示文。項目名・単位は記録した時点の利用者の値なので翻訳しない
+enum WorkoutHistoryText {
+    static func setTitle(_ sortOrder: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("form.workout.setNumber", sortOrder)
+    }
+
+    // 値は1000倍の整数で保存されているので、元の数に戻して表示する。nilは未入力（0とは区別する）
+    static func value(name: String, scaledValue: Int64?, unit: String, localizer: Localizer = L10n.current) -> String {
+        guard let raw = scaledValue else { return localizer.format("history.value.unentered", name) }
+        let number = Decimal(raw) / Decimal(1000)
+        return localizer.format("form.workout.valueSummary", name, NSDecimalNumber(decimal: number).stringValue, unit)
+    }
+}
+
+// 通信の診断（ChatGPTCredentialedResponsesTransport.lastFailureDiagnostic）を表示用に変換する。
+// 診断の文字列は通信側の定義（「認証: 」「通信: 」「応答: 」の接頭辞）をそのまま使い、ここでは種類の語だけを訳す。
+// 後ろの型名・コードは識別子なので訳さない。知らない形はそのまま出す
+enum LiveChatDiagnosticText {
+    enum Category: Equatable {
+        case authentication, network, response
+    }
+
+    private static let prefixes: [(String, Category)] = [("認証: ", .authentication), ("通信: ", .network), ("応答: ", .response)]
+
+    static func parse(_ diagnostic: String) -> (category: Category, detail: String)? {
+        for (prefix, category) in prefixes where diagnostic.hasPrefix(prefix) {
+            return (category, String(diagnostic.dropFirst(prefix.count)))
+        }
+        return nil
+    }
+
+    static func text(_ diagnostic: String, localizer: Localizer = L10n.current) -> String {
+        guard let parsed = parse(diagnostic) else {
+            return localizer.format("chat.diagnostic.lastFailure.raw", diagnostic)
+        }
+        let categoryKey = switch parsed.category {
+        case .authentication: "chat.diagnostic.category.authentication"
+        case .network: "chat.diagnostic.category.network"
+        case .response: "chat.diagnostic.category.response"
+        }
+        let detail: String
+        if parsed.detail == "unexpectedContentType(なし)", localizer.language == .english {
+            detail = "unexpectedContentType(none)"
+        } else {
+            detail = parsed.detail
+        }
+        return localizer.format("chat.diagnostic.lastFailure", localizer.string(categoryKey), detail)
     }
 }
 
@@ -710,7 +866,7 @@ struct MainView: View {
                                                 pendingWorkoutDeletion = try WorkoutDeletion.captureTarget(workout: workout, in: context)
                                             }
                                         } catch {
-                                            errorMessage = error.localizedDescription
+                                            errorMessage = WorkoutRecordErrorText.message(for: error, operation: .prepareWorkoutDeletion)
                                         }
                                     } label: {
                                         Label(L10n.string("history.delete"), systemImage: "trash")
@@ -725,7 +881,7 @@ struct MainView: View {
                                         Text(record.exerciseName).font(.headline)
                                         ForEach(record.sets.sorted { $0.sortOrder < $1.sortOrder }) { set in
                                             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                                                Text("セット \(set.sortOrder)")
+                                                Text(WorkoutHistoryText.setTitle(set.sortOrder))
                                                     .font(.caption.weight(.semibold))
                                                     .foregroundStyle(.secondary)
                                                     .frame(width: 66, alignment: .leading)
@@ -923,19 +1079,19 @@ struct MainView: View {
                 .accessibilityIdentifier("manageMetricDefinitions_\(exercise.id.uuidString)")
             Button(L10n.string("main.exercises.editName"), systemImage: "pencil") { editingExercise = exercise }
             Button(L10n.string(exercise.isArchived ? "main.exercises.restore" : "main.exercises.archive")) {
+                // 切替の前の状態で、アーカイブ・戻すのどちらに失敗したかを決める
+                let operation: ExerciseManagementErrorText.Operation = exercise.isArchived ? .restoreExercise : .archiveExercise
                 do {
                     try ExerciseArchiveToggleInContext.toggle(exercise, in: context)
                 } catch {
-                    errorMessage = error.localizedDescription
+                    errorMessage = ExerciseManagementErrorText.message(for: error, operation: operation)
                 }
             }
         }.padding(.vertical, 10)
     }
 
     private func displayValue(_ value: MetricValue) -> String? {
-        guard let raw = value.scaledValue else { return "\(value.name): 未入力" }
-        let number = Decimal(raw) / Decimal(1000)
-        return "\(value.name): \(NSDecimalNumber(decimal: number).stringValue)\(value.unit)"
+        WorkoutHistoryText.value(name: value.name, scaledValue: value.scaledValue, unit: value.unit)
     }
 
     static func displayDay(_ day: String) -> String {
@@ -955,7 +1111,7 @@ struct MainView: View {
             try ExerciseCreationInContext.save(name: name, metrics: metrics, in: context)
             return nil
         } catch {
-            return error.localizedDescription
+            return ExerciseManagementErrorText.message(for: error, operation: .createExercise)
         }
     }
 
@@ -964,7 +1120,7 @@ struct MainView: View {
             try ExerciseNameEditingInContext.save(name, for: exercise, in: context)
             return nil
         } catch {
-            return error.localizedDescription
+            return ExerciseManagementErrorText.message(for: error, operation: .renameExercise)
         }
     }
 
@@ -979,7 +1135,7 @@ struct MainView: View {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return ExerciseManagementErrorText.message(for: error, operation: .saveMetricDefinitions)
         }
     }
 
@@ -989,7 +1145,7 @@ struct MainView: View {
                 let drafts = try MetricDefinitionEditingV2.draft(for: exercise, in: context)
                 metricDefinitionEditingSession = try MetricDefinitionEditingSession.v2(exercise: exercise, drafts: drafts)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = ExerciseManagementErrorText.message(for: error, operation: .openMetricDefinitions)
             }
         } else {
             metricDefinitionEditingSession = .v1(exercise: exercise)
@@ -999,10 +1155,10 @@ struct MainView: View {
     private func saveWorkout(day: Date, entries: [WorkoutEntryDraft]) -> String? {
         if storeMode == .isolatedV2Experimental {
             do { try WorkoutWritingServiceV2(context: context).createWorkout(day: day, entries: entries); return nil }
-            catch { return error.localizedDescription }
+            catch { return WorkoutCreationErrorText.message(for: error) }
         }
         do { try WorkoutCreationV1.save(day: day, entries: entries, in: context); return nil }
-        catch { return error.localizedDescription }
+        catch { return WorkoutCreationErrorText.message(for: error) }
     }
 
     static func workoutRecords(from entries: [WorkoutEntryDraft]) -> [ExerciseRecord] {
@@ -1026,29 +1182,29 @@ struct MainView: View {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return WorkoutRecordErrorText.message(for: error, operation: .saveEdits)
         }
     }
 
     private func deleteWorkoutSet(_ target: WorkoutSetDeletionTarget) -> String? {
-        guard !context.hasChanges else { return WorkoutSetDeletionError.unsavedContext.localizedDescription }
+        guard !context.hasChanges else { return WorkoutRecordErrorText.message(for: WorkoutSetDeletionError.unsavedContext, operation: .deleteSet) }
         do {
             if storeMode == .isolatedV2Experimental { try WorkoutWritingServiceV2(context: context).deleteSet(target) }
             else { try WorkoutSetDeletion.delete(target, in: context) { try context.save() } }
             return nil
         } catch {
-            return error.localizedDescription
+            return WorkoutRecordErrorText.message(for: error, operation: .deleteSet)
         }
     }
 
     private func deleteWorkoutRecord(_ target: WorkoutRecordDeletionTarget) -> String? {
-        guard !context.hasChanges else { return WorkoutSetDeletionError.unsavedContext.localizedDescription }
+        guard !context.hasChanges else { return WorkoutRecordErrorText.message(for: WorkoutSetDeletionError.unsavedContext, operation: .deleteRecord) }
         do {
             if storeMode == .isolatedV2Experimental { try WorkoutWritingServiceV2(context: context).deleteRecord(target) }
             else { try WorkoutRecordDeletion.delete(target, in: context) { try context.save() } }
             return nil
         } catch {
-            return error.localizedDescription
+            return WorkoutRecordErrorText.message(for: error, operation: .deleteRecord)
         }
     }
 
@@ -1059,7 +1215,7 @@ struct MainView: View {
             if storeMode == .isolatedV2Experimental { try WorkoutWritingServiceV2(context: context).deleteWorkout(workout) }
             else { try WorkoutDeletion.delete(workout, in: context) }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = WorkoutRecordErrorText.message(for: error, operation: .deleteWorkout)
         }
     }
 }
@@ -1070,7 +1226,7 @@ private struct LiveChatDiagnosticView: View {
 
     var body: some View {
         if let diagnostic = transport.lastFailureDiagnostic {
-            Text("直近の通信の失敗の種類: \(diagnostic)")
+            Text(LiveChatDiagnosticText.text(diagnostic))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)

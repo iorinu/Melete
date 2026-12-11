@@ -221,14 +221,49 @@ final class ChatGPTLiveChatTests: XCTestCase {
     }
 
     func testServiceFailureMessagesTellUsersWhatToDoWithoutSaving() {
-        let failures: [AIWorkoutChatServiceFailure] = [
-            .notSignedIn, .signInRequired, .usageLimitReached, .temporarilyUnavailable,
-            .notAvailableForAccount, .unsupportedRequest,
+        // 期待値はカタログから読まず、英日それぞれ独立に固定する。
+        // どの文も「次に何をすればよいか」と「何も保存していない」ことを含む
+        let expected: [(failure: AIWorkoutChatServiceFailure, key: String, english: String, japanese: String)] = [
+            (.notSignedIn, "chat.error.service.notSignedIn",
+             "You are not signed in to ChatGPT. Sign in from AI Connection in Settings (⌘,). Nothing has been saved.",
+             "ChatGPTにログインしていません。設定（⌘,）の「AI接続」からログインしてください。何も保存していません。"),
+            (.signInRequired, "chat.error.service.signInRequired",
+             "The ChatGPT connection is no longer valid. Sign out and sign in again from AI Connection in Settings (⌘,). Nothing has been saved.",
+             "ChatGPTへの接続が無効になっています。設定（⌘,）の「AI接続」でログアウトしてから、ログインし直してください。何も保存していません。"),
+            (.usageLimitReached, "chat.error.service.usageLimitReached",
+             "You have reached the ChatGPT usage limit. Check Usage in ChatGPT settings (chatgpt.com/settings/usage). Nothing has been saved.",
+             "ChatGPTの利用上限に達しました。ChatGPTの設定の「使用状況」（chatgpt.com/settings/usage）で確認してください。何も保存していません。"),
+            (.temporarilyUnavailable, "chat.error.service.temporarilyUnavailable",
+             "ChatGPT is temporarily unavailable. Try again later. Nothing has been saved.",
+             "ChatGPTが一時的に利用できません。時間をおいてから、もう一度依頼してください。何も保存していません。"),
+            (.notAvailableForAccount, "chat.error.service.notAvailableForAccount",
+             "This ChatGPT account cannot use a ChatGPT plan from this app. Nothing has been saved.",
+             "このChatGPTアカウントでは、このアプリからChatGPTプランを利用できません。何も保存していません。"),
+            (.unsupportedRequest, "chat.error.service.unsupportedRequest",
+             "The selected model or request is not supported by this connection. Choose another model in AI Connection in Settings (⌘,). Nothing has been saved.",
+             "選んだモデルまたは依頼の内容は、この接続では使えません。設定（⌘,）の「AI接続」で別のモデルを選んでください。何も保存していません。"),
         ]
-        let messages = failures.map { AIWorkoutChatError.service($0).errorDescription ?? "" }
-        XCTAssertEqual(Set(messages).count, failures.count, "種類ごとに違う文言にする")
-        for message in messages {
-            XCTAssertTrue(message.contains("何も保存していません"), message)
+        // 期待値の表そのものが、種類ごとに違い、未保存の意味を必ず含むことを先に確かめる
+        XCTAssertEqual(Set(expected.map(\.english)).count, expected.count, "種類ごとに違う英語の文言にする")
+        XCTAssertEqual(Set(expected.map(\.japanese)).count, expected.count, "種類ごとに違う日本語の文言にする")
+        for entry in expected {
+            XCTAssertTrue(entry.english.hasSuffix(" Nothing has been saved."), entry.english)
+            XCTAssertTrue(entry.japanese.hasSuffix("何も保存していません。"), entry.japanese)
+        }
+
+        // 画面に出る文（errorDescription）は、起動時の表示言語の期待値と完全一致する
+        for entry in expected {
+            let shown = AIWorkoutChatError.service(entry.failure).errorDescription
+            let wanted = L10n.language == .japanese ? entry.japanese : entry.english
+            XCTAssertEqual(shown, wanted, "\(entry.failure)")
+        }
+
+        // 表示中でない言語も含め、英日両方の翻訳が期待値どおりかをカタログから確かめる
+        let english = Localizer(language: .english, showsMissingKeys: true)
+        let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+        for entry in expected {
+            XCTAssertEqual(english.string(entry.key), entry.english, entry.key)
+            XCTAssertEqual(japanese.string(entry.key), entry.japanese, entry.key)
         }
     }
 }
