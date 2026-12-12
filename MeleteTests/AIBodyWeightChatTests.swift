@@ -199,8 +199,7 @@ final class AIBodyWeightChatTests: XCTestCase {
     func testPresentationShowsCardAndNoticeAfterApproval() async throws {
         let provider = QueueProvider([setReply(day(0), "65.4")])
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
-        presentation.inputText = "今日の体重65.4kg"
-        await presentation.submit()
+        await presentation.submit(from: AIWorkoutChatDraft(text: "今日の体重65.4kg"))
         XCTAssertNotNil(presentation.bodyWeightReview)
         XCTAssertTrue(presentation.hasOpenReview, "確認カードを出している間は次の依頼を送れない")
         XCTAssertEqual(presentation.messages.map(\.text), ["今日の体重65.4kg"])
@@ -218,8 +217,8 @@ final class AIBodyWeightChatTests: XCTestCase {
         try saveWeight(day(1), 64_800)
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator(QueueProvider([setReply(day(1), "65.2")])),
                                                      context: context, calendar: calendar)
-        presentation.inputText = "昨日の体重を65.2に"
-        await presentation.submit()
+        let draft = AIWorkoutChatDraft(text: "昨日の体重を65.2に")
+        await presentation.submit(from: draft)
         XCTAssertNotNil(presentation.bodyWeightReview)
 
         // 確認中に体重画面などで同じ日の値が変わった
@@ -239,8 +238,8 @@ final class AIBodyWeightChatTests: XCTestCase {
     func testPresentationShowsNotPendingReasonWhenCoordinatorNoLongerHasReview() async throws {
         let chat = coordinator(QueueProvider([setReply(day(0), "65.4")]))
         let presentation = AIWorkoutChatPresentation(coordinator: chat, context: context, calendar: calendar)
-        presentation.inputText = "今日の体重65.4"
-        await presentation.submit()
+        let draft = AIWorkoutChatDraft(text: "今日の体重65.4")
+        await presentation.submit(from: draft)
         let review = try XCTUnwrap(presentation.bodyWeightReview)
 
         // 画面の確認カードは残ったまま、coordinator 側だけ確認を終える
@@ -262,9 +261,9 @@ final class AIBodyWeightChatTests: XCTestCase {
     func testPresentationCancelClosesCard() async throws {
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator(QueueProvider([setReply(day(0), "65.4")])),
                                                      context: context, calendar: calendar)
-        presentation.inputText = "体重65.4"
-        await presentation.submit()
-        presentation.cancel()
+        let draft = AIWorkoutChatDraft(text: "体重65.4")
+        await presentation.submit(from: draft)
+        presentation.cancel(restoringInto: draft)
         XCTAssertNil(presentation.bodyWeightReview)
         XCTAssertTrue(try weights().isEmpty)
     }

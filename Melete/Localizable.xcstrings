@@ -324,6 +324,108 @@
         }
       }
     },
+    "ai.disclosure.menuBar.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you send from the menu bar panel, Melete sends the same data to the same destination as the chat screen. The panel and the chat screen share one conversation. While sending records from the last %1$lld days is on in the chat screen, the panel shows that too, and the next message sent from the panel also includes those records. It turns off after a successful send."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メニューバーのパネルから送るときも、送るものと送信先はチャット画面と同じです。パネルとチャット画面は同じ会話を使います。チャット画面で「直近%1$lld日の記録を送る」をオンにしているときは、パネルにもそのことを表示し、パネルからの次の送信にも記録を付けます。送信に成功するとオフに戻ります。"
+          }
+        }
+      }
+    },
+    "ai.disclosure.menuBar.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu bar"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メニューバー"
+          }
+        }
+      }
+    },
+    "ai.disclosure.dictationMacOS.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converting speech to text follows the settings and behavior of macOS dictation. Melete has not verified where macOS processes speech, including whether it stays on the Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声を文字にする処理は、macOSの音声入力の設定と仕様に従います。macOSが音声をどこで処理するか（Mac内だけで処理するかを含む）は、Meleteでは確かめていません。"
+          }
+        }
+      }
+    },
+    "ai.disclosure.dictationMacOS.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation (macOS)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力（macOS）"
+          }
+        }
+      }
+    },
+    "ai.disclosure.dictationMelete.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melete itself does not receive audio, and does not save audio or send it to the AI. Dictated text is only placed in the input field and is sent to the AI as the text you entered when you press send."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meleteのアプリ自身は音声を受け取らず、音声を保存したり、AIへ送ったりしません。文字にした文章は入力欄に入るだけで、送信を押したときに、入力した文章としてAIへ送ります。"
+          }
+        }
+      }
+    },
+    "ai.disclosure.dictationMelete.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation (Melete)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力（Melete）"
+          }
+        }
+      }
+    },
     "ai.disclosure.recordSaving.body": {
       "extractionState": "manual",
       "localizations": {
@@ -1554,13 +1656,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What Melete sends has changed (the recommended menu and today's coaching now also send the app's display language as the language to reply in). Please review it again."
+            "value": "The explanation has changed, so please review it again. It now covers sending from the menu bar panel and dictation (how macOS handles it, and that Melete does not receive audio). The recommended menu and today's coaching also send the app's display language as the language to reply in."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "送る内容が変わったため（おすすめメニューと今日の声かけで、返答に使う言語としてアプリの表示言語も送るようになりました）、もう一度確認してください。"
+            "value": "説明が変わったため、もう一度確認してください。メニューバーのパネルから送るときの説明と、音声入力の説明（macOS側の扱いと、Meleteは音声を受け取らないこと）を足しました。また、おすすめメニューと今日の声かけでは、返答に使う言語としてアプリの表示言語も送ります。"
           }
         }
       }
@@ -1970,6 +2072,552 @@
           "stringUnit": {
             "state": "translated",
             "value": "未登録の種目"
+          }
+        }
+      }
+    },
+    "menuBar.startupFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open your data. Your data has not been reset. Quit the app and open it again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データを開けませんでした。データは初期化されていません。アプリを終了して再度起動してください。"
+          }
+        }
+      }
+    },
+    "menuBar.v2Disabled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not available when launched for V2 testing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V2検証用の起動では使えません。"
+          }
+        }
+      }
+    },
+    "menuBar.openMelete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Melete"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meleteを開く"
+          }
+        }
+      }
+    },
+    "menuBar.settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定…"
+          }
+        }
+      }
+    },
+    "menuBar.quit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Melete"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meleteを終了"
+          }
+        }
+      }
+    },
+    "menuBar.quickRecord.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice Quick Record"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声クイック記録"
+          }
+        }
+      }
+    },
+    "menuBar.needsConsent.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Melete and review what is sent to the AI. Nothing is sent until you agree."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meleteを開いて、AIに送る内容を確認してください。同意するまでは何も送りません。"
+          }
+        }
+      }
+    },
+    "menuBar.needsConsent.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review What Is Sent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送る内容を確認する"
+          }
+        }
+      }
+    },
+    "menuBar.notConnected.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available after you connect to AI. In Settings > AI Connection, connect to ChatGPT and choose a model."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AIに接続すると使えます。設定の「AI接続」でChatGPTに接続し、モデルを選んでください。"
+          }
+        }
+      }
+    },
+    "menuBar.notConnected.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定を開く"
+          }
+        }
+      }
+    },
+    "menuBar.recent.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent Workouts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近の運動記録"
+          }
+        }
+      }
+    },
+    "menuBar.recent.exerciseSeparator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        }
+      }
+    },
+    "menuBar.recent.setLine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ set %2$lld  %3$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ セット%2$lld　%3$@"
+          }
+        }
+      }
+    },
+    "menuBar.recent.moreSets": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more set"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more sets"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ほか%lldセット"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "menuBar.recent.openHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this day in Records in the main window"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインウィンドウの「記録」でこの日を開く"
+          }
+        }
+      }
+    },
+    "menuBar.demo.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replies follow a fixed script and do not read what you type. Approved records are saved only in the panel's demo memory and do not appear in recent workouts. This is separate from the main window's demo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定の台本で応答し、入力内容は読み取りません。承認した記録はパネルのデモ用メモリにだけ保存され、最近の記録には反映されません。メインウィンドウのデモとは別です。"
+          }
+        }
+      }
+    },
+    "menuBar.demo.reviewNotice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo: the values are fixed synthetic values and do not reflect your input. Approving saves only to the panel's demo memory."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デモ: 数値は固定の合成値で、入力内容は反映されていません。承認するとパネルのデモ用メモリにだけ保存します。"
+          }
+        }
+      }
+    },
+    "menuBar.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "menuBar.speaker.user": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなた"
+          }
+        }
+      }
+    },
+    "menuBar.speaker.ai": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI"
+          }
+        }
+      }
+    },
+    "menuBar.speaker.demo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デモ"
+          }
+        }
+      }
+    },
+    "menuBar.includesRecentWorkouts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your next message will include workouts from the last %lld day (set in the main window)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your next message will include workouts from the last %lld days (set in the main window)"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "次の送信に直近%lld日の運動記録を付けます（メインウィンドウで設定）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "menuBar.checkNumbers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the numbers and units before sending."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送る前に数字と単位を確かめてください。"
+          }
+        }
+      }
+    },
+    "menuBar.dictationHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To use dictation, turn on System Settings > Keyboard > Dictation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力を使うには、システム設定の「キーボード」→「音声入力」をオンにしてください。"
+          }
+        }
+      }
+    },
+    "menuBar.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only when you press Send does Melete send the text in the input field and related data to the AI service. Records are saved only after you review and approve them."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「送信」を押したときだけ、入力欄の文章などをAI接続先に送ります。記録は確認して承認したときだけ保存します。"
+          }
+        }
+      }
+    },
+    "menuBar.footer.demo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a demo, so nothing is sent outside Melete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デモのため外部へは送信しません。"
+          }
+        }
+      }
+    },
+    "menuBar.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消去"
+          }
+        }
+      }
+    },
+    "menuBar.clear.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the input field"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力欄を消去"
+          }
+        }
+      }
+    },
+    "menuBar.probe.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Record (UI Testing)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイック記録（UIテスト用）"
+          }
+        }
+      }
+    },
+    "menuBar.probe.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This window is available only in isolated launches for UI tests."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画面はUIテスト用の隔離起動でだけ使えます。"
           }
         }
       }
@@ -10228,6 +10876,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "目標を削除しました。"
+          }
+        }
+      }
+    },
+    "chat.workout.notice.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workout saved."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運動記録を保存しました。"
+          }
+        }
+      }
+    },
+    "chat.workout.notice.updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workout updated."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運動記録を修正しました。"
+          }
+        }
+      }
+    },
+    "chat.workout.notice.deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workout deleted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "運動記録を削除しました。"
           }
         }
       }

@@ -49,7 +49,9 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     // 5: ホームの「今日の声かけ」で、目標・進み・目標を作った後の関係する記録（体重の目標なら体重）を送るようになった（2026-12-04）
     // 6: おすすめメニュー・今日の声かけで、返答に使う言語（アプリの表示言語）を送るようになった。
     //    チャットでは、入力した言語で返答するよう指示を加えた（送るデータは増えていない）（2026-12-09）
-    static let currentDataSharingConsentVersion = 6
+    // 7: メニューバーのパネルからも送れるようになり、パネルと音声入力の説明を足した（2026-12-13）。
+    //    送る内容と送信先はチャットと同じだが、説明を確実に読んでもらうため、利用者の判断で同意を取り直す
+    static let currentDataSharingConsentVersion = 7
     private let defaults: UserDefaults?
 
     // nilなら操作できない（disabledReasonを表示する）
@@ -490,8 +492,8 @@ enum ChatGPTSignInErrorText {
 // 文面を変えるときは、送る内容が変わったか確かめ、変わったならcurrentDataSharingConsentVersionを上げる
 struct ChatGPTDataSharingDisclosure: View {
     /// 説明の項目（キーの接頭辞）。並び順のとおりに表示する
-    static let itemKeys = ["destination", "purpose", "sent", "recentWorkouts", "goals", "menu", "coaching",
-                           "responseLanguage", "notSent", "openAIStorage", "recordSaving"]
+    static let itemKeys = ["destination", "purpose", "sent", "recentWorkouts", "menuBar", "dictationMacOS", "dictationMelete",
+                           "goals", "menu", "coaching", "responseLanguage", "notSent", "openAIStorage", "recordSaving"]
 
     /// 表示する見出しと本文。日数を含む項目は、送る範囲の日数を差し込む
     static func items(localizer: Localizer = L10n.current) -> [(title: String, body: String)] {

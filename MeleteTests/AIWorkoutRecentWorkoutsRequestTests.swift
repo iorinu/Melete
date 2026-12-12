@@ -115,21 +115,23 @@ final class AIWorkoutRecentWorkoutsRequestTests: XCTestCase {
         let provider = QueueProvider([Self.question, Self.requestRecords])
         let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider), context: context, calendar: calendar)
 
+        let draft = AIWorkoutChatDraft()
+
         presentation.includeRecentWorkouts = true
-        presentation.inputText = "2セット目を直して"
-        await presentation.submit()
+        draft.text = "2セット目を直して"
+        await presentation.submit(from: draft)
         XCTAssertTrue(provider.received[0].catalog.recentWorkoutsIncluded)
         XCTAssertFalse(presentation.includeRecentWorkouts, "送信したらオフに戻す")
 
-        presentation.inputText = "セット2です"
-        await presentation.submit()
+        draft.text = "セット2です"
+        await presentation.submit(from: draft)
         XCTAssertFalse(provider.received[1].catalog.recentWorkoutsIncluded, "オフなら回答にも付けない")
         XCTAssertTrue(presentation.isAwaitingRecentWorkoutsPermission)
-        XCTAssertEqual(presentation.inputText, "", "許可待ちの間は入力欄を空ける")
+        XCTAssertEqual(draft.text, "", "許可待ちの間は入力欄を空ける")
 
-        presentation.declineRecentWorkouts()
+        presentation.declineRecentWorkouts(into: draft)
         XCTAssertFalse(presentation.isAwaitingRecentWorkoutsPermission)
-        XCTAssertEqual(presentation.inputText, "セット2です", "断ったら入力文を戻す")
+        XCTAssertEqual(draft.text, "セット2です", "断ったら入力文を戻す")
         XCTAssertNotNil(presentation.errorMessage)
         XCTAssertEqual(provider.received.count, 2)
     }

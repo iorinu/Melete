@@ -1,7 +1,7 @@
 # メニューバーの最近の記録と音声クイック記録（設計案）
 
-状態: 設計案（ユーザー確認待ち）。実装済み仕様ではない。1.1節の合意済み方針（残っていた選択への決定と、その後の追加の決定、同意の説明と版の扱いについての条件付きの方針を含む）を反映した版で、実装はまだ依頼されていない。
-基準: 現行コード（`Melete/MeleteApp.swift`、`Melete/MainView.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIBodyWeightProposal.swift`、`Melete/AIGoalProposal.swift`、`Melete/MenuRecommendationView.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/StoreWriteLock.swift`、`Melete/Models.swift`、`project.yml`、`scripts/package-release.sh`）、`README.ja.md`、`docs/design-doc.md`（ユーザー確認待ちの設計案）、`docs/ai-conversation-recording.md`
+状態: 設計案（ユーザー確認待ち）。実装済み仕様ではない。1.1節の合意済み方針（残っていた選択への決定と、その後の追加の決定、同意の説明と版の扱いについての条件付きの方針を含む）を反映した版。この設計案に基づく実装は2026-12-13にあり、実装済みの範囲・確認した範囲・未確認の範囲は `docs/ja/implementation/ai-conversation-recording.md` と AGENTS.md に記録している。この文書の「提案」「検証課題」は、実装の結果で確定したものとして書き換えていない（2章の「現行実装」も、この文書を書いた時点のもの）。
+基準: 現行コード（`Melete/MeleteApp.swift`、`Melete/MainView.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIBodyWeightProposal.swift`、`Melete/AIGoalProposal.swift`、`Melete/MenuRecommendationView.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/StoreWriteLock.swift`、`Melete/Models.swift`、`project.yml`、`scripts/package-release.sh`）、`README.ja.md`、`docs/ja/design/design-doc.md`（ユーザー確認待ちの設計案）、`docs/ja/implementation/ai-conversation-recording.md`
 作成日: 2026-12-04（同日、利用者の決定を反映して更新。さらに同日、残っていた選択への決定と、入力欄・確認画面・特別な起動・デモについての追加の決定（1.1節の28〜32）を反映。さらに同日、同意の説明と版の扱いについての条件付きの方針（1.1節の33）を反映し、未決事項に残っていた同意の照合を検証課題V6へ移した）
 
 この文書は、メニューバーから最近の運動記録を見て、声でさっと記録する機能の設計案です。書き分けは次のとおりです。
@@ -87,7 +87,7 @@ AIの候補と会話（6〜8章）
 
 33. 同意の説明と版は、次の条件付きの方針で扱う。
     - 実装時に、パネルから実際に送る内容と送り先を、既存チャットの送信内容と今の同意の説明（`ChatGPTDataSharingDisclosure`）に照らし合わせる（検証課題V6）。
-    - 照合の結果、送る内容が変わる場合は、AGENTS.mdのルールに従い、`ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion` を上げ、説明（チャット画面と設定画面の `ChatGPTDataSharingDisclosure`、README、`docs/ai-conversation-recording.md`）を更新し、同意を取り直す。
+    - 照合の結果、送る内容が変わる場合は、AGENTS.mdのルールに従い、`ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion` を上げ、説明（チャット画面と設定画面の `ChatGPTDataSharingDisclosure`、README、`docs/ja/implementation/ai-conversation-recording.md`）を更新し、同意を取り直す。
     - 照合の結果と、説明の文面（OS側とMelete側の区別を含む。7.1節）は、利用者に確認してもらう。
     - この方針は手順を決めたもので、照合の結果は決めていない。送る内容が変わるか、版を上げるか、上げる場合の版の数値、説明の文面は、照合と利用者の確認が済むまで決まっていない。
 
@@ -127,7 +127,7 @@ AIの候補と会話（6〜8章）
 | 入力欄の文章と「直近14日の記録を送る」の持ち主 | 入力欄の文章（`inputText`）と切り替え（`includeRecentWorkouts`）は、どちらも `AIWorkoutChatPresentation` が持つ。切り替えはチェックボックスで、`AIWorkoutChatView` がデモでないときだけ出し、送信中・取消中・確認中・許可待ちは操作できない。`submit()` は送る時点の `inputText` と `includeRecentWorkouts` を読んで送り、送信に成功したら切り替えをオフに戻し、入力欄が送った文章のままなら空にする。失敗したときはどちらも戻さない。AIが記録・目標の一覧を求めたときに「送らない」を選んだ場合や送り直しが失敗した場合は、依頼の文章を、入力欄が空なら `inputText` に戻す | `AIWorkoutChatPresentation.submit`・`declineRecentWorkouts`・`declineGoals`・`sendRecentWorkouts`・`sendGoals`、`AIWorkoutChatView.recentWorkoutsToggle` |
 | 運動記録の候補の承認の呼び出し元 | 確認画面（`AIWorkoutProposalReviewForm`）の「承認して保存」は、`AIWorkoutChatPresentation.approveReview` を通らず、受け取った `ReviewSession` で直接 `AIWorkoutProposalReviewFormAction.approve` を呼ぶ。確認画面で直した値は、その場で `ReviewSession` の `review`（`AIWorkoutProposalReview.setValue`）に書き込まれる。確認画面自身の `@State` は、エラー表示（`actionError`）と、保存・キャンセルが確定したか（`isFinished`）だけ。体重・目標のカードは `AIWorkoutChatPresentation.approveBodyWeightReview`・`approveGoalReview` を通る | `AIWorkoutProposalReviewForm.approve`、`AIWorkoutChatPresentation` |
 | デモ | 外部通信なしの固定台本（`AIWorkoutChatDemoSession`）。入力文は読まず、決まった質問の後に合成値の運動記録候補を出す。保存先はデモ専用のメモリだけのストアで、通常・隔離ストアには保存しない。体重・目標のストアは渡さないので、体重・目標の候補は扱えない。`MainView` の `@State chatDemo` にウィンドウごとに1つあり、ウィンドウを閉じると消える | `AIWorkoutChatView.swift` の `AIWorkoutChatDemoSession`・`AIWorkoutChatDemoProvider`、`AIWorkoutChatCoordinator` のコメント、`MainView.chatDemo` |
-| 二重実行の防止 | 同じcoordinatorの中だけで効く。送信中・確認中は `busy`、回答待ちの質問があれば `questionPending` で次の新規依頼を拒否する | `AIWorkoutChatCoordinator.send`・`isBusy`、`docs/ai-conversation-recording.md` 4.3節 |
+| 二重実行の防止 | 同じcoordinatorの中だけで効く。送信中・確認中は `busy`、回答待ちの質問があれば `questionPending` で次の新規依頼を拒否する | `AIWorkoutChatCoordinator.send`・`isBusy`、`docs/ja/implementation/ai-conversation-recording.md` 4.3節 |
 | 送れる文の長さ | 1発言2,000バイトまで、履歴8往復・合計32,768バイトまで | `AIWorkoutChatCoordinator` の `maxQuestionBytes` など |
 | 確認と保存 | 運動記録の候補はシート（`AIWorkoutProposalReviewForm`）、体重・目標はチャット内のカード。承認したときだけ既存の保存境界で保存し、承認時に最新データで再検証する | `AIWorkoutChatView`、`AIWorkoutChatPresentation.approveReview` |
 | 確認画面で直せるもの | 新しく作る運動記録の候補は、既存のセット・項目の値だけを直せる。運動日・種目・セットの数（追加・削除）・新しく作る種目の定義は表示だけ。直近14日の運動記録の変更・削除の候補は、確認画面では何も直せない。体重・目標のカードにも入力欄はない | `AIWorkoutProposalReview.setValue`（`change != nil` なら `notEditable`）、`AIWorkoutProposalReviewForm`、`AIWorkoutChatView` の `AIBodyWeightReviewCard`・`AIGoalReviewCard` |
@@ -376,7 +376,7 @@ sequenceDiagram
 - 合意済み（1.1節の23）: 通常起動でAIに接続していないときは、パネルの入力欄を使えなくし、設定画面へ案内する。パネルではデモを出さない。メインウィンドウのチャットは今どおりデモを出す。
 - 提案（合意前）: 案内の文言は「AIに接続すると使えます」とし、ボタンで設定画面の「AI接続」タブを開く（特定のタブを開けるかは実装時に確かめる）。接続済みでモデルを選んでいないときも、同じく設定画面へ案内する。
 - UIテスト用の隔離起動では、パネルのクイック記録に外部通信なしのデモを使う（合意済み、1.1節の18。9.3節）。パネルのデモはメインウィンドウのデモと独立させる（合意済み、1.1節の32。8.2節）。
-- **送る内容と同意の版**（合意済みの条件付きの方針、1.1節の33）: この文書では、同意の版を上げなくてよいとも、上げるとも断定しない。実装するときに、パネルから実際に送る内容（入力欄の文章、メインウィンドウの切り替えがオンのときや許可したときの直近14日の運動記録（6.4節）、目標の一覧、種目の情報など、リクエストに入るものすべて）と送り先を、既存チャットの送信内容と `ChatGPTDataSharingDisclosure` の説明に1つずつ照らし合わせる（検証課題V6）。送る内容が変わる場合は、AGENTS.mdのルールどおり `ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion` を上げて同意を取り直し、チャット画面と設定画面の説明（`ChatGPTDataSharingDisclosure`）、README、`docs/ai-conversation-recording.md` も合わせて更新する。パネルの送信対象の表示（1.1節の30）は、送る内容を利用者に知らせるためのもので、同意の説明の代わりにはならない。照合の結果と、説明に足す文面は利用者に確認する（1.1節の33）。照合はまだ行っていないので、送る内容が変わるか、版を上げるか、上げる場合の版の数値は、この文書では決めない。
+- **送る内容と同意の版**（合意済みの条件付きの方針、1.1節の33）: この文書では、同意の版を上げなくてよいとも、上げるとも断定しない。実装するときに、パネルから実際に送る内容（入力欄の文章、メインウィンドウの切り替えがオンのときや許可したときの直近14日の運動記録（6.4節）、目標の一覧、種目の情報など、リクエストに入るものすべて）と送り先を、既存チャットの送信内容と `ChatGPTDataSharingDisclosure` の説明に1つずつ照らし合わせる（検証課題V6）。送る内容が変わる場合は、AGENTS.mdのルールどおり `ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion` を上げて同意を取り直し、チャット画面と設定画面の説明（`ChatGPTDataSharingDisclosure`）、README、`docs/ja/implementation/ai-conversation-recording.md` も合わせて更新する。パネルの送信対象の表示（1.1節の30）は、送る内容を利用者に知らせるためのもので、同意の説明の代わりにはならない。照合の結果と、説明に足す文面は利用者に確認する（1.1節の33）。照合はまだ行っていないので、送る内容が変わるか、版を上げるか、上げる場合の版の数値は、この文書では決めない。
 - **OS側とMelete側の区別**: 音声入力（音声から文字にする処理）はmacOSの機能で、その処理場所や送り先はMeleteの同意の対象ではなく、Meleteから保証もできない。説明では次の2つを分けて書く。下の文は書き方の例（提案）で、確定した文面ではない。文面は照合のあとに利用者に確認する（1.1節の33）。
   - macOS側: 「音声入力の処理は、macOSの音声入力の設定と仕様に従います」。処理場所・送り先について、確かめていないことは書かない。「Mac内だけで処理します」とは書かない（1.2節）。
   - Melete側: 「Meleteのアプリ自身は音声を受け取らず、音声を保存したり、AIへ送ったりしません。Meleteが送るのは、送信を押したときの入力欄の文章など、同意の説明にある内容です」。この文はMeleteのコードの動作の説明であり、macOSが音声をどう扱うかの保証ではないことが読み取れるように書く。
@@ -590,4 +590,4 @@ sequenceDiagram
 - `MeleteUITests/`: パネル（または代わりのウィンドウ）の隔離起動でのUIテスト（12.2節）。
 - `Melete/ChatGPTConnectionSettings.swift`: `ChatGPTDataSharingDisclosure` の文面。送る内容の照合（検証課題V6）で送る内容が変わると分かり、利用者の確認を経て版を上げることになった場合は `currentDataSharingConsentVersion`（1.1節の33）。
 - `project.yml`: 音声入力のための権限の追加は無い（6.1節）。`LSUIElement` も足さない（1.1節の13）。ほかの理由で変える場合は `xcodegen generate` で生成物を作り直す。
-- `README.md`・`README.ja.md`・`docs/ai-conversation-recording.md`・`AGENTS.md`・`CHANGELOG.md`: 実装した範囲に合わせて更新する。
+- `README.md`・`README.ja.md`・`docs/ja/implementation/ai-conversation-recording.md`・`AGENTS.md`・`CHANGELOG.md`: 実装した範囲に合わせて更新する。

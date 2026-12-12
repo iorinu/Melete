@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 import SwiftData
 @testable import Melete
@@ -48,6 +49,8 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
         let metric: MetricDefinition
         let presentation: AIWorkoutChatPresentation
         let provider: SyntheticProvider
+        // 1つの画面の入力欄
+        let draft: AIWorkoutChatDraft
     }
 
     private func makeFixture() throws -> Fixture {
@@ -63,7 +66,8 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
         let provider = SyntheticProvider(replies: [.question, .proposal])
         let coordinator = AIWorkoutChatCoordinator(provider: provider)
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator, context: context, calendar: Self.calendar)
-        return Fixture(container: container, context: context, exercise: exercise, metric: metric, presentation: presentation, provider: provider)
+        return Fixture(container: container, context: context, exercise: exercise, metric: metric, presentation: presentation, provider: provider,
+                       draft: AIWorkoutChatDraft())
     }
 
     private static var calendar: Calendar {
@@ -78,24 +82,24 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
 
     func testInitialSubmitDisplaysQuestionAsConversationAndClearsInput() async throws {
         let fixture = try makeFixture()
-        fixture.presentation.inputText = "合成の依頼"
+        fixture.draft.text = "合成の依頼"
 
-        await fixture.presentation.submit()
+        await fixture.presentation.submit(from: fixture.draft)
 
         XCTAssertEqual(fixture.presentation.pendingQuestion, "何セットですか？")
-        XCTAssertEqual(fixture.presentation.inputText, "")
+        XCTAssertEqual(fixture.draft.text, "")
         XCTAssertEqual(fixture.presentation.messages.map(\.role), [.user, .assistant])
         XCTAssertEqual(fixture.presentation.messages.map(\.text), ["合成の依頼", "何セットですか？"])
         XCTAssertNil(fixture.presentation.reviewSession)
         XCTAssertEqual(try count(fixture.container), 0)
         XCTAssertFalse(fixture.context.hasChanges)
 
-        fixture.presentation.inputText = "2セット"
-        await fixture.presentation.submit()
+        fixture.draft.text = "2セット"
+        await fixture.presentation.submit(from: fixture.draft)
         let session = try XCTUnwrap(fixture.presentation.reviewSession)
         XCTAssertEqual(session.status, .reviewing)
         XCTAssertNil(fixture.presentation.pendingQuestion)
-        XCTAssertEqual(fixture.presentation.inputText, "")
+        XCTAssertEqual(fixture.draft.text, "")
         XCTAssertEqual(fixture.provider.requests.map(\.message), ["合成の依頼", "2セット"])
         XCTAssertEqual(try count(fixture.container), 0)
 
@@ -114,20 +118,20 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
         let context = ModelContext(container)
         let provider = SyntheticProvider(failingWith: SyntheticFailure())
         let presentation = AIWorkoutChatPresentation(coordinator: AIWorkoutChatCoordinator(provider: provider), context: context, calendar: Self.calendar)
-        presentation.inputText = "合成の依頼"
+        let draft = AIWorkoutChatDraft(text: "合成の依頼")
 
-        await presentation.submit()
+        await presentation.submit(from: draft)
 
-        XCTAssertEqual(presentation.inputText, "合成の依頼")
+        XCTAssertEqual(draft.text, "合成の依頼")
         XCTAssertTrue(presentation.messages.isEmpty)
         XCTAssertNotNil(presentation.errorMessage)
         XCTAssertEqual(try count(container), 0)
 
         let fixture = try makeFixture()
-        fixture.presentation.inputText = "合成の依頼"
-        await fixture.presentation.submit()
-        fixture.presentation.inputText = "2セット"
-        await fixture.presentation.submit()
+        fixture.draft.text = "合成の依頼"
+        await fixture.presentation.submit(from: fixture.draft)
+        fixture.draft.text = "2セット"
+        await fixture.presentation.submit(from: fixture.draft)
         XCTAssertNotNil(fixture.presentation.reviewSession)
         fixture.presentation.cancel()
         XCTAssertEqual(try count(fixture.container), 0)
@@ -135,10 +139,10 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
 
     func testExternalReviewDismissKeepsSessionEditableAndExplicitApprovalSaves() async throws {
         let fixture = try makeFixture()
-        fixture.presentation.inputText = "合成の依頼"
-        await fixture.presentation.submit()
-        fixture.presentation.inputText = "2セット"
-        await fixture.presentation.submit()
+        fixture.draft.text = "合成の依頼"
+        await fixture.presentation.submit(from: fixture.draft)
+        fixture.draft.text = "2セット"
+        await fixture.presentation.submit(from: fixture.draft)
 
         let session = try XCTUnwrap(fixture.presentation.reviewSession)
         XCTAssertEqual(session.status, .reviewing)
@@ -162,10 +166,10 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
 
     func testCancelAfterReviewDismissClearsSessionWithoutSaving() async throws {
         let fixture = try makeFixture()
-        fixture.presentation.inputText = "合成の依頼"
-        await fixture.presentation.submit()
-        fixture.presentation.inputText = "2セット"
-        await fixture.presentation.submit()
+        fixture.draft.text = "合成の依頼"
+        await fixture.presentation.submit(from: fixture.draft)
+        fixture.draft.text = "2セット"
+        await fixture.presentation.submit(from: fixture.draft)
 
         let session = try XCTUnwrap(fixture.presentation.reviewSession)
         fixture.presentation.refreshReviewState()
@@ -182,10 +186,10 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
 
     func testRefreshReviewStateClearsSessionFinishedByReviewFormActionAndAllowsNextConversation() async throws {
         let fixture = try makeFixture()
-        fixture.presentation.inputText = "合成の依頼"
-        await fixture.presentation.submit()
-        fixture.presentation.inputText = "2セット"
-        await fixture.presentation.submit()
+        fixture.draft.text = "合成の依頼"
+        await fixture.presentation.submit(from: fixture.draft)
+        fixture.draft.text = "2セット"
+        await fixture.presentation.submit(from: fixture.draft)
 
         let approvedSession = try XCTUnwrap(fixture.presentation.reviewSession)
         guard case .saved = AIWorkoutProposalReviewFormAction.approve(approvedSession, in: fixture.context) else {
@@ -195,23 +199,23 @@ final class AIWorkoutChatPresentationTests: XCTestCase {
         XCTAssertNil(fixture.presentation.reviewSession)
 
         fixture.provider.replies = [.question]
-        fixture.presentation.inputText = "次の合成依頼"
-        await fixture.presentation.submit()
+        fixture.draft.text = "次の合成依頼"
+        await fixture.presentation.submit(from: fixture.draft)
         XCTAssertEqual(fixture.presentation.pendingQuestion, "何セットですか？")
 
         // cancel経由で終了したsessionもrefresh後に破棄し、次の会話を開始できること。
         let secondFixture = try makeFixture()
-        secondFixture.presentation.inputText = "合成の依頼"
-        await secondFixture.presentation.submit()
-        secondFixture.presentation.inputText = "2セット"
-        await secondFixture.presentation.submit()
+        secondFixture.draft.text = "合成の依頼"
+        await secondFixture.presentation.submit(from: secondFixture.draft)
+        secondFixture.draft.text = "2セット"
+        await secondFixture.presentation.submit(from: secondFixture.draft)
         let cancelledSession = try XCTUnwrap(secondFixture.presentation.reviewSession)
         XCTAssertEqual(AIWorkoutProposalReviewFormAction.cancel(cancelledSession), .closed)
         secondFixture.presentation.refreshReviewState()
         XCTAssertNil(secondFixture.presentation.reviewSession)
         secondFixture.provider.replies = [.question]
-        secondFixture.presentation.inputText = "次の合成依頼"
-        await secondFixture.presentation.submit()
+        secondFixture.draft.text = "次の合成依頼"
+        await secondFixture.presentation.submit(from: secondFixture.draft)
         XCTAssertEqual(secondFixture.presentation.pendingQuestion, "何セットですか？")
     }
 }
@@ -256,12 +260,12 @@ final class AIWorkoutChatDemoTests: XCTestCase {
 
     // 1往復目（質問）→2往復目（候補）まで進めて、確認中のsessionを返す
     private func advanceToReview(_ demo: AIWorkoutChatDemoSession, first: String = "合成の依頼", answer: String = "合成の回答") async throws -> AIWorkoutProposalCoordinator.ReviewSession {
-        demo.presentation.inputText = first
-        await demo.presentation.submit()
+        let draft = AIWorkoutChatDraft(text: first)
+        await demo.presentation.submit(from: draft)
         XCTAssertEqual(demo.presentation.pendingQuestion, AIWorkoutChatDemoSession.question(localizer: demo.localizer))
         XCTAssertNil(demo.presentation.reviewSession)
-        demo.presentation.inputText = answer
-        await demo.presentation.submit()
+        draft.text = answer
+        await demo.presentation.submit(from: draft)
         return try XCTUnwrap(demo.presentation.reviewSession)
     }
 
@@ -377,4 +381,513 @@ final class AIWorkoutChatDemoTests: XCTestCase {
 
         guard case .ready = AIWorkoutChatDemoSession.prepare() else { return XCTFail("通常はデモを準備できること") }
     }
+}
+
+/// メニューバーのパネル（最近の運動記録・音声クイック記録）と、会話の共有・画面ごとの入力欄のテスト。
+/// providerは固定の応答を順に返す合成のもので、外部へは送らない。ストアはすべてメモリ上だけ
+@MainActor
+final class MenuBarQuickRecordTests: XCTestCase {
+    @MainActor private final class QueueProvider: AIWorkoutChatProvider {
+        enum Reply {
+            case json([String: Any])
+            case failure
+        }
+
+        var replies: [Reply]
+        private(set) var received: [AIWorkoutChatRequest] = []
+
+        init(_ replies: [Reply]) { self.replies = replies }
+
+        func send(_ request: AIWorkoutChatRequest) async throws -> AIWorkoutChatResponse {
+            received.append(request)
+            switch replies.removeFirst() {
+            case let .json(json): return AIWorkoutChatResponse(json: try JSONSerialization.data(withJSONObject: json))
+            case .failure: throw SyntheticFailure()
+            }
+        }
+    }
+
+    private struct SyntheticFailure: Error {}
+
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var weightContainer: ModelContainer!
+    private var goalContainer: ModelContainer!
+    private var exercise: Exercise!
+    private var metric: MetricDefinition!
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        return calendar
+    }()
+    private let now = Date()
+
+    override func setUp() async throws {
+        let schema = Schema(versionedSchema: MeleteSchemaV1.self)
+        container = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration("MenuBarQuickRecord-\(UUID())", schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
+        context = ModelContext(container)
+        metric = MetricDefinition(name: "回数", unit: "回", allowsDecimal: false, isRequired: false, sortOrder: 0)
+        exercise = Exercise(name: "合成種目", metrics: [metric])
+        context.insert(exercise)
+        try context.save()
+        let weightSchema = Schema(versionedSchema: BodyWeightSchemaV1.self)
+        weightContainer = try ModelContainer(for: weightSchema, configurations: [
+            ModelConfiguration("MenuBarQuickRecordWeight-\(UUID())", schema: weightSchema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
+        let goalSchema = Schema(versionedSchema: GoalSchemaV1.self)
+        goalContainer = try ModelContainer(for: goalSchema, configurations: [
+            ModelConfiguration("MenuBarQuickRecordGoal-\(UUID())", schema: goalSchema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
+    }
+
+    private func day(_ daysAgo: Int) -> String {
+        Workout.dayString(from: calendar.date(byAdding: .day, value: -daysAgo, to: now)!, calendar: calendar)
+    }
+
+    private func coordinator(_ provider: QueueProvider) -> AIWorkoutChatCoordinator {
+        let fixed = now
+        return AIWorkoutChatCoordinator(provider: provider, bodyWeightContainer: weightContainer, goalContainer: goalContainer,
+                                        now: { fixed })
+    }
+
+    private func workoutCount() throws -> Int {
+        try ModelContext(container).fetchCount(FetchDescriptor<Workout>())
+    }
+
+    private func proposalReply(day: String) -> QueueProvider.Reply {
+        .json(["kind": "createWorkout", "day": day,
+               "entries": [["exerciseID": exercise.id.uuidString, "sets": [["values": [[
+                   "metricID": metric.id.uuidString, "value": "7", "unit": "回",
+               ]]]]]]])
+    }
+
+    private static let question: QueueProvider.Reply = .json(["kind": "askQuestion", "question": "何セットですか？"])
+    private static let english = Localizer(language: .english, showsMissingKeys: true)
+    private static let japanese = Localizer(language: .japanese, showsMissingKeys: true)
+
+    // 合成の運動記録を作る。setCounts は種目ごとのセット数
+    @discardableResult
+    private func makeWorkout(daysAgo: Int, createdAt: Date, setCounts: [Int], scaled: Int64? = 7_000) throws -> Workout {
+        let records = setCounts.enumerated().map { index, count in
+            ExerciseRecord(exercise: exercise, sortOrder: index, sets: (1...count).map { order in
+                SetRecord(sortOrder: order, values: [MetricValue(metric: metric, scaledValue: scaled)])
+            })
+        }
+        let date = calendar.date(byAdding: .day, value: -daysAgo, to: now)!
+        let workout = Workout(day: date, records: records, calendar: calendar)
+        workout.createdAt = createdAt
+        context.insert(workout)
+        try context.save()
+        return workout
+    }
+
+    // MARK: - 最近の運動記録
+
+    func testRecentWorkoutsAreLatestThreeWithoutPeriodLimitOrderedByDayThenCreatedAt() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let old = try makeWorkout(daysAgo: 400, createdAt: base, setCounts: [1])
+        let sameDayEarlier = try makeWorkout(daysAgo: 2, createdAt: base, setCounts: [1])
+        let sameDayLater = try makeWorkout(daysAgo: 2, createdAt: base.addingTimeInterval(60), setCounts: [1])
+        let newest = try makeWorkout(daysAgo: 0, createdAt: base, setCounts: [1])
+
+        // パネルと同じ読み方（並び・件数）で読む
+        let summaries = MenuBarRecentWorkouts.summaries(from: try context.fetch(MenuBarRecentWorkouts.descriptor))
+        XCTAssertEqual(summaries.map(\.id), [newest.id, sameDayLater.id, sameDayEarlier.id])
+        XCTAssertFalse(summaries.map(\.id).contains(old.id))
+
+        // 古い記録しかなくても、期間で区切らずに表示する
+        for workout in [sameDayEarlier, sameDayLater, newest] { context.delete(workout) }
+        try context.save()
+        let onlyOld = MenuBarRecentWorkouts.summaries(from: try context.fetch(MenuBarRecentWorkouts.descriptor))
+        XCTAssertEqual(onlyOld.map(\.id), [old.id])
+        XCTAssertEqual(onlyOld.first?.day, day(400))
+    }
+
+    func testSetsAreLimitedToThreePerWorkoutAndHiddenSetsAreCounted() throws {
+        let four = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 0, createdAt: now, setCounts: [4]))
+        XCTAssertEqual(four.sets.count, 3)
+        XCTAssertEqual(four.hiddenSetCount, 1)
+        let five = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 1, createdAt: now, setCounts: [2, 3]))
+        XCTAssertEqual(five.sets.count, 3)
+        XCTAssertEqual(five.hiddenSetCount, 2)
+        XCTAssertEqual(five.exerciseNames, ["合成種目"], "同じ種目を2回記録しても種目名は1回だけ")
+        let three = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 2, createdAt: now, setCounts: [3]))
+        XCTAssertEqual(three.hiddenSetCount, 0)
+        // 値の書式は履歴画面と同じ。訳は言語を指定して確かめる
+        let workout = try makeWorkout(daysAgo: 2, createdAt: now, setCounts: [1])
+        LocalizationAssertion.equal(MenuBarRecentWorkouts.summary(of: workout, localizer: Self.japanese).sets.first?.valuesText,
+                                    "回数: 7回", localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarRecentWorkouts.summary(of: workout, localizer: Self.english).sets.first?.valuesText,
+                                    "回数: 7 回", localizer: Self.english)
+    }
+
+    func testUnfilledValueArchivedExerciseAndEmpty() throws {
+        exercise.isArchived = true
+        try context.save()
+        let unfilled = try makeWorkout(daysAgo: 0, createdAt: now, setCounts: [1], scaled: nil)
+        let summary = MenuBarRecentWorkouts.summary(of: unfilled, localizer: Self.japanese)
+        LocalizationAssertion.equal(summary.sets.first?.valuesText, "回数: 未入力", localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarRecentWorkouts.summary(of: unfilled, localizer: Self.english).sets.first?.valuesText,
+                                    "回数: Not entered", localizer: Self.english)
+        XCTAssertEqual(summary.exerciseNames, ["合成種目"], "アーカイブした種目の記録もそのまま表示する")
+        XCTAssertTrue(MenuBarRecentWorkouts.summaries(from: []).isEmpty)
+    }
+
+    // パネルの文言を英語・日本語の両方で確かめる。セット数・日数の複数形と、差し込みの順番
+    func testPanelTextInBothLanguages() {
+        let line = MenuBarRecentWorkoutSummary.SetLine(exerciseName: "合成種目", setOrder: 2, valuesText: "回数: 7回")
+        LocalizationAssertion.equal(MenuBarQuickRecordText.setLine(line, localizer: Self.english), "合成種目 set 2  回数: 7回",
+                                    key: "menuBar.recent.setLine", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.setLine(line, localizer: Self.japanese), "合成種目 セット2　回数: 7回",
+                                    key: "menuBar.recent.setLine", language: .japanese, localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.moreSets(1, localizer: Self.english), "1 more set",
+                                    key: "menuBar.recent.moreSets", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.moreSets(2, localizer: Self.english), "2 more sets",
+                                    key: "menuBar.recent.moreSets", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.moreSets(2, localizer: Self.japanese), "ほか2セット",
+                                    key: "menuBar.recent.moreSets", language: .japanese, localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.includesRecentWorkouts(days: 14, localizer: Self.english),
+                                    "Your next message will include workouts from the last 14 days (set in the main window)",
+                                    key: "menuBar.includesRecentWorkouts", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.includesRecentWorkouts(days: 14, localizer: Self.japanese),
+                                    "次の送信に直近14日の運動記録を付けます（メインウィンドウで設定）",
+                                    key: "menuBar.includesRecentWorkouts", language: .japanese, localizer: Self.japanese)
+        // 会話の文は翻訳せずにそのまま差し込む
+        let reply = AIWorkoutChatPresentation.Message(role: .assistant, text: "何セットですか？")
+        LocalizationAssertion.equal(MenuBarQuickRecordText.message(reply, isDemo: false, localizer: Self.english), "AI: 何セットですか？",
+                                    key: "menuBar.message", language: .english, localizer: Self.english, alsoUsing: ["menuBar.speaker.ai"])
+        LocalizationAssertion.equal(MenuBarQuickRecordText.message(reply, isDemo: true, localizer: Self.japanese), "デモ: 何セットですか？",
+                                    key: "menuBar.message", language: .japanese, localizer: Self.japanese, alsoUsing: ["menuBar.speaker.demo"])
+        LocalizationAssertion.equal(MenuBarQuickRecordText.exerciseNames(["ベンチ", "スクワット"], localizer: Self.english), "ベンチ, スクワット",
+                                    key: "menuBar.recent.exerciseSeparator", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.exerciseNames(["ベンチ", "スクワット"], localizer: Self.japanese), "ベンチ、スクワット",
+                                    key: "menuBar.recent.exerciseSeparator", language: .japanese, localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.footer(isDemo: true, localizer: Self.english),
+                                    "This is a demo, so nothing is sent outside Melete.",
+                                    key: "menuBar.footer.demo", language: .english, localizer: Self.english)
+    }
+
+    // MARK: - パネルの状態
+
+    func testModeResolution() {
+        func mode(container: Bool = true, store: MainView.StoreMode = .v1, isolated: Bool = false,
+                  live: Bool = false, consent: Bool = false) -> MenuBarQuickRecordMode {
+            MenuBarQuickRecordMode.resolve(containerAvailable: container, storeMode: store, isolatedStoreActive: isolated,
+                                           hasChatConfiguration: live, needsDataSharingConsent: consent)
+        }
+        XCTAssertEqual(mode(container: false, live: true), .startupFailed)
+        XCTAssertEqual(mode(store: .isolatedV2Experimental, isolated: true), .v2Disabled, "V2はscratchでも隔離より優先して無効")
+        XCTAssertEqual(mode(isolated: true, live: true), .isolatedDemo, "隔離起動では実AIへ送らない")
+        XCTAssertEqual(mode(live: true), .live)
+        XCTAssertEqual(mode(consent: true), .needsConsent)
+        XCTAssertEqual(mode(), .notConnected, "未接続ではデモにしない")
+    }
+
+    // MARK: - 入力欄は画面ごと、会話は共有
+
+    func testSubmitSendsOnlyTheOperatingScreensTextAndClearsOnlyThatScreen() async throws {
+        let provider = QueueProvider([Self.question])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        let panel = AIWorkoutChatDraft(text: "パネルの文章")
+        let window = AIWorkoutChatDraft(text: "ウィンドウの書きかけ")
+
+        await presentation.submit(from: panel)
+
+        XCTAssertEqual(provider.received.map(\.message), ["パネルの文章"])
+        XCTAssertEqual(panel.text, "")
+        XCTAssertEqual(window.text, "ウィンドウの書きかけ", "ほかの画面の入力欄は変えない")
+        XCTAssertEqual(presentation.pendingQuestion, "何セットですか？", "会話はどの画面からも同じものが見える")
+    }
+
+    func testNothingIsSentWithoutExplicitSubmit() {
+        let provider = QueueProvider([Self.question])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        let panel = AIWorkoutChatDraft()
+        // 文字起こしが入力欄に入っただけの状態
+        panel.text = "ベンチ60キロ10回"
+        XCTAssertTrue(AIWorkoutChatSubmitRule.canSubmit(presentation: presentation, text: panel.text))
+        XCTAssertTrue(provider.received.isEmpty)
+        XCTAssertFalse(AIWorkoutChatSubmitRule.canSubmit(presentation: presentation, text: "  \n"))
+    }
+
+    func testDeclineRestoresTextIntoOperatingScreenOnly() async throws {
+        let provider = QueueProvider([.json(["kind": "requestRecentWorkouts"])])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        let panel = AIWorkoutChatDraft(text: "昨日の記録を直して")
+        let window = AIWorkoutChatDraft()
+
+        await presentation.submit(from: panel)
+        XCTAssertTrue(presentation.isAwaitingRecentWorkoutsPermission)
+        XCTAssertFalse(AIWorkoutChatSubmitRule.canSubmit(presentation: presentation, text: "別の依頼"), "許可待ちの間はどの画面からも送れない")
+
+        presentation.declineRecentWorkouts(into: window)
+        XCTAssertEqual(window.text, "昨日の記録を直して", "操作した画面の入力欄に戻す")
+        XCTAssertEqual(panel.text, "")
+    }
+
+    // 6.4節の1〜3: メインウィンドウの「直近14日の記録を送る」は共有され、パネルからの送信にも効く
+    func testSharedRecentWorkoutsToggleAppliesToPanelSubmit() async throws {
+        try makeWorkout(daysAgo: 1, createdAt: now, setCounts: [1])
+        let provider = QueueProvider([.failure, Self.question])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        let panel = AIWorkoutChatDraft(text: "パネルから")
+
+        // メインウィンドウでオンにした
+        presentation.includeRecentWorkouts = true
+
+        // 失敗したらオンのまま残り、文章も残る
+        await presentation.submit(from: panel)
+        XCTAssertTrue(provider.received[0].catalog.recentWorkoutsIncluded)
+        XCTAssertTrue(presentation.includeRecentWorkouts)
+        XCTAssertEqual(panel.text, "パネルから")
+
+        // 成功したらオフに戻る（パネルの表示も消える）
+        await presentation.submit(from: panel)
+        XCTAssertTrue(provider.received[1].catalog.recentWorkoutsIncluded)
+        XCTAssertFalse(presentation.includeRecentWorkouts)
+    }
+
+    // MARK: - 複数の場所からの承認
+
+    private func reviewingPresentation() async throws -> AIWorkoutChatPresentation {
+        let provider = QueueProvider([proposalReply(day: day(0))])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        XCTAssertNotNil(presentation.reviewSession)
+        return presentation
+    }
+
+    func testApprovingSameWorkoutReviewFromTwoPlacesSavesOnce() async throws {
+        let presentation = try await reviewingPresentation()
+        let session = try XCTUnwrap(presentation.reviewSession)
+        XCTAssertFalse(AIWorkoutChatSubmitRule.canSubmit(presentation: presentation, text: "次"), "確認中はどこからも送れない")
+
+        // パネルの確認画面とメインウィンドウの確認画面が同じ候補を承認する
+        guard case let .saved(first) = AIWorkoutProposalReviewFormAction.approve(session, in: context) else { return XCTFail() }
+        guard case let .saved(second) = AIWorkoutProposalReviewFormAction.approve(session, in: context) else { return XCTFail() }
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(try workoutCount(), 1)
+        // 共有の状態に反映され、もう一方の画面は承認できる状態で残らない
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.cancel(session).isClosed, false)
+        presentation.refreshReviewState()
+        XCTAssertNil(presentation.reviewSession)
+        XCTAssertNil(presentation.approveReview())
+        XCTAssertEqual(try workoutCount(), 1)
+    }
+
+    func testCancelInOnePlaceThenApproveElsewhereSavesNothing() async throws {
+        let presentation = try await reviewingPresentation()
+        let session = try XCTUnwrap(presentation.reviewSession)
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.cancel(session), .closed)
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.approve(session, in: context), .closed)
+        presentation.refreshReviewState()
+        XCTAssertNil(presentation.reviewSession)
+        XCTAssertEqual(try workoutCount(), 0)
+    }
+
+    func testApprovingBodyWeightCardTwiceSavesOnce() async throws {
+        let provider = QueueProvider([.json(["kind": "setBodyWeight", "day": day(0), "value": "65.4", "unit": "kg"])])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "体重65.4"))
+        XCTAssertNotNil(presentation.bodyWeightReview)
+
+        presentation.approveBodyWeightReview()
+        presentation.approveBodyWeightReview()
+        XCTAssertNil(presentation.bodyWeightReview)
+        XCTAssertEqual(try weightContainer.mainContext.fetchCount(FetchDescriptor<BodyWeight>()), 1)
+    }
+
+    // 体重のカードを一方でキャンセルした後に、もう一方の画面のカードで承認しても保存しない
+    func testCancellingBodyWeightCardThenApprovingElsewhereSavesNothing() async throws {
+        let provider = QueueProvider([.json(["kind": "setBodyWeight", "day": day(0), "value": "65.4", "unit": "kg"])])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "体重65.4"))
+        XCTAssertNotNil(presentation.bodyWeightReview)
+
+        presentation.cancel(restoringInto: AIWorkoutChatDraft())
+        presentation.approveBodyWeightReview()
+        XCTAssertNil(presentation.bodyWeightReview)
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertEqual(try weightContainer.mainContext.fetchCount(FetchDescriptor<BodyWeight>()), 0)
+    }
+
+    func testApprovingGoalCardTwiceSavesOnceAndCancelElsewhereSavesNothing() async throws {
+        let goal: QueueProvider.Reply = .json(["kind": "createGoal", "goal": ["type": "frequency", "daysPerWeek": 3]])
+        let provider = QueueProvider([goal, goal])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "週3回の目標"))
+        XCTAssertNotNil(presentation.goalReview)
+
+        // パネルのカードとメインウィンドウのカードで続けて承認する
+        presentation.approveGoalReview()
+        presentation.approveGoalReview()
+        XCTAssertNil(presentation.goalReview)
+        XCTAssertEqual(try goalContainer.mainContext.fetchCount(FetchDescriptor<Goal>()), 1)
+
+        // 一方でキャンセルした後に、もう一方で承認しても保存しない
+        await presentation.submit(from: AIWorkoutChatDraft(text: "週3回の目標"))
+        XCTAssertNotNil(presentation.goalReview)
+        presentation.cancel(restoringInto: AIWorkoutChatDraft())
+        presentation.approveGoalReview()
+        XCTAssertNil(presentation.goalReview)
+        XCTAssertEqual(try goalContainer.mainContext.fetchCount(FetchDescriptor<Goal>()), 1)
+    }
+
+    // 確認画面（パネル内・シート）で保存したときの知らせは会話と一緒に共有し、どの画面から送っても次の送信で消える
+    func testWorkoutSavedNoticeIsSharedAndClearedByNextSubmitFromAnyScreen() async throws {
+        let provider = QueueProvider([proposalReply(day: day(0)), Self.question])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        let session = try XCTUnwrap(presentation.reviewSession)
+
+        // パネルの確認画面で承認し、パネルとメインウィンドウの両方が確定を知らせる（2回目は何も変えない）
+        guard case .saved = AIWorkoutProposalReviewFormAction.approve(session, in: context) else { return XCTFail() }
+        presentation.refreshReviewState()
+        presentation.refreshReviewState()
+        XCTAssertNil(presentation.reviewSession)
+        // 知らせは起動時の表示言語で変わる
+        let expectedNotice = switch L10n.language {
+        case .english: "Workout saved."
+        case .japanese: "運動記録を保存しました。"
+        }
+        LocalizationAssertion.equal(presentation.noticeMessage, expectedNotice, localizer: L10n.current)
+        XCTAssertEqual(try workoutCount(), 1)
+
+        // メインウィンドウから次の依頼を送ると、パネルにも残っていた知らせが消える
+        await presentation.submit(from: AIWorkoutChatDraft(text: "次の依頼"))
+        XCTAssertNil(presentation.noticeMessage)
+    }
+
+    func testCancelledWorkoutReviewShowsNoSavedNotice() async throws {
+        let presentation = try await reviewingPresentation()
+        let session = try XCTUnwrap(presentation.reviewSession)
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.cancel(session), .closed)
+        presentation.refreshReviewState()
+        XCTAssertNil(presentation.reviewSession)
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertEqual(try workoutCount(), 0)
+    }
+
+    // MARK: - アプリ全体で1つの会話
+
+    func testSharedLiveChatKeepsConversationPerModelAndDiscardsOnConsentRevocation() async throws {
+        let consent = CurrentValueSubject<Bool, Never>(true)
+        let hub = SharedLiveWorkoutChat(consentChanges: consent.eraseToAnyPublisher())
+        let provider = QueueProvider([Self.question])
+        var made = 0
+        let make = { () -> SharedLiveWorkoutChat.Live in
+            made += 1
+            return .init(model: "model-a", presentation: AIWorkoutChatPresentation(coordinator: self.coordinator(provider),
+                                                                                    context: self.context, calendar: self.calendar),
+                         transport: nil)
+        }
+        hub.prepare(model: "model-a", make: make)
+        hub.prepare(model: "model-a", make: make)
+        XCTAssertEqual(made, 1, "同じモデルなら会話を作り直さない（どの画面から用意しても同じ会話）")
+        let presentation = try XCTUnwrap(hub.presentation(forModel: "model-a"))
+        XCTAssertNil(hub.presentation(forModel: "model-b"))
+
+        await presentation.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        XCTAssertNotNil(presentation.pendingQuestion)
+
+        consent.send(false)
+        XCTAssertNil(hub.live)
+        XCTAssertNil(presentation.pendingQuestion, "同意を取り消したら会話を取り消して捨てる")
+    }
+
+    // モデルを変えて会話を作り直すときは、古い会話の確認中の候補を取り消す。
+    // 残すと、どこかの画面に残った古い確認画面から、捨てた会話の候補を承認できてしまう
+    func testChangingModelCancelsOldConversationsReview() async throws {
+        let hub = SharedLiveWorkoutChat(consentChanges: Just(true).eraseToAnyPublisher())
+        let provider = QueueProvider([proposalReply(day: day(0))])
+        let old = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        hub.prepare(model: "model-a") { .init(model: "model-a", presentation: old, transport: nil) }
+        await old.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        let session = try XCTUnwrap(old.reviewSession)
+
+        hub.prepare(model: "model-b") {
+            .init(model: "model-b", presentation: AIWorkoutChatPresentation(coordinator: self.coordinator(QueueProvider([])),
+                                                                             context: self.context, calendar: self.calendar),
+                  transport: nil)
+        }
+        XCTAssertNil(old.reviewSession)
+        XCTAssertEqual(session.review.state, .cancelled, "古い確認画面は閉じる（取り消し済みになる）")
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.approve(session, in: context), .closed, "古い候補は承認しても保存しない")
+        XCTAssertEqual(try workoutCount(), 0)
+    }
+
+    // MARK: - 通知の予約し直し（メインウィンドウが無いときも）
+
+    func testLastWorkoutDayObserverReportsChangesFromApprovalsAndDeletions() async throws {
+        let mainContext = container.mainContext
+        var reported: [String?] = []
+        var expectation = XCTestExpectation(description: "最初の保存")
+        let observer = WorkoutLastDayObserver(container: container) { day in
+            reported.append(day)
+            expectation.fulfill()
+        }
+        // パネルから承認したのと同じ保存の経路（メインウィンドウは無い）
+        let provider = QueueProvider([proposalReply(day: day(0))])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: mainContext, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        let session = try XCTUnwrap(presentation.reviewSession)
+        guard case .saved = AIWorkoutProposalReviewFormAction.approve(session, in: mainContext) else { return XCTFail() }
+        await fulfillment(of: [expectation], timeout: 2)
+        XCTAssertEqual(reported, [day(0)])
+
+        // 最後の運動日の記録を削除すると、記録が無くなったことを知らせる
+        expectation = XCTestExpectation(description: "削除")
+        for workout in try mainContext.fetch(FetchDescriptor<Workout>()) { mainContext.delete(workout) }
+        try mainContext.save()
+        await fulfillment(of: [expectation], timeout: 2)
+        XCTAssertEqual(reported, [day(0), nil])
+
+        // ほかのストアの保存には反応しない
+        expectation = XCTestExpectation(description: "ほかのストア")
+        expectation.isInverted = true
+        weightContainer.mainContext.insert(BodyWeight(day: day(0), scaledValue: 65_000))
+        try weightContainer.mainContext.save()
+        await fulfillment(of: [expectation], timeout: 0.5)
+        XCTAssertEqual(reported, [day(0), nil])
+        withExtendedLifetime(observer) {}
+    }
+
+    // MARK: - パネルからメインウィンドウを開く
+
+    // MARK: - パネルからメインウィンドウを開く
+
+    func testNavigatorRequestIsConsumedOnceByTargetWindow() {
+        let navigator = MainWindowNavigator()
+        _ = navigator.makeRequest(.workoutDay("2026-12-01"), targetWindowNumber: 7)
+        XCTAssertNil(navigator.consume(windowNumber: 3), "宛先でないウィンドウは受け取らない")
+        XCTAssertEqual(navigator.consume(windowNumber: 7), .workoutDay("2026-12-01"))
+        XCTAssertNil(navigator.consume(windowNumber: 7), "1回だけ受け取る")
+
+        _ = navigator.makeRequest(.chat, targetWindowNumber: nil)
+        XCTAssertEqual(navigator.consume(windowNumber: nil), .chat, "宛先が無ければ次に現れたウィンドウが受け取る")
+    }
+
+    // MARK: - パネルの持ち物
+
+    func testPanelModelKeepsDraftAndDemoAcrossReopen() {
+        let model = MenuBarQuickRecordModel()
+        model.draft.text = "書きかけ"
+        model.prepareDemoIfNeeded()
+        guard case let .ready(first)? = model.demo else { return XCTFail("デモを用意できること") }
+        model.prepareDemoIfNeeded()
+        guard case let .ready(second)? = model.demo else { return XCTFail() }
+        XCTAssertTrue(first === second, "開き直しても同じデモを使う")
+        XCTAssertEqual(model.draft.text, "書きかけ")
+
+        // メインウィンドウのデモとは別の会話・別のデモ用メモリ
+        guard case let .ready(windowDemo) = AIWorkoutChatDemoSession.prepare() else { return XCTFail() }
+        XCTAssertFalse(windowDemo === first)
+        XCTAssertFalse(windowDemo.container === first.container)
+    }
+}
+
+private extension AIWorkoutProposalReviewFormAction.Outcome {
+    var isClosed: Bool { self == .closed }
 }

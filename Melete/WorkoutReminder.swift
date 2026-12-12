@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import UserNotifications
 
 // 運動の通知（FR-13）。最後の運動日から設定日数が空いたら、次の運動記録まで毎日、設定時刻に通知する。
@@ -166,6 +167,15 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     private let defaults: UserDefaults?
     private let now: @MainActor () -> Date
     private let calendar: () -> Calendar
+    // 予約し直しを1つずつ行うための状態。予約し直しは通知センターの処理を待つ間に別の予約し直しが割り込めるので、
+    // 重なると古い記録・設定で予約した結果が最後に残ることがある（保存→削除が続いたときなど）。
+    // 実行中に来た依頼は「もう一度やり直す」印にまとめ、実行中のものが終わったら、その時点の最新の状態でやり直す
+    private var isRescheduling = false
+    private var needsAnotherReschedule = false
+    // 実行中に予約し直しを頼んだ呼び出し元。最新の状態でのやり直しが終わるまで待たせる
+    private var rescheduleWaiters: [CheckedContinuation<Void, Never>] = []
+    // 許可確認中に新しいオン・オフ操作があれば、古い結果を適用しない
+    private var enabledIntentGeneration = 0
     // 通知の文面の言語。起動時に決めた表示言語で、動作中は変わらない。
     // 言語の切替だけでは予約し直さず、予約済みの通知は予約したときの言語のまま（再起動後の予約し直しから新しい言語になる）
     private let localizer: Localizer
@@ -203,13 +213,17 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     // 通知をオンにする。まだ許可を求めていなければmacOSの許可を求め、許可されなければオフのままにする
     func setEnabled(_ enabled: Bool) async {
         guard let center else { return }
+        enabledIntentGeneration += 1
+        let intentGeneration = enabledIntentGeneration
         message = nil
         if enabled {
             var status = await center.authorizationStatus()
+            guard intentGeneration == enabledIntentGeneration else { return }
             if status == .notDetermined {
                 _ = try? await center.requestAuthorization()
                 status = await center.authorizationStatus()
             }
+            guard intentGeneration == enabledIntentGeneration else { return }
             permission = Self.permission(from: status)
             guard permission == .allowed else {
                 message = localizer.string("reminder.error.notAllowed")
@@ -247,8 +261,29 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     }
 
     // Meleteの古い予約をすべて消してから、今の設定と最後の運動日で予約し直す。
-    // オフ・許可なし・記録なしなら、消すだけで予約しない（古い通知を残さない）
+    // オフ・許可なし・記録なしなら、消すだけで予約しない（古い通知を残さない）。
+    // 重なって呼ばれても1つずつ行い、最後は必ず最新の設定と最後の運動日で予約した状態になる。
+    // 戻るのは、呼んだ時点より後の状態での予約し直しが終わってから
     func reschedule() async {
+        guard center != nil else { return }
+        if isRescheduling {
+            needsAnotherReschedule = true
+            await withCheckedContinuation { rescheduleWaiters.append($0) }
+            return
+        }
+        isRescheduling = true
+        repeat {
+            needsAnotherReschedule = false
+            await rescheduleOnce()
+        } while needsAnotherReschedule
+        isRescheduling = false
+        let waiters = rescheduleWaiters
+        rescheduleWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
+    // 1回分の予約し直し。reschedule() からだけ呼ぶ（同時に2つ動かさない）
+    private func rescheduleOnce() async {
         guard let center else { return }
         let ownIdentifiers = await center.pendingRequestIdentifiers().filter { $0.hasPrefix(Self.identifierPrefix) }
         center.removePendingRequests(withIdentifiers: ownIdentifiers)
@@ -308,5 +343,45 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
         case .notDetermined: .notDetermined
         @unknown default: .unknown
         }
+    }
+}
+
+// 運動記録の保存を見張り、最後の運動日が変わったら知らせる。
+// 通知の予約し直しは MainView の onChange でも行うが、メインウィンドウを1つも開いていないとき
+// （メニューバーのパネルから記録を承認・修正・削除したときなど）にも効くよう、アプリ全体で1つ持つ。
+// 読むだけで、ストアには書かない
+@MainActor final class WorkoutLastDayObserver {
+    private let container: ModelContainer
+    private let onChange: (String?) -> Void
+    // 最後に知らせた最後の運動日。まだ知らせていなければ .none（記録が無い nil とは区別する）
+    private var reportedDay: String??
+    private var observation: NSObjectProtocol?
+
+    /// - Parameter onChange: 最後の運動日（記録が無ければnil）が変わったときに呼ぶ
+    init(container: ModelContainer, onChange: @escaping (String?) -> Void) {
+        self.container = container
+        self.onChange = onChange
+        // ストアの保存はメインスレッドで行う（AGENTS.md「保存の排他」）。受け取りもメインスレッドにそろえる
+        observation = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { [weak self] note in
+            let context = note.object as? ModelContext
+            MainActor.assumeIsolated { self?.contextDidSave(context) }
+        }
+    }
+
+    deinit {
+        if let observation { NotificationCenter.default.removeObserver(observation) }
+    }
+
+    private func contextDidSave(_ context: ModelContext?) {
+        // ほかのストア（体重・目標・デモ用メモリ）の保存は関係ない
+        guard let context, context.container === container else { return }
+        var descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.day, order: .reverse)])
+        descriptor.fetchLimit = 1
+        // 読めなかったときは何もしない（古い予約は、次に読めたときか MainView が直す）
+        guard let workouts = try? container.mainContext.fetch(descriptor) else { return }
+        let day = workouts.first?.day
+        guard reportedDay != .some(day) else { return }
+        reportedDay = .some(day)
+        onChange(day)
     }
 }

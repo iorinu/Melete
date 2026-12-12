@@ -22,6 +22,14 @@ struct MeleteApp: App {
     @StateObject private var userPurpose: UserPurposeModel
     // 表示言語の設定。UIテスト・単体テストの起動では保存しない。反映は再起動後
     @StateObject private var appLanguage: AppLanguageSettingsModel
+    // 実際のAIの「チャットで記録」の会話。すべてのメインウィンドウとメニューバーのパネルで1つを共有する
+    @State private var liveChat: SharedLiveWorkoutChat
+    // メニューバーのパネルからメインウィンドウの画面を開く仕組み
+    @State private var navigator: MainWindowNavigator
+    // メニューバーのパネルの入力欄の文章とパネル用のデモ。パネルを閉じても残す
+    @State private var quickRecord: MenuBarQuickRecordModel
+    // 運動記録の保存を見張り、メインウィンドウが無いときも通知を予約し直す。ストアを開けなかったときとV2検証用ではnil
+    @State private var lastWorkoutDayObserver: WorkoutLastDayObserver?
 
     init() {
         // 表示言語は、画面の文言を作る前に一度だけ決める（以後このプロセスでは変えない）
@@ -140,9 +148,21 @@ struct MeleteApp: App {
         let settingsModel = ChatGPTConnectionSettingsModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _aiConnectionSettings = StateObject(wrappedValue: settingsModel)
+        // 同意を取り消したら、どの画面を開いていなくても会話を取り消して捨てる
+        _liveChat = State(initialValue: SharedLiveWorkoutChat(consentChanges: settingsModel.$hasDataSharingConsent.eraseToAnyPublisher()))
+        _navigator = State(initialValue: MainWindowNavigator())
+        _quickRecord = State(initialValue: MenuBarQuickRecordModel())
         let reminderModel = WorkoutReminderModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _workoutReminder = StateObject(wrappedValue: reminderModel)
+        // V2検証用のストアは記録の型が違うので見張らない（V2の画面では MainView が予約し直す）
+        var observer: WorkoutLastDayObserver?
+        if let container, storeMode != .isolatedV2Experimental {
+            observer = WorkoutLastDayObserver(container: container) { day in
+                Task { await reminderModel.workoutsChanged(lastWorkoutDay: day) }
+            }
+        }
+        _lastWorkoutDayObserver = State(initialValue: observer)
         let purposeModel = UserPurposeModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _userPurpose = StateObject(wrappedValue: purposeModel)
@@ -192,7 +212,8 @@ struct MeleteApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        // idはメニューバーのパネルからメインウィンドウを開き直すため（openWindow）
+        WindowGroup(id: MainWindowNavigator.mainWindowID) {
             Group {
                 if let container {
                     VStack(spacing: 0) {
@@ -218,9 +239,15 @@ struct MeleteApp: App {
 #endif
 #endif
                         MainView(storeMode: storeMode, aiConnection: aiConnectionSettings, workoutReminder: workoutReminder,
-                                 bodyWeightStore: bodyWeightStore, goalStore: goalStore, userPurpose: userPurpose)
+                                 bodyWeightStore: bodyWeightStore, goalStore: goalStore, userPurpose: userPurpose,
+                                 liveChat: liveChat, navigator: navigator)
                             .modelContainer(container)
                     }
+#if DEBUG
+                    // UIテスト用の代わりのウィンドウ。隔離起動で専用の起動引数があるときだけ開く
+                    .background(MenuBarQuickRecordProbeOpener(isAllowed: MenuBarQuickRecordProbe.isAllowed(
+                        isolatedStoreActive: isolatedStoreActive, arguments: ProcessInfo.processInfo.arguments)))
+#endif
                 } else {
                     ContentUnavailableView(L10n.string("startup.error.title"), systemImage: "externaldrive.badge.exclamationmark",
                                            description: Text(verbatim: L10n.string("startup.error.description") + "\n" + (startupError ?? "")))
@@ -245,6 +272,43 @@ struct MeleteApp: App {
                                appLanguage: appLanguage)
                 .environment(\.locale, L10n.dateLocale)
         }
+
+        // メニューバーのアイコン。アプリが起動している間だけ表示する（Dockのアイコンは残す）。
+        // メニューバー自体には記録の内容を出さない（画面共有などで意図せず見せないため）
+        MenuBarExtra {
+            quickRecordPanel
+        } label: {
+            MeleteMenuBarMark()
+                .frame(width: 18, height: 18)
+                .accessibilityLabel("Melete")
+        }
+        .menuBarExtraStyle(.window)
+
+#if DEBUG
+        // UIテストでメニューバーのパネルを直接操作できない場合の代わりのウィンドウ（パネルと同じ画面・同じ入力欄・同じデモ）。
+        // ウィンドウメニューには出さず、隔離起動で専用の起動引数があるときだけ中身を表示する
+        Window(L10n.string("menuBar.probe.title"), id: MenuBarQuickRecordProbe.windowID) {
+            if MenuBarQuickRecordProbe.isAllowed(isolatedStoreActive: isolatedStoreActive, arguments: ProcessInfo.processInfo.arguments) {
+                // ここで accessibilityIdentifier を付けると、パネルの中のすべての要素の識別子が上書きされ、
+                // UIテストが入力欄などを見つけられなくなる（ウィンドウ自体はシーンのIDで見分けられる）
+                quickRecordPanel
+            } else {
+                Text(L10n.string("menuBar.probe.unavailable"))
+                    .padding()
+            }
+        }
+        .windowResizability(.contentSize)
+        .commandsRemoved()
+#endif
+    }
+
+    // メニューバーのパネルの中身。メインウィンドウと同じストア（container）・同じ設定・同じ会話を使い、自分でストアを開かない
+    private var quickRecordPanel: some View {
+        MenuBarQuickRecordPanel(container: container, storeMode: storeMode, isolatedStoreActive: isolatedStoreActive,
+                                aiConnection: aiConnectionSettings, liveChat: liveChat, navigator: navigator,
+                                model: quickRecord, bodyWeightStore: bodyWeightStore, goalStore: goalStore)
+            // メインウィンドウ・設定画面と同じく、SwiftUIが書式化する日付・数値を表示言語＋macOSの地域設定にそろえる
+            .environment(\.locale, L10n.dateLocale)
     }
 }
 
