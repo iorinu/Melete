@@ -79,6 +79,16 @@ final class WorkoutReminderTests: XCTestCase {
         var requestCount = 0
         var pending: [UNNotificationRequest] = []
         var failAddAfter: Int?
+        // true にすると、次の add を release() まで止める（予約し直しが重なる順番を作るため）
+        var holdsNextAdd = false
+        private(set) var isHoldingAdd = false
+        private var heldAdd: CheckedContinuation<Void, Never>?
+
+        func release() {
+            isHoldingAdd = false
+            heldAdd?.resume()
+            heldAdd = nil
+        }
 
         func authorizationStatus() async -> UNAuthorizationStatus { status }
         func requestAuthorization() async throws -> Bool {
@@ -91,6 +101,11 @@ final class WorkoutReminderTests: XCTestCase {
             pending.removeAll { identifiers.contains($0.identifier) }
         }
         func add(_ request: UNNotificationRequest) async throws {
+            if holdsNextAdd {
+                holdsNextAdd = false
+                isHoldingAdd = true
+                await withCheckedContinuation { heldAdd = $0 }
+            }
             if let limit = failAddAfter, pending.filter({ $0.identifier.hasPrefix(WorkoutReminderModel.identifierPrefix) }).count >= limit {
                 throw NSError(domain: "synthetic", code: 1)
             }
@@ -143,6 +158,34 @@ final class WorkoutReminderTests: XCTestCase {
         XCTAssertEqual(reloaded.hour, 7)
         XCTAssertEqual(reloaded.minute, 15)
         XCTAssertFalse(reloaded.isEnabled)
+    }
+
+    // 予約し直しが重なっても、最後は最新の最後の運動日で予約した状態になる。
+    // 記録の保存で予約し直している途中（通知の追加を待っている間）に、その記録を削除した場合
+    func testOverlappingReschedulesEndWithLatestWorkoutState() async throws {
+        let center = FakeCenter()
+        center.status = .authorized
+        let (model, defaults, suite) = try makeModel(center, now: date(2026, 12, 2, 9))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        await model.setEnabled(true)
+
+        center.holdsNextAdd = true
+        let saving = Task { await model.workoutsChanged(lastWorkoutDay: "2026-12-01") }
+        while !center.isHoldingAdd { await Task.yield() }
+        // 保存の予約し直しが通知の追加で止まっている間に、記録を削除した
+        let deleting = Task { await model.workoutsChanged(lastWorkoutDay: nil) }
+        for _ in 0..<20 { await Task.yield() }
+        center.release()
+        await saving.value
+        await deleting.value
+
+        XCTAssertNil(model.lastWorkoutDay)
+        XCTAssertTrue(center.own.isEmpty, "削除した記録をもとにした予約を残さない")
+        XCTAssertEqual(model.plan, .none, "表示する予定も削除後の状態にする")
+
+        // その後に記録すれば、また予約する（1つずつ行う仕組みが止まったままにならない）
+        await model.workoutsChanged(lastWorkoutDay: "2026-12-02")
+        XCTAssertEqual(center.own.count, WorkoutReminderSchedule.maxOneShotDays)
     }
 
     func testDeniedPermissionKeepsReminderOff() async throws {

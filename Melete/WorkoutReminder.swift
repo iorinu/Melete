@@ -167,6 +167,13 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     private let defaults: UserDefaults?
     private let now: @MainActor () -> Date
     private let calendar: () -> Calendar
+    // 予約し直しを1つずつ行うための状態。予約し直しは通知センターの処理を待つ間に別の予約し直しが割り込めるので、
+    // 重なると古い記録・設定で予約した結果が最後に残ることがある（保存→削除が続いたときなど）。
+    // 実行中に来た依頼は「もう一度やり直す」印にまとめ、実行中のものが終わったら、その時点の最新の状態でやり直す
+    private var isRescheduling = false
+    private var needsAnotherReschedule = false
+    // 実行中に予約し直しを頼んだ呼び出し元。最新の状態でのやり直しが終わるまで待たせる
+    private var rescheduleWaiters: [CheckedContinuation<Void, Never>] = []
     // 通知の文面の言語。起動時に決めた表示言語で、動作中は変わらない。
     // 言語の切替だけでは予約し直さず、予約済みの通知は予約したときの言語のまま（再起動後の予約し直しから新しい言語になる）
     private let localizer: Localizer
@@ -248,8 +255,29 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     }
 
     // Meleteの古い予約をすべて消してから、今の設定と最後の運動日で予約し直す。
-    // オフ・許可なし・記録なしなら、消すだけで予約しない（古い通知を残さない）
+    // オフ・許可なし・記録なしなら、消すだけで予約しない（古い通知を残さない）。
+    // 重なって呼ばれても1つずつ行い、最後は必ず最新の設定と最後の運動日で予約した状態になる。
+    // 戻るのは、呼んだ時点より後の状態での予約し直しが終わってから
     func reschedule() async {
+        guard center != nil else { return }
+        if isRescheduling {
+            needsAnotherReschedule = true
+            await withCheckedContinuation { rescheduleWaiters.append($0) }
+            return
+        }
+        isRescheduling = true
+        repeat {
+            needsAnotherReschedule = false
+            await rescheduleOnce()
+        } while needsAnotherReschedule
+        isRescheduling = false
+        let waiters = rescheduleWaiters
+        rescheduleWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
+    // 1回分の予約し直し。reschedule() からだけ呼ぶ（同時に2つ動かさない）
+    private func rescheduleOnce() async {
         guard let center else { return }
         let ownIdentifiers = await center.pendingRequestIdentifiers().filter { $0.hasPrefix(Self.identifierPrefix) }
         center.removePendingRequests(withIdentifiers: ownIdentifiers)
