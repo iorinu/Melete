@@ -318,8 +318,8 @@ import SwiftUI
     // 運動記録の候補を保存したときの知らせ。会話と一緒に共有するので、どの画面で承認しても、
     // パネルとすべてのメインウィンドウに同じ知らせが出て、次の送信で消える
     private static func savedNotice(for change: AIWorkoutRecordChange?) -> String {
-        guard let change else { return "運動記録を保存しました。" }
-        return change.isDeletion ? "運動記録を削除しました。" : "運動記録を修正しました。"
+        guard let change else { return L10n.string("chat.workout.notice.saved") }
+        return L10n.string(change.isDeletion ? "chat.workout.notice.deleted" : "chat.workout.notice.updated")
     }
 
     // 確認画面（シート・パネル内）で保存・キャンセルが確定した後に呼ぶ。どの画面から呼んでも、最初の1回だけが反映される

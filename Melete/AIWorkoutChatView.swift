@@ -797,15 +797,15 @@ enum MenuBarRecentWorkouts {
 
     /// 実施日の新しい順、同じ実施日は作成日時の新しい順に並べ、先頭から workoutLimit 件を表示用にまとめる。
     /// セットは種目の並び順・セットの並び順で数え、setLimit を超えた分は件数だけにする
-    static func summaries(from workouts: [Workout]) -> [MenuBarRecentWorkoutSummary] {
+    static func summaries(from workouts: [Workout], localizer: Localizer = L10n.current) -> [MenuBarRecentWorkoutSummary] {
         let sorted = workouts.sorted { lhs, rhs in
             // dayは yyyy-MM-dd なので、文字列の比較で日付の順になる
             lhs.day != rhs.day ? lhs.day > rhs.day : lhs.createdAt > rhs.createdAt
         }
-        return sorted.prefix(workoutLimit).map(summary)
+        return sorted.prefix(workoutLimit).map { summary(of: $0, localizer: localizer) }
     }
 
-    static func summary(of workout: Workout) -> MenuBarRecentWorkoutSummary {
+    static func summary(of workout: Workout, localizer: Localizer = L10n.current) -> MenuBarRecentWorkoutSummary {
         let records = workout.records.sorted { $0.sortOrder < $1.sortOrder }
         let allSets: [MenuBarRecentWorkoutSummary.SetLine] = records.flatMap { record in
             record.sets.sorted { $0.sortOrder < $1.sortOrder }.map { set in
@@ -813,7 +813,7 @@ enum MenuBarRecentWorkouts {
                     lhs.name != rhs.name ? lhs.name < rhs.name : lhs.metricID.uuidString < rhs.metricID.uuidString
                 }
                 return MenuBarRecentWorkoutSummary.SetLine(exerciseName: record.exerciseName, setOrder: set.sortOrder,
-                                                           valuesText: values.map(valueText).joined(separator: "　·　"))
+                                                           valuesText: values.map { valueText($0, localizer: localizer) }.joined(separator: "　·　"))
             }
         }
         return MenuBarRecentWorkoutSummary(id: workout.id, day: workout.day, exerciseNames: records.map(\.exerciseName),
@@ -821,11 +821,41 @@ enum MenuBarRecentWorkouts {
                                            hiddenSetCount: max(0, allSets.count - setLimit))
     }
 
-    /// 保存時の名前・単位（MetricValueのスナップショット）で表示する。ホームと同じく、未入力は「未入力」
-    static func valueText(_ value: MetricValue) -> String {
-        guard let raw = value.scaledValue else { return "\(value.name): 未入力" }
-        let number = Decimal(raw) / Decimal(1000)
-        return "\(value.name): \(NSDecimalNumber(decimal: number).stringValue)\(value.unit)"
+    /// 保存時の名前・単位（MetricValueのスナップショット）で表示する。履歴画面と同じ書式・同じ「未入力」の訳を使う
+    static func valueText(_ value: MetricValue, localizer: Localizer = L10n.current) -> String {
+        WorkoutHistoryText.value(name: value.name, scaledValue: value.scaledValue, unit: value.unit, localizer: localizer)
+    }
+}
+
+// メニューバーのパネルの表示文言。チャット画面と同じ意味の文言は、チャット画面のキー（AIWorkoutChatText など）を使う。
+// 利用者やAIの会話の文、種目名・項目名は翻訳せずにそのまま差し込む
+enum MenuBarQuickRecordText {
+    // 最近の運動記録の1セット分の行（種目名・セット番号・値）
+    static func setLine(_ line: MenuBarRecentWorkoutSummary.SetLine, localizer: Localizer = L10n.current) -> String {
+        localizer.format("menuBar.recent.setLine", line.exerciseName, line.setOrder, line.valuesText)
+    }
+
+    // 表示しないセットの数。英語の set / sets は翻訳側で選ぶ
+    static func moreSets(_ count: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("menuBar.recent.moreSets", count)
+    }
+
+    // 会話の1行。話し手と本文の順番は翻訳側で入れ替えられるよう、位置指定で差し込む
+    static func message(_ message: AIWorkoutChatPresentation.Message, isDemo: Bool, localizer: Localizer = L10n.current) -> String {
+        let speakerKey = switch message.role {
+        case .user: "menuBar.speaker.user"
+        case .assistant: isDemo ? "menuBar.speaker.demo" : "menuBar.speaker.ai"
+        }
+        return localizer.format("menuBar.message", localizer.string(speakerKey), message.text)
+    }
+
+    // メインウィンドウで「直近N日の記録を送る」をオンにしているときの表示。日数の複数形は翻訳側で選ぶ
+    static func includesRecentWorkouts(days: Int = AIWorkoutProposalLimits.recentWorkoutDays, localizer: Localizer = L10n.current) -> String {
+        localizer.format("menuBar.includesRecentWorkouts", days)
+    }
+
+    static func footer(isDemo: Bool, localizer: Localizer = L10n.current) -> String {
+        localizer.string(isDemo ? "menuBar.footer.demo" : "menuBar.footer")
     }
 }
 
@@ -921,7 +951,7 @@ enum MenuBarQuickRecordMode: Equatable {
                 Text("Melete").font(.headline)
                 Spacer()
                 if isolatedStoreActive {
-                    Text("隔離ストア使用中")
+                    Text(L10n.string("debug.isolatedStoreActive"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("melete-quick-record-isolated-store-active")
@@ -929,12 +959,11 @@ enum MenuBarQuickRecordMode: Equatable {
             }
             switch mode {
             case .startupFailed:
-                Label("データを開けませんでした。データは初期化されていません。アプリを終了して再度起動してください。",
-                      systemImage: "externaldrive.badge.exclamationmark")
+                Label(L10n.string("menuBar.startupFailed"), systemImage: "externaldrive.badge.exclamationmark")
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("quickRecordStartupFailed")
             case .v2Disabled:
-                Text("V2検証用の起動では使えません。")
+                Text(L10n.string("menuBar.v2Disabled"))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("quickRecordV2Disabled")
             case .isolatedDemo, .live, .needsConsent, .notConnected:
@@ -947,11 +976,11 @@ enum MenuBarQuickRecordMode: Equatable {
             }
             Divider()
             HStack {
-                Button("Meleteを開く") { navigator.bringToFront(openWindow: openWindow) }
+                Button(L10n.string("menuBar.openMelete")) { navigator.bringToFront(openWindow: openWindow) }
                     .accessibilityIdentifier("quickRecordOpenMainWindow")
-                Button("設定…") { openAppSettings() }
+                Button(L10n.string("menuBar.settings")) { openAppSettings() }
                 Spacer()
-                Button("Meleteを終了") { NSApp.terminate(nil) }
+                Button(L10n.string("menuBar.quit")) { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)
         }
@@ -992,23 +1021,23 @@ enum MenuBarQuickRecordMode: Equatable {
             }
         case .needsConsent:
             VStack(alignment: .leading, spacing: 8) {
-                Text("音声クイック記録").font(.headline)
-                Text("Meleteを開いて、AIに送る内容を確認してください。同意するまでは何も送りません。")
+                Text(L10n.string("menuBar.quickRecord.title")).font(.headline)
+                Text(L10n.string("menuBar.needsConsent.body"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("送る内容を確認する") { navigator.open(.chat, openWindow: openWindow) }
+                Button(L10n.string("menuBar.needsConsent.button")) { navigator.open(.chat, openWindow: openWindow) }
                     .accessibilityIdentifier("quickRecordOpenConsent")
             }
             .accessibilityIdentifier("quickRecordNeedsConsent")
         case .notConnected:
             VStack(alignment: .leading, spacing: 8) {
-                Text("音声クイック記録").font(.headline)
-                Text("AIに接続すると使えます。設定の「AI接続」でChatGPTに接続し、モデルを選んでください。")
+                Text(L10n.string("menuBar.quickRecord.title")).font(.headline)
+                Text(L10n.string("menuBar.notConnected.body"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("設定を開く") { openAppSettings() }
+                Button(L10n.string("menuBar.notConnected.button")) { openAppSettings() }
                     .accessibilityIdentifier("quickRecordOpenSettings")
             }
             .accessibilityIdentifier("quickRecordNotConnected")
@@ -1045,10 +1074,10 @@ enum MenuBarQuickRecordMode: Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("最近の運動記録").font(.headline)
+            Text(L10n.string("menuBar.recent.title")).font(.headline)
             let summaries = MenuBarRecentWorkouts.summaries(from: workouts)
             if summaries.isEmpty {
-                Text("運動記録はまだありません")
+                Text(L10n.string("home.empty.title"))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("quickRecordNoWorkouts")
             }
@@ -1058,13 +1087,13 @@ enum MenuBarQuickRecordMode: Equatable {
                         Text(MainView.displayDay(summary.day)).font(.subheadline.weight(.semibold))
                         Text(summary.exerciseNames.joined(separator: "、")).font(.subheadline)
                         ForEach(Array(summary.sets.enumerated()), id: \.offset) { _, line in
-                            Text("\(line.exerciseName) セット\(line.setOrder)　\(line.valuesText)")
+                            Text(MenuBarQuickRecordText.setLine(line))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if summary.hiddenSetCount > 0 {
-                            Text("ほか\(summary.hiddenSetCount)セット")
+                            Text(MenuBarQuickRecordText.moreSets(summary.hiddenSetCount))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -1075,7 +1104,7 @@ enum MenuBarQuickRecordMode: Equatable {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("メインウィンドウの「記録」でこの日を開く")
+                .help(L10n.string("menuBar.recent.openHelp"))
                 .accessibilityIdentifier("quickRecordWorkout_\(summary.id.uuidString)")
             }
         }
@@ -1105,11 +1134,11 @@ enum MenuBarQuickRecordMode: Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("音声クイック記録").font(.headline)
+            Text(L10n.string("menuBar.quickRecord.title")).font(.headline)
             if isDemo {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label("デモ（合成AI・外部通信なし）", systemImage: "theatermasks").fontWeight(.semibold)
-                    Text("固定の台本で応答し、入力内容は読み取りません。承認した記録はパネルのデモ用メモリにだけ保存され、最近の記録には反映されません。メインウィンドウのデモとは別です。")
+                    Label(L10n.string("chat.demo.banner.title"), systemImage: "theatermasks").fontWeight(.semibold)
+                    Text(L10n.string("menuBar.demo.body"))
                     AIWorkoutChatDemoSavedCount()
                 }
                 .font(.caption)
@@ -1119,7 +1148,7 @@ enum MenuBarQuickRecordMode: Equatable {
                 .accessibilityIdentifier("quickRecordDemoBanner")
             }
             ForEach(presentation.messages.suffix(Self.visibleMessageCount)) { message in
-                Text("\(message.role == .user ? "あなた" : (isDemo ? "デモ" : "AI")): \(message.text)")
+                Text(MenuBarQuickRecordText.message(message, isDemo: isDemo))
                     .font(.callout)
                     .foregroundStyle(message.role == .user ? .primary : .secondary)
                     .textSelection(.enabled)
@@ -1128,7 +1157,7 @@ enum MenuBarQuickRecordMode: Equatable {
             if presentation.isSending || presentation.isCancelling {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(presentation.isCancelling ? "取消中です。停止を確認しています…" : "送信中…")
+                    Text(AIWorkoutChatText.status(isCancelling: presentation.isCancelling))
                         .foregroundStyle(.secondary)
                 }
                 .font(.callout)
@@ -1137,7 +1166,7 @@ enum MenuBarQuickRecordMode: Equatable {
             // 運動記録の候補。シートではなくパネルの中に置く（同じ候補をメインウィンドウにも同時に出してよい）
             if let session = presentation.reviewSession {
                 AIWorkoutProposalReviewForm(session: session, context: context, notice: isDemo
-                    ? "デモ: 数値は固定の合成値で、入力内容は反映されていません。承認するとパネルのデモ用メモリにだけ保存します。"
+                    ? L10n.string("menuBar.demo.reviewNotice")
                     : nil, onFinish: { presentation.refreshReviewState() })
                     .id(session.id)
                     .frame(height: 420)
@@ -1168,25 +1197,22 @@ enum MenuBarQuickRecordMode: Equatable {
             }
             AIChatPermissionBanners(presentation: presentation, draft: draft)
             if presentation.pendingQuestion != nil {
-                Text("質問への回答を入力")
+                Text(L10n.string("chat.input.answerPrompt"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             inputRow
             // メインウィンドウの「直近14日の記録を送る」は会話と一緒に共有される。パネルには切り替えを置かず、オンの間だけ知らせる
             if !isDemo && presentation.includeRecentWorkouts {
-                Label("次の送信に直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録を付けます（メインウィンドウで設定）",
-                      systemImage: "paperclip")
+                Label(MenuBarQuickRecordText.includesRecentWorkouts(), systemImage: "paperclip")
                     .font(.caption.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("quickRecordIncludesRecentWorkouts")
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("送る前に数字と単位を確かめてください。")
-                Text("音声入力を使うには、システム設定の「キーボード」→「音声入力」をオンにしてください。")
-                Text(isDemo
-                     ? "デモのため外部へは送信しません。"
-                     : "「送信」を押したときだけ、入力欄の文章などをAI接続先に送ります。記録は確認して承認したときだけ保存します。")
+                Text(L10n.string("menuBar.checkNumbers"))
+                Text(L10n.string("menuBar.dictationHint"))
+                Text(MenuBarQuickRecordText.footer(isDemo: isDemo))
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -1196,7 +1222,7 @@ enum MenuBarQuickRecordMode: Equatable {
 
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            TextField(isDemo ? "運動内容を入力…" : "運動・体重・目標の内容を入力…", text: Binding(
+            TextField(AIWorkoutChatText.inputPlaceholder(isDemo: isDemo), text: Binding(
                 get: { draft.text },
                 set: { draft.text = $0 }
             ), axis: .vertical)
@@ -1212,35 +1238,35 @@ enum MenuBarQuickRecordMode: Equatable {
                 .focused($isInputFocused)
                 .accessibilityIdentifier("quickRecordInput")
             if presentation.isSending || presentation.isCancelling {
-                Button("取消", systemImage: "stop.circle") { presentation.cancel(restoringInto: draft) }
+                Button(L10n.string("chat.cancelRequest"), systemImage: "stop.circle") { presentation.cancel(restoringInto: draft) }
                     .disabled(presentation.isCancelling)
                     .accessibilityIdentifier("quickRecordCancelRequest")
             } else {
                 if presentation.pendingQuestion != nil {
-                    Button("会話を破棄", systemImage: "xmark.circle") { presentation.cancel(restoringInto: draft) }
+                    Button(L10n.string("chat.discardConversation"), systemImage: "xmark.circle") { presentation.cancel(restoringInto: draft) }
                         .labelStyle(.iconOnly)
-                        .help("会話を破棄")
+                        .help(L10n.string("chat.discardConversation"))
                         .accessibilityIdentifier("quickRecordDiscardConversation")
                 }
                 // この画面の入力欄だけを空にする。何も送らない
-                Button("消去", systemImage: "delete.left") { draft.text = "" }
+                Button(L10n.string("menuBar.clear"), systemImage: "delete.left") { draft.text = "" }
                     .labelStyle(.iconOnly)
-                    .help("入力欄を消去")
+                    .help(L10n.string("menuBar.clear.help"))
                     .disabled(draft.text.isEmpty || isInputLocked)
                     .accessibilityIdentifier("quickRecordClearInput")
                 // macOS標準の音声入力を起動する。音声の処理はmacOSの音声入力の設定に従い、アプリはマイクを直接使わない
                 Button {
                     startDictation()
                 } label: {
-                    Label("音声入力", systemImage: "mic").labelStyle(.iconOnly)
+                    Label(L10n.string("common.dictation"), systemImage: "mic").labelStyle(.iconOnly)
                 }
-                .help("音声入力（macOS標準）")
+                .help(L10n.string("common.dictation.help"))
                 .disabled(isInputLocked)
                 .accessibilityIdentifier("quickRecordStartDictation")
                 Button {
                     submitIfPossible()
                 } label: {
-                    Label("送信", systemImage: "arrow.up.circle.fill")
+                    Label(L10n.string("chat.send"), systemImage: "arrow.up.circle.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!canSubmit)

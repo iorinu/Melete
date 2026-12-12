@@ -464,6 +464,8 @@ final class MenuBarQuickRecordTests: XCTestCase {
     }
 
     private static let question: QueueProvider.Reply = .json(["kind": "askQuestion", "question": "何セットですか？"])
+    private static let english = Localizer(language: .english, showsMissingKeys: true)
+    private static let japanese = Localizer(language: .japanese, showsMissingKeys: true)
 
     // 合成の運動記録を作る。setCounts は種目ごとのセット数
     @discardableResult
@@ -510,16 +512,54 @@ final class MenuBarQuickRecordTests: XCTestCase {
         XCTAssertEqual(five.exerciseNames, ["合成種目", "合成種目"])
         let three = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 2, createdAt: now, setCounts: [3]))
         XCTAssertEqual(three.hiddenSetCount, 0)
-        XCTAssertEqual(three.sets.first?.valuesText, "回数: 7回")
+        // 値の書式は履歴画面と同じ。訳は言語を指定して確かめる
+        let workout = try makeWorkout(daysAgo: 2, createdAt: now, setCounts: [1])
+        LocalizationAssertion.equal(MenuBarRecentWorkouts.summary(of: workout, localizer: Self.japanese).sets.first?.valuesText,
+                                    "回数: 7回", localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarRecentWorkouts.summary(of: workout, localizer: Self.english).sets.first?.valuesText,
+                                    "回数: 7 回", localizer: Self.english)
     }
 
     func testUnfilledValueArchivedExerciseAndEmpty() throws {
         exercise.isArchived = true
         try context.save()
-        let summary = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 0, createdAt: now, setCounts: [1], scaled: nil))
-        XCTAssertEqual(summary.sets.first?.valuesText, "回数: 未入力")
+        let unfilled = try makeWorkout(daysAgo: 0, createdAt: now, setCounts: [1], scaled: nil)
+        let summary = MenuBarRecentWorkouts.summary(of: unfilled, localizer: Self.japanese)
+        LocalizationAssertion.equal(summary.sets.first?.valuesText, "回数: 未入力", localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarRecentWorkouts.summary(of: unfilled, localizer: Self.english).sets.first?.valuesText,
+                                    "回数: Not entered", localizer: Self.english)
         XCTAssertEqual(summary.exerciseNames, ["合成種目"], "アーカイブした種目の記録もそのまま表示する")
         XCTAssertTrue(MenuBarRecentWorkouts.summaries(from: []).isEmpty)
+    }
+
+    // パネルの文言を英語・日本語の両方で確かめる。セット数・日数の複数形と、差し込みの順番
+    func testPanelTextInBothLanguages() {
+        let line = MenuBarRecentWorkoutSummary.SetLine(exerciseName: "合成種目", setOrder: 2, valuesText: "回数: 7回")
+        LocalizationAssertion.equal(MenuBarQuickRecordText.setLine(line, localizer: Self.english), "合成種目 set 2  回数: 7回",
+                                    key: "menuBar.recent.setLine", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.setLine(line, localizer: Self.japanese), "合成種目 セット2　回数: 7回",
+                                    key: "menuBar.recent.setLine", language: .japanese, localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.moreSets(1, localizer: Self.english), "1 more set",
+                                    key: "menuBar.recent.moreSets", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.moreSets(2, localizer: Self.english), "2 more sets",
+                                    key: "menuBar.recent.moreSets", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.moreSets(2, localizer: Self.japanese), "ほか2セット",
+                                    key: "menuBar.recent.moreSets", language: .japanese, localizer: Self.japanese)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.includesRecentWorkouts(days: 14, localizer: Self.english),
+                                    "Your next message will include workouts from the last 14 days (set in the main window)",
+                                    key: "menuBar.includesRecentWorkouts", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.includesRecentWorkouts(days: 14, localizer: Self.japanese),
+                                    "次の送信に直近14日の運動記録を付けます（メインウィンドウで設定）",
+                                    key: "menuBar.includesRecentWorkouts", language: .japanese, localizer: Self.japanese)
+        // 会話の文は翻訳せずにそのまま差し込む
+        let reply = AIWorkoutChatPresentation.Message(role: .assistant, text: "何セットですか？")
+        LocalizationAssertion.equal(MenuBarQuickRecordText.message(reply, isDemo: false, localizer: Self.english), "AI: 何セットですか？",
+                                    key: "menuBar.message", language: .english, localizer: Self.english, alsoUsing: ["menuBar.speaker.ai"])
+        LocalizationAssertion.equal(MenuBarQuickRecordText.message(reply, isDemo: true, localizer: Self.japanese), "デモ: 何セットですか？",
+                                    key: "menuBar.message", language: .japanese, localizer: Self.japanese, alsoUsing: ["menuBar.speaker.demo"])
+        LocalizationAssertion.equal(MenuBarQuickRecordText.footer(isDemo: true, localizer: Self.english),
+                                    "This is a demo, so nothing is sent outside Melete.",
+                                    key: "menuBar.footer.demo", language: .english, localizer: Self.english)
     }
 
     // MARK: - パネルの状態
@@ -700,7 +740,12 @@ final class MenuBarQuickRecordTests: XCTestCase {
         presentation.refreshReviewState()
         presentation.refreshReviewState()
         XCTAssertNil(presentation.reviewSession)
-        XCTAssertEqual(presentation.noticeMessage, "運動記録を保存しました。")
+        // 知らせは起動時の表示言語で変わる
+        let expectedNotice = switch L10n.language {
+        case .english: "Workout saved."
+        case .japanese: "運動記録を保存しました。"
+        }
+        LocalizationAssertion.equal(presentation.noticeMessage, expectedNotice, localizer: L10n.current)
         XCTAssertEqual(try workoutCount(), 1)
 
         // メインウィンドウから次の依頼を送ると、パネルにも残っていた知らせが消える

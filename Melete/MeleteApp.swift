@@ -277,13 +277,13 @@ struct MeleteApp: App {
 #if DEBUG
         // UIテストでメニューバーのパネルを直接操作できない場合の代わりのウィンドウ（パネルと同じ画面・同じ入力欄・同じデモ）。
         // ウィンドウメニューには出さず、隔離起動で専用の起動引数があるときだけ中身を表示する
-        Window("クイック記録（UIテスト用）", id: MenuBarQuickRecordProbe.windowID) {
+        Window(L10n.string("menuBar.probe.title"), id: MenuBarQuickRecordProbe.windowID) {
             if MenuBarQuickRecordProbe.isAllowed(isolatedStoreActive: isolatedStoreActive, arguments: ProcessInfo.processInfo.arguments) {
                 // ここで accessibilityIdentifier を付けると、パネルの中のすべての要素の識別子が上書きされ、
                 // UIテストが入力欄などを見つけられなくなる（ウィンドウ自体はシーンのIDで見分けられる）
                 quickRecordPanel
             } else {
-                Text("この画面はUIテスト用の隔離起動でだけ使えます。")
+                Text(L10n.string("menuBar.probe.unavailable"))
                     .padding()
             }
         }
