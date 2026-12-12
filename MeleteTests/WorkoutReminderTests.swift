@@ -1,5 +1,6 @@
 import XCTest
 import UserNotifications
+import Combine
 @testable import Melete
 
 /// 運動の通知（FR-13）のテスト。予約の計算は固定した時刻とタイムゾーンで、予約の実行は偽の通知センターで確かめる。
@@ -83,16 +84,63 @@ final class WorkoutReminderTests: XCTestCase {
         var holdsNextAdd = false
         private(set) var isHoldingAdd = false
         private var heldAdd: CheckedContinuation<Void, Never>?
+        private var addWasReleased = false
+        var addEntered: (() -> Void)?
+        var holdsAuthorization = false
+        private var authorizationContinuation: CheckedContinuation<Bool, Never>?
+        private var authorizationResolution: Bool?
+        var authorizationRequestEntered: (() -> Void)?
+        var holdsStatus = false
+        private var statusContinuation: CheckedContinuation<UNAuthorizationStatus, Never>?
+        private var statusResolution: UNAuthorizationStatus?
+        var statusRequestEntered: (() -> Void)?
 
         func release() {
+            addWasReleased = true
             isHoldingAdd = false
             heldAdd?.resume()
             heldAdd = nil
         }
 
-        func authorizationStatus() async -> UNAuthorizationStatus { status }
+        func releaseAuthorization(_ granted: Bool) {
+            status = granted ? .authorized : .denied
+            authorizationResolution = granted
+            authorizationContinuation?.resume(returning: granted)
+            authorizationContinuation = nil
+        }
+
+        func releaseStatus(_ status: UNAuthorizationStatus) {
+            self.status = status
+            statusResolution = status
+            statusContinuation?.resume(returning: status)
+            statusContinuation = nil
+        }
+
+        func authorizationStatus() async -> UNAuthorizationStatus {
+            guard holdsStatus else { return status }
+            holdsStatus = false
+            return await withCheckedContinuation {
+                if let statusResolution {
+                    $0.resume(returning: statusResolution)
+                    return
+                }
+                statusContinuation = $0
+                statusRequestEntered?()
+            }
+        }
         func requestAuthorization() async throws -> Bool {
             requestCount += 1
+            if holdsAuthorization {
+                holdsAuthorization = false
+                return await withCheckedContinuation {
+                    if let authorizationResolution {
+                        $0.resume(returning: authorizationResolution)
+                        return
+                    }
+                    authorizationContinuation = $0
+                    authorizationRequestEntered?()
+                }
+            }
             status = grantOnRequest ? .authorized : .denied
             return grantOnRequest
         }
@@ -104,7 +152,15 @@ final class WorkoutReminderTests: XCTestCase {
             if holdsNextAdd {
                 holdsNextAdd = false
                 isHoldingAdd = true
-                await withCheckedContinuation { heldAdd = $0 }
+                await withCheckedContinuation {
+                    if addWasReleased {
+                        $0.resume()
+                        return
+                    }
+                    heldAdd = $0
+                    addEntered?()
+                    addEntered = nil
+                }
             }
             if let limit = failAddAfter, pending.filter({ $0.identifier.hasPrefix(WorkoutReminderModel.identifierPrefix) }).count >= limit {
                 throw NSError(domain: "synthetic", code: 1)
@@ -167,25 +223,104 @@ final class WorkoutReminderTests: XCTestCase {
         center.status = .authorized
         let (model, defaults, suite) = try makeModel(center, now: date(2026, 12, 2, 9))
         defer { defaults.removePersistentDomain(forName: suite) }
+        defer { center.release() }
         await model.setEnabled(true)
 
         center.holdsNextAdd = true
+        let addStarted = expectation(description: "最初の追加が保留される")
+        center.addEntered = { addStarted.fulfill() }
         let saving = Task { await model.workoutsChanged(lastWorkoutDay: "2026-12-01") }
-        while !center.isHoldingAdd { await Task.yield() }
+        await fulfillment(of: [addStarted], timeout: 2)
         // 保存の予約し直しが通知の追加で止まっている間に、記録を削除した
-        let deleting = Task { await model.workoutsChanged(lastWorkoutDay: nil) }
-        for _ in 0..<20 { await Task.yield() }
+        let deleteEntered = expectation(description: "削除操作が最新状態を反映する")
+        var deletingCompleted = false
+        let observation = model.$lastWorkoutDay
+            .dropFirst()
+            .sink { day in
+                if day == nil { deleteEntered.fulfill() }
+            }
+        defer { observation.cancel() }
+        let deleting = Task {
+            await model.workoutsChanged(lastWorkoutDay: nil)
+            deletingCompleted = true
+        }
+        await fulfillment(of: [deleteEntered], timeout: 2)
+        XCTAssertFalse(deletingCompleted, "削除側は先行する追加の解放を待っている")
+        let savingFinished = expectation(description: "保存側が終了する")
+        let deletingFinished = expectation(description: "削除側が終了する")
+        let savingCompletion = Task { await saving.value; savingFinished.fulfill() }
+        let deletingCompletion = Task { await deleting.value; deletingFinished.fulfill() }
         center.release()
-        await saving.value
-        await deleting.value
+        await fulfillment(of: [savingFinished, deletingFinished], timeout: 3)
+        _ = savingCompletion
+        _ = deletingCompletion
 
         XCTAssertNil(model.lastWorkoutDay)
         XCTAssertTrue(center.own.isEmpty, "削除した記録をもとにした予約を残さない")
         XCTAssertEqual(model.plan, .none, "表示する予定も削除後の状態にする")
 
         // その後に記録すれば、また予約する（1つずつ行う仕組みが止まったままにならない）
-        await model.workoutsChanged(lastWorkoutDay: "2026-12-02")
+        let subsequentSaveFinished = expectation(description: "その後の保存も終了する")
+        Task {
+            await model.workoutsChanged(lastWorkoutDay: "2026-12-02")
+            subsequentSaveFinished.fulfill()
+        }
+        await fulfillment(of: [subsequentSaveFinished], timeout: 3)
         XCTAssertEqual(center.own.count, WorkoutReminderSchedule.maxOneShotDays)
+    }
+
+    func testDisableInvalidatesInFlightEnableAuthorization() async throws {
+        let center = FakeCenter()
+        center.status = .notDetermined
+        center.holdsAuthorization = true
+        let requestEntered = expectation(description: "許可要求が保留される")
+        center.authorizationRequestEntered = { requestEntered.fulfill() }
+        let (model, defaults, suite) = try makeModel(center, now: date(2026, 12, 2, 9))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { center.releaseAuthorization(true) }
+        await model.workoutsChanged(lastWorkoutDay: "2026-12-01")
+
+        let enableFinished = expectation(description: "古いオン操作が終了する")
+        Task {
+            await model.setEnabled(true)
+            enableFinished.fulfill()
+        }
+        await fulfillment(of: [requestEntered], timeout: 2)
+        let disableFinished = expectation(description: "新しいオフ操作が終了する")
+        Task {
+            await model.setEnabled(false)
+            disableFinished.fulfill()
+        }
+        await fulfillment(of: [disableFinished], timeout: 2)
+        center.releaseAuthorization(true)
+        await fulfillment(of: [enableFinished], timeout: 2)
+
+        XCTAssertFalse(model.settings.isEnabled, "新しいオフ操作を古い許可結果で上書きしない")
+        XCTAssertFalse(WorkoutReminderSettings(defaults: defaults).isEnabled, "オフ設定が保存される")
+        XCTAssertEqual(model.plan, .none)
+        XCTAssertTrue(center.own.isEmpty)
+    }
+
+    func testDisableDuringInitialStatusCheckDoesNotRequestAuthorization() async throws {
+        let center = FakeCenter()
+        center.holdsStatus = true
+        let statusEntered = expectation(description: "初回の許可状態確認が保留される")
+        center.statusRequestEntered = { statusEntered.fulfill() }
+        let (model, defaults, suite) = try makeModel(center, now: date(2026, 12, 2, 9))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { center.releaseStatus(.notDetermined) }
+
+        let enableFinished = expectation(description: "古いオン操作が終了する")
+        let enabling = Task {
+            await model.setEnabled(true)
+            enableFinished.fulfill()
+        }
+        await fulfillment(of: [statusEntered], timeout: 2)
+        await model.setEnabled(false)
+        center.releaseStatus(.notDetermined)
+        await fulfillment(of: [enableFinished], timeout: 2)
+        XCTAssertEqual(center.requestCount, 0, "失効したオン操作は許可要求を出さない")
+        XCTAssertFalse(model.settings.isEnabled)
     }
 
     func testDeniedPermissionKeepsReminderOff() async throws {

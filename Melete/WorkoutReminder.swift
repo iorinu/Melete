@@ -174,6 +174,8 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     private var needsAnotherReschedule = false
     // 実行中に予約し直しを頼んだ呼び出し元。最新の状態でのやり直しが終わるまで待たせる
     private var rescheduleWaiters: [CheckedContinuation<Void, Never>] = []
+    // 許可確認中に新しいオン・オフ操作があれば、古い結果を適用しない
+    private var enabledIntentGeneration = 0
     // 通知の文面の言語。起動時に決めた表示言語で、動作中は変わらない。
     // 言語の切替だけでは予約し直さず、予約済みの通知は予約したときの言語のまま（再起動後の予約し直しから新しい言語になる）
     private let localizer: Localizer
@@ -211,13 +213,17 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     // 通知をオンにする。まだ許可を求めていなければmacOSの許可を求め、許可されなければオフのままにする
     func setEnabled(_ enabled: Bool) async {
         guard let center else { return }
+        enabledIntentGeneration += 1
+        let intentGeneration = enabledIntentGeneration
         message = nil
         if enabled {
             var status = await center.authorizationStatus()
+            guard intentGeneration == enabledIntentGeneration else { return }
             if status == .notDetermined {
                 _ = try? await center.requestAuthorization()
                 status = await center.authorizationStatus()
             }
+            guard intentGeneration == enabledIntentGeneration else { return }
             permission = Self.permission(from: status)
             guard permission == .allowed else {
                 message = localizer.string("reminder.error.notAllowed")
