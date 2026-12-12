@@ -213,6 +213,52 @@ final class AIBodyWeightChatTests: XCTestCase {
         XCTAssertEqual(try weights(), [day(0): 65_400])
     }
 
+    // 承認の失敗（stale）は、画面でも「依頼を処理できませんでした」にまとめず、具体的な理由を出す
+    func testPresentationShowsStaleReasonWhenApprovalIsRejected() async throws {
+        try saveWeight(day(1), 64_800)
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(QueueProvider([setReply(day(1), "65.2")])),
+                                                     context: context, calendar: calendar)
+        presentation.inputText = "昨日の体重を65.2に"
+        await presentation.submit()
+        XCTAssertNotNil(presentation.bodyWeightReview)
+
+        // 確認中に体重画面などで同じ日の値が変わった
+        let current = try XCTUnwrap(try weightContext.fetch(FetchDescriptor<BodyWeight>()).first).snapshot
+        let date = try XCTUnwrap(AIWorkoutProposalValidation.date(from: day(1), calendar: calendar))
+        try BodyWeightWriting.save(day: date, scaledValue: 64_500, editing: current, overwriting: nil, in: weightContext, calendar: calendar, now: now)
+
+        presentation.approveBodyWeightReview()
+        XCTAssertEqual(presentation.errorMessage, AIBodyWeightError.stale.errorDescription)
+        XCTAssertNotEqual(presentation.errorMessage, AIWorkoutChatError.unexpected.errorDescription)
+        XCTAssertNil(presentation.bodyWeightReview, "確認カードは終わったので閉じる")
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertEqual(try weights(), [day(1): 64_500], "変わった値を上書きしない")
+    }
+
+    // coordinator の冒頭の確認が投げる AIBodyWeightError.notPending も、画面では具体的な理由になる
+    func testPresentationShowsNotPendingReasonWhenCoordinatorNoLongerHasReview() async throws {
+        let chat = coordinator(QueueProvider([setReply(day(0), "65.4")]))
+        let presentation = AIWorkoutChatPresentation(coordinator: chat, context: context, calendar: calendar)
+        presentation.inputText = "今日の体重65.4"
+        await presentation.submit()
+        let review = try XCTUnwrap(presentation.bodyWeightReview)
+
+        // 画面の確認カードは残ったまま、coordinator 側だけ確認を終える
+        try chat.cancelCurrent()
+        XCTAssertEqual(review.state, .cancelled)
+        XCTAssertThrowsError(try chat.approveBodyWeight()) { error in
+            // coordinator の投げる型は従来どおり（互換性のため変えていない）
+            XCTAssertEqual(error as? AIBodyWeightError, .notPending)
+        }
+
+        presentation.approveBodyWeightReview()
+        XCTAssertEqual(presentation.errorMessage, AIBodyWeightError.notPending.errorDescription)
+        XCTAssertNotEqual(presentation.errorMessage, AIWorkoutChatError.unexpected.errorDescription)
+        XCTAssertNil(presentation.bodyWeightReview, "終わった確認カードは閉じる")
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertTrue(try weights().isEmpty, "何も保存しない")
+    }
+
     func testPresentationCancelClosesCard() async throws {
         let presentation = AIWorkoutChatPresentation(coordinator: coordinator(QueueProvider([setReply(day(0), "65.4")])),
                                                      context: context, calendar: calendar)

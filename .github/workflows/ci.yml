@@ -1,4 +1,4 @@
-# CI: mainへのpushとプルリクエストで、プロジェクトの生成物の確認・ビルド・単体テストを行う。
+# CI: mainへのpushとプルリクエストで、翻訳漏れの警告・プロジェクトの生成物の確認・ビルド・単体テストを行う。
 # UIテストは画面操作が必要なので、ここでは動かさない（AGENTS.md の手順で手元で行う）。
 name: CI
 
@@ -26,6 +26,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      # 翻訳漏れの確認ツール自体のテスト（合成したカタログだけを使う）
+      - name: 翻訳漏れの確認ツールのテスト
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B -m unittest discover -s scripts/tests -v
+
+      # 翻訳の欠落は警告のみ。壊れた構造や重複キーなどは失敗させる。
+      - name: 翻訳漏れの確認（警告のみ）
+        run: python3 -B scripts/check-localizations.py Melete/Localizable.xcstrings
 
       - name: Xcodeを選ぶ
         run: |

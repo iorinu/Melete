@@ -19,14 +19,14 @@ struct BodyWeightView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("体重").font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text("1日1件まで記録して、推移を確認できます。運動の記録とは別に保存します。")
+                    Text(L10n.string("weight.title")).font(.system(size: 32, weight: .bold, design: .rounded))
+                    Text(L10n.string("weight.description"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { formRequest = BodyWeightFormRequest(original: nil) } label: {
-                    Label("体重を記録", systemImage: "plus").fontWeight(.semibold)
+                    Label(L10n.string("weight.add"), systemImage: "plus").fontWeight(.semibold)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(BodyWeightStyle.accent)
@@ -35,9 +35,9 @@ struct BodyWeightView: View {
 
             if entries.isEmpty {
                 ContentUnavailableView {
-                    Label("体重の記録はまだありません", systemImage: "scalemass")
+                    Label(L10n.string("weight.empty"), systemImage: "scalemass")
                 } description: {
-                    Text("「体重を記録」から最初の記録を追加できます。")
+                    Text(L10n.string("weight.emptyHint"))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -50,18 +50,18 @@ struct BodyWeightView: View {
                         Text("\(BodyWeightInput.formatted(entry.scaledValue))\(entry.unit)")
                             .font(.system(.title3, design: .rounded).weight(.semibold))
                         Spacer()
-                        Button("編集", systemImage: "pencil") {
+                        Button(L10n.string("weight.edit"), systemImage: "pencil") {
                             formRequest = BodyWeightFormRequest(original: entry.snapshot)
                         }
                         .accessibilityIdentifier("editBodyWeight_\(entry.id.uuidString)")
                         Button(role: .destructive) {
                             pendingDeletion = entry.snapshot
                         } label: {
-                            Label("削除", systemImage: "trash")
+                            Label(L10n.string("weight.delete"), systemImage: "trash")
                         }
                         .labelStyle(.iconOnly)
-                        .help("この体重の記録を削除")
-                        .accessibilityLabel("\(MainView.displayDay(entry.day))の体重を削除")
+                        .help(L10n.string("weight.deleteHelp"))
+                        .accessibilityLabel(L10n.format("weight.delete.accessibility", MainView.displayDay(entry.day)))
                     }
                     .padding(.vertical, 4)
                 }
@@ -78,16 +78,16 @@ struct BodyWeightView: View {
                 save(day: day, scaledValue: scaledValue, original: request.original, overwriting: overwriting)
             }
         }
-        .alert("操作できませんでした", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
+        .alert(L10n.string("common.error.title"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button(L10n.string("common.ok"), role: .cancel) { errorMessage = nil }
         } message: { Text(errorMessage ?? "") }
-        .confirmationDialog("体重の記録を削除しますか？", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }), titleVisibility: .visible) {
-            Button("削除", role: .destructive) { confirmDeletion() }
+        .confirmationDialog(L10n.string("weight.delete.confirmTitle"), isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }), titleVisibility: .visible) {
+            Button(L10n.string("common.delete.confirm"), role: .destructive) { confirmDeletion() }
                 .accessibilityIdentifier("confirmDeleteBodyWeight")
-            Button("キャンセル", role: .cancel) { pendingDeletion = nil }
+            Button(L10n.string("common.cancel"), role: .cancel) { pendingDeletion = nil }
         } message: {
             if let target = pendingDeletion {
-                Text("\(MainView.displayDay(target.day))の\(BodyWeightInput.formatted(target.scaledValue))\(BodyWeightInput.unit)を削除します。削除した内容は元に戻せません。")
+                Text(L10n.format("weight.delete.confirm.message", MainView.displayDay(target.day), "\(BodyWeightInput.formatted(target.scaledValue))\(BodyWeightInput.unit)"))
             }
         }
     }
@@ -95,18 +95,18 @@ struct BodyWeightView: View {
     // 推移のグラフ。横軸は測定日、縦軸は体重（0から始めず、記録の範囲に合わせる）
     private var chart: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("推移").font(.headline)
+            Text(L10n.string("weight.chart.trend")).font(.headline)
             Chart(entries.reversed()) { entry in
                 if let date = WorkoutAnalysis.chartDate(for: entry.day) {
                     let value = NSDecimalNumber(decimal: Decimal(entry.scaledValue) / Decimal(1000)).doubleValue
-                    LineMark(x: .value("測定日", date, unit: .day), y: .value("体重（kg）", value))
+                    LineMark(x: .value(L10n.string("weight.chart.date"), date, unit: .day), y: .value(L10n.string("weight.chart.weightAxis"), value))
                         .foregroundStyle(BodyWeightStyle.accent.opacity(0.6))
-                    PointMark(x: .value("測定日", date, unit: .day), y: .value("体重（kg）", value))
+                    PointMark(x: .value(L10n.string("weight.chart.date"), date, unit: .day), y: .value(L10n.string("weight.chart.weightAxis"), value))
                         .foregroundStyle(BodyWeightStyle.accent)
                 }
             }
             .chartYScale(domain: .automatic(includesZero: false))
-            .chartYAxisLabel("体重（kg）")
+            .chartYAxisLabel(L10n.string("weight.chart.weightAxis"))
             .frame(height: 200)
             .accessibilityIdentifier("bodyWeightChart")
         }
@@ -121,7 +121,7 @@ struct BodyWeightView: View {
         } catch BodyWeightWritingError.alreadyRecorded(let existing) {
             return .needsOverwrite(existing)
         } catch {
-            return .failed(error.localizedDescription)
+            return .failed(BodyWeightWritingErrorText.message(for: error, operation: overwriting == nil ? .save : .overwrite))
         }
     }
 
@@ -131,7 +131,37 @@ struct BodyWeightView: View {
         do {
             try BodyWeightWriting.delete(target, in: context)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = BodyWeightWritingErrorText.message(for: error, operation: .delete)
+        }
+    }
+}
+
+enum BodyWeightWritingErrorText {
+    enum Operation: Equatable { case save, overwrite, delete }
+
+    static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        guard let error = error as? BodyWeightWritingError else {
+            guard let error = error as? StoreWriteLockError else { return error.localizedDescription }
+            switch (error, operation) {
+            case (.busy, .save): return localizer.string("weight.writeError.save.storeBusy")
+            case (.busy, .overwrite): return localizer.string("weight.writeError.overwrite.storeBusy")
+            case (.busy, .delete): return localizer.string("weight.writeError.delete.storeBusy")
+            case (.unavailable, .save): return localizer.string("weight.writeError.save.storeUnavailable")
+            case (.unavailable, .overwrite): return localizer.string("weight.writeError.overwrite.storeUnavailable")
+            case (.unavailable, .delete): return localizer.string("weight.writeError.delete.storeUnavailable")
+            }
+        }
+        switch error {
+        case .invalidValue: return localizer.string("weight.validation.value")
+        case .futureDay: return localizer.string("weight.validation.futureDay")
+        case .alreadyRecorded(let existing):
+            return localizer.format("weight.writeError.alreadyRecorded", MainView.displayDay(existing.day), "\(BodyWeightInput.formatted(existing.scaledValue))\(BodyWeightInput.unit)")
+        case .changed:
+            let key = operation == .delete ? "weight.writeError.delete.changed" : (operation == .overwrite ? "weight.writeError.overwrite.changed" : "weight.writeError.save.changed")
+            return localizer.string(key)
+        case .unsavedContext:
+            let key = operation == .delete ? "weight.writeError.delete.unsavedContext" : (operation == .overwrite ? "weight.writeError.overwrite.unsavedContext" : "weight.writeError.save.unsavedContext")
+            return localizer.string(key)
         }
     }
 }
@@ -144,7 +174,7 @@ struct BodyWeightLatestSummary: View {
         HStack(spacing: 10) {
             Image(systemName: "scalemass").foregroundStyle(BodyWeightStyle.accent)
             if let latest = entries.first {
-                Text("最新の体重")
+                Text(L10n.string("weight.latest"))
                     .foregroundStyle(.secondary)
                 Text("\(BodyWeightInput.formatted(latest.scaledValue))\(latest.unit)")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
@@ -152,7 +182,7 @@ struct BodyWeightLatestSummary: View {
                 Text(MainView.displayDay(latest.day))
                     .foregroundStyle(.secondary)
             } else {
-                Text("体重の記録はまだありません。")
+                Text(L10n.string("weight.latest.empty"))
                     .foregroundStyle(.secondary)
             }
         }
@@ -197,14 +227,14 @@ struct BodyWeightForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(original == nil ? "体重を記録" : "体重を編集").font(.system(.title, design: .rounded).weight(.bold))
-                Text("測定日と体重（kg、小数第2位まで）を入力します。").font(.subheadline).foregroundStyle(.secondary)
+                Text(original == nil ? L10n.string("weight.form.create") : L10n.string("weight.form.edit")).font(.system(.title, design: .rounded).weight(.bold))
+                Text(L10n.string("weight.form.description")).font(.subheadline).foregroundStyle(.secondary)
             }
             Form {
-                DatePicker("測定日", selection: $day, in: ...Date.now, displayedComponents: .date)
+                DatePicker(L10n.string("weight.date"), selection: $day, in: ...Date.now, displayedComponents: .date)
                     .accessibilityIdentifier("bodyWeightDayPicker")
                 HStack {
-                    TextField("体重", text: $text, prompt: Text("例: 65.4"))
+                    TextField(L10n.string("weight.field"), text: $text, prompt: Text(L10n.string("weight.placeholder")) )
                         .accessibilityIdentifier("bodyWeightField")
                     Text(BodyWeightInput.unit).foregroundStyle(.secondary)
                 }
@@ -213,8 +243,8 @@ struct BodyWeightForm: View {
             if let validationError { Text(validationError).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
-                Button("保存") { save(overwriting: nil) }
+                Button(L10n.string("common.cancel")) { dismiss() }
+                Button(L10n.string("common.save")) { save(overwriting: nil) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("saveBodyWeightButton")
@@ -224,24 +254,24 @@ struct BodyWeightForm: View {
         .frame(minWidth: 420, idealWidth: 460, minHeight: 300)
         .tint(BodyWeightStyle.accent)
         // 親画面のダイアログはシートの裏に隠れることがあるので、上書きの確認はフォームの中で出す
-        .confirmationDialog("この日の体重を上書きしますか？", isPresented: Binding(get: { pendingOverwrite != nil }, set: { if !$0 { pendingOverwrite = nil } }), titleVisibility: .visible) {
-            Button("上書き", role: .destructive) {
+        .confirmationDialog(L10n.string("weight.overwrite.title"), isPresented: Binding(get: { pendingOverwrite != nil }, set: { if !$0 { pendingOverwrite = nil } }), titleVisibility: .visible) {
+            Button(L10n.string("weight.overwrite"), role: .destructive) {
                 let existing = pendingOverwrite
                 pendingOverwrite = nil
                 save(overwriting: existing)
             }
             .accessibilityIdentifier("confirmOverwriteBodyWeight")
-            Button("キャンセル", role: .cancel) { pendingOverwrite = nil }
+            Button(L10n.string("common.cancel"), role: .cancel) { pendingOverwrite = nil }
         } message: {
             if let existing = pendingOverwrite {
-                Text("\(MainView.displayDay(existing.day))には\(BodyWeightInput.formatted(existing.scaledValue))\(BodyWeightInput.unit)の記録があります。体重は1日1件なので、上書きすると元の値は残りません。")
+                Text(L10n.format("weight.overwrite.message", MainView.displayDay(existing.day), "\(BodyWeightInput.formatted(existing.scaledValue))\(BodyWeightInput.unit)"))
             }
         }
     }
 
     private func save(overwriting: BodyWeightSnapshot?) {
         guard let scaled = BodyWeightInput.parse(text) else {
-            validationError = BodyWeightWritingError.invalidValue.errorDescription
+            validationError = BodyWeightWritingErrorText.message(for: BodyWeightWritingError.invalidValue, operation: original == nil ? .save : .overwrite)
             return
         }
         switch onSave(day, scaled, overwriting) {

@@ -12,13 +12,7 @@ enum UserPurpose: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .diet: "ダイエット"
-        case .strength: "筋力アップ"
-        case .health: "健康維持"
-        }
-    }
+    var title: String { L10n.string("purpose.\(rawValue)") }
 
     var symbol: String {
         switch self {
@@ -77,10 +71,10 @@ enum UserPurpose: String, CaseIterable, Identifiable {
         finishOnboarding()
     }
 
-    /// 表示用の文（例: 「筋力アップ・健康維持」）。未設定ならnil
+    /// 表示用の文（例: 「筋力アップ・健康維持」/「Build strength, Stay healthy」）。未設定ならnil
     var summary: String? {
         let ordered = UserPurpose.allCases.filter(purposes.contains)
-        return ordered.isEmpty ? nil : ordered.map(\.title).joined(separator: "・")
+        return ordered.isEmpty ? nil : ordered.map(\.title).joined(separator: L10n.string("purpose.separator"))
     }
 
     private func save(_ next: Set<UserPurpose>) {
@@ -101,7 +95,7 @@ struct UserPurposeSettingsView: View {
 
     var body: some View {
         Form {
-            Section("利用目的（複数選べます）") {
+            Section(L10n.string("purpose.settings.section")) {
                 ForEach(UserPurpose.allCases) { purpose in
                     Toggle(isOn: Binding(
                         get: { model.purposes.contains(purpose) },
@@ -113,7 +107,7 @@ struct UserPurposeSettingsView: View {
                 }
             }
             Section {
-                Text("選ばなくても使えます。変えても、運動の記録・体重・目標は削除されません。")
+                Text(L10n.string("purpose.settings.note"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -131,8 +125,8 @@ struct UserPurposeOnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Meleteへようこそ").font(.system(.title, design: .rounded).weight(.bold))
-                Text("利用目的を選んでください（複数選べます）。あとから設定（⌘,）の「利用目的」で変えられます。")
+                Text(L10n.string("onboarding.welcome")).font(.system(.title, design: .rounded).weight(.bold))
+                Text(L10n.string("onboarding.purpose.prompt"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -151,9 +145,9 @@ struct UserPurposeOnboardingView: View {
             }
             HStack {
                 Spacer()
-                Button("スキップ") { model.skipOnboarding() }
+                Button(L10n.string("common.skip")) { model.skipOnboarding() }
                     .accessibilityIdentifier("skipPurposeOnboarding")
-                Button("保存") { model.completeOnboarding(with: selected) }
+                Button(L10n.string("common.save")) { model.completeOnboarding(with: selected) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(selected.isEmpty)
                     .accessibilityIdentifier("savePurposeOnboarding")

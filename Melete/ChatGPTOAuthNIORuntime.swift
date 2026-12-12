@@ -74,6 +74,7 @@ final class ChatGPTOAuthNIOLoopbackListener: @unchecked Sendable {
     // EmbeddedChannelから本物のcallback handler経路だけを検証するためのテスト専用factory。
     static func makeEmbeddedCallbackHandler(
         expectedState: String,
+        language: AppLanguage,
         callbackSink: @escaping CallbackSink,
         boundPort: Int,
         responseCompletionHandler: ResponseCompletionHandler? = nil,
@@ -82,6 +83,7 @@ final class ChatGPTOAuthNIOLoopbackListener: @unchecked Sendable {
     ) -> ChatGPTOAuthNIOEmbeddedHarness {
         let runtime = NIOLoopbackRuntime(
             expectedState: expectedState,
+            language: language,
             callbackSink: callbackSink,
             failureHandler: nil,
             responseCompletionHandler: responseCompletionHandler
@@ -106,10 +108,11 @@ final class ChatGPTOAuthNIOLoopbackListener: @unchecked Sendable {
     private var debugHook: BindFailureTestHook?
 #endif
 
-    init(expectedState: String, callbackSink: @escaping CallbackSink, failureHandler: FailureHandler? = nil,
+    init(expectedState: String, language: AppLanguage, callbackSink: @escaping CallbackSink, failureHandler: FailureHandler? = nil,
          responseCompletionHandler: ResponseCompletionHandler? = nil) {
         lifecycle = NIOLoopbackLifecycle(
             expectedState: expectedState,
+            language: language,
             callbackSink: callbackSink,
             failureHandler: failureHandler,
             responseCompletionHandler: responseCompletionHandler
@@ -199,6 +202,7 @@ private final class NIOLoopbackLifecycle: @unchecked Sendable {
     private enum State {
         // start前だけexpectedStateとsinkを持つ。start後はruntimeへ渡し、ここでは持たない
         case idle(expectedState: String, callbackSink: ChatGPTOAuthNIOLoopbackListener.CallbackSink,
+                  language: AppLanguage,
                   failureHandler: ChatGPTOAuthNIOLoopbackListener.FailureHandler?,
                   responseCompletionHandler: ChatGPTOAuthNIOLoopbackListener.ResponseCompletionHandler?)
         // bindを待っている
@@ -218,12 +222,13 @@ private final class NIOLoopbackLifecycle: @unchecked Sendable {
 #endif
 #endif
 
-    init(expectedState: String, callbackSink: @escaping ChatGPTOAuthNIOLoopbackListener.CallbackSink,
+    init(expectedState: String, language: AppLanguage, callbackSink: @escaping ChatGPTOAuthNIOLoopbackListener.CallbackSink,
          failureHandler: ChatGPTOAuthNIOLoopbackListener.FailureHandler?,
          responseCompletionHandler: ChatGPTOAuthNIOLoopbackListener.ResponseCompletionHandler?) {
         state = .idle(
             expectedState: expectedState,
             callbackSink: callbackSink,
+            language: language,
             failureHandler: failureHandler,
             responseCompletionHandler: responseCompletionHandler
         )
@@ -262,13 +267,15 @@ private final class NIOLoopbackLifecycle: @unchecked Sendable {
         defer { lock.unlock() }
 
         let expectedState: String
+        let language: AppLanguage
         let callbackSink: ChatGPTOAuthNIOLoopbackListener.CallbackSink
         let failureHandler: ChatGPTOAuthNIOLoopbackListener.FailureHandler?
         let responseCompletionHandler: ChatGPTOAuthNIOLoopbackListener.ResponseCompletionHandler?
         switch state {
-        case .idle(let pendingState, let pendingSink, let pendingFailureHandler, let pendingResponseCompletionHandler):
+        case .idle(let pendingState, let pendingSink, let pendingLanguage, let pendingFailureHandler, let pendingResponseCompletionHandler):
             expectedState = pendingState
             callbackSink = pendingSink
+            language = pendingLanguage
             failureHandler = pendingFailureHandler
             responseCompletionHandler = pendingResponseCompletionHandler
         case .starting, .running:
@@ -283,6 +290,7 @@ private final class NIOLoopbackLifecycle: @unchecked Sendable {
         }
         let runtime = NIOLoopbackRuntime(
             expectedState: expectedState,
+            language: language,
             callbackSink: callbackSink,
             failureHandler: failureHandler,
             responseCompletionHandler: responseCompletionHandler
@@ -396,6 +404,8 @@ private final class NIOLoopbackRuntime: @unchecked Sendable {
 #endif
 #endif
     private var expectedState: String?
+    private let language: AppLanguage
+    fileprivate var responseLanguage: AppLanguage { language }
     // pending配送。stopとの競合はdeliveryのlock下でauthorizedまたはcancelledに一度だけ遷移する
     private var delivery: NIOSinkDelivery?
     // callback配送を獲得した接続。別接続の切断・期限切れでは失敗通知しない
@@ -408,12 +418,13 @@ private final class NIOLoopbackRuntime: @unchecked Sendable {
     private var bindingFailure = false
     private var finishWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(expectedState: String, callbackSink: @escaping ChatGPTOAuthNIOLoopbackListener.CallbackSink,
+    init(expectedState: String, language: AppLanguage, callbackSink: @escaping ChatGPTOAuthNIOLoopbackListener.CallbackSink,
          failureHandler: ChatGPTOAuthNIOLoopbackListener.FailureHandler?,
          responseCompletionHandler: ChatGPTOAuthNIOLoopbackListener.ResponseCompletionHandler?) {
         // 1 threadで足りる（接続は最大4、1接続のrequestは1個だけ）
         group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         self.expectedState = expectedState
+        self.language = language
         self.callbackSink = callbackSink
         self.failureHandler = failureHandler
         self.responseCompletionHandler = responseCompletionHandler
@@ -1080,7 +1091,7 @@ private final class NIOCallbackRequestHandler: ChannelInboundHandler {
     // 受信側を読み残したまま全体を閉じるとRSTになりresponseが捨てられうるため、相手が閉じる（inputClosed）か期限まで待つ
     private func respond(_ kind: ChatGPTOAuthLoopbackResponseKind, context: ChannelHandlerContext) {
         phase = .writingResponse
-        guard let data = try? ChatGPTOAuthLoopbackResponseBuilder.response(for: kind) else {
+        guard let data = try? ChatGPTOAuthLoopbackResponseBuilder.response(for: kind, language: runtime.responseLanguage) else {
             context.close(promise: nil)
             return
         }

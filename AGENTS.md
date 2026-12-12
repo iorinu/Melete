@@ -26,6 +26,7 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/AIResponses*.swift`, `Melete/ChatGPT*.swift`: Sign in with ChatGPTによる接続（ログイン・認証情報の保存・モデル一覧・Responses APIへの送信）と設定画面の「AI接続」
 - `docs/ja/implementation/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録
 - `MeleteTests/MeleteTests.swift`: 単体テスト
+- `MeleteTests/LocalizationAssertion.swift`: 翻訳文言のテストの比較。その言語に訳があれば独立した期待値と厳密に比べ、訳の欠落（文言に現れた欠落キーを含む）は警告にして比較だけスキップし、翻訳リソースを読めなければ失敗にする。翻訳文言を固定の期待値と比べるテストはこれを使う（設計方針：翻訳の欠落はCIで警告のみ）
 - `MeleteUITests/WorkoutFlowUITests.swift`: 隔離ストアでの画面フローのテスト
 - `MeleteUITests/WindowProbeSmokeUITests.swift`: 保存操作なしで起動ウィンドウと隔離ストアを確認するスモークテスト
 - `MeleteUITests/ScratchProbeUITests.swift`: scratch隔離UIテストの未検証スキャフォールド。`setUpWithError`でfixture作成・アプリ起動より前に無条件skipする。GUIフローは自動的に検証済みとは扱わない。

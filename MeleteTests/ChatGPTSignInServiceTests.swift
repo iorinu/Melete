@@ -774,6 +774,8 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         for (label, setOld) in [
             ("版を持たない以前の同意", { (defaults: UserDefaults) in defaults.set(true, forKey: ChatGPTConnectionSettingsModel.legacyDataSharingConsentDefaultsKey) }),
             ("古い版の同意", { (defaults: UserDefaults) in defaults.set(1, forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey) }),
+            // 返答の言語（表示言語）を送る前の版。送る内容が変わったので同意を取り直す
+            ("返答の言語を送る前の版（5）の同意", { (defaults: UserDefaults) in defaults.set(5, forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey) }),
         ] {
             let suiteName = "MeleteTests.ChatGPTSettings.\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -835,6 +837,6 @@ final class ChatGPTSignInServiceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(model.status, .signedOut)
-        XCTAssertEqual(model.message, "ログアウトしました。")
+        XCTAssertEqual(model.message, L10n.string("ai.signOut.done"))
     }
 }

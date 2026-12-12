@@ -9,7 +9,7 @@ import Foundation
 //
 // 組み立てる形:
 // - status lineは "HTTP/1.1 <code> <reason>"。3xx（redirect）は返さず、Locationも付けない
-// - 本文は種類ごとに固定の短い日本語のプレーンテキスト（UTF-8）
+// - 本文は種類と言語ごとに固定のプレーンテキスト（UTF-8）
 // - Content-Lengthは本文のUTF-8バイト数と一致する
 // - Cache-Control: no-store / Referrer-Policy: no-referrer / X-Content-Type-Options: nosniff /
 //   Content-Security-Policy: default-src 'none' / Connection: close を必ず付ける
@@ -38,8 +38,8 @@ enum ChatGPTOAuthLoopbackResponseBuilder {
 
     /// - Parameter kind: 返すresponseの種類
     /// - Returns: socketへそのまま書き込めるHTTP/1.1 responseのバイト列
-    static func response(for kind: ChatGPTOAuthLoopbackResponseKind) throws -> Data {
-        let body = Data(bodyText(for: kind).utf8)
+    static func response(for kind: ChatGPTOAuthLoopbackResponseKind, language: AppLanguage) throws -> Data {
+        let body = Data(bodyText(for: kind, language: language).utf8)
 
         // headerはすべて固定文字列。順序も固定にして、同じkindなら常に同じバイト列になるようにする
         var headers: [(name: String, value: String)] = [
@@ -93,18 +93,19 @@ enum ChatGPTOAuthLoopbackResponseBuilder {
 
     // 種類ごとの固定本文（1行・改行なし）。
     // 200でも「受け取った」ことだけを伝え、サインイン完了とは書かない
-    private static func bodyText(for kind: ChatGPTOAuthLoopbackResponseKind) -> String {
+    private static func bodyText(for kind: ChatGPTOAuthLoopbackResponseKind, language: AppLanguage) -> String {
+        let localizer = L10n.localizer(for: language)
         switch kind {
         case .callbackReceived:
-            return "認証結果を受け取りました。アプリへ戻って確認してください。"
+            return localizer.string("oauth.loopback.callbackReceived")
         case .callbackFailed:
-            return "認証結果を確認できませんでした。アプリへ戻ってやり直してください。"
+            return localizer.string("oauth.loopback.callbackFailed")
         case .notFound:
-            return "このページは見つかりません。"
+            return localizer.string("oauth.loopback.notFound")
         case .methodNotAllowed:
-            return "このリクエスト方法には対応していません。"
+            return localizer.string("oauth.loopback.methodNotAllowed")
         case .requestHeadTooLarge:
-            return "リクエストが大きすぎるため処理できません。"
+            return localizer.string("oauth.loopback.requestHeadTooLarge")
         }
     }
 }

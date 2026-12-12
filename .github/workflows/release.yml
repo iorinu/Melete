@@ -22,6 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 合成カタログで警告と失敗の境界を確認し、実カタログもCIと同じ基準で検査する。
+      - name: 翻訳検査ツールのテスト
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B -m unittest discover -s scripts/tests -v
+
+      - name: 翻訳漏れの確認（欠落は警告のみ）
+        run: python3 -B scripts/check-localizations.py Melete/Localizable.xcstrings
+
       - name: タグ・版の番号・CHANGELOGを確かめる
         run: scripts/release-check.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-notes.md"
 

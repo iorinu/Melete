@@ -3,7 +3,7 @@
 状態: 設計メモ（ユーザー確認待ち）。実装済み仕様ではない。
 基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesRequestBuilder.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTSignInService.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/ja/design/design-doc.md` 第7章（ユーザー確認待ちの設計案）
 作成日: 2026-11-23
-更新日: 2026-12-04（体重・目標の提案、おすすめメニュー、目標の声かけを反映）
+更新日: 2026-12-09（未検証の多言語対応差分を記録）
 
 このメモは、「今日ベンチプレス60kgで10回3セット」のような会話から運動記録を作る仕組みについて、設計案と現在の実装状況を区別して記録します。候補検証・確認フォーム・聞き返しcoordinator・presentation層は実装され、合成データと擬似providerを使うテストで検証されています。実サービスへの接続（Sign in with ChatGPTによる直接接続）も実装しました。ログイン・認証情報の保存・ログアウトとモデルの選択は、設定画面（⌘,）の「AI接続」から使えます。
 
@@ -23,6 +23,14 @@
 - 2026-12-04: おすすめメニュー。版4での再同意、条件なし・条件ありでの作成と作り直し、作成中の取消
 - 2026-12-04: 目標の提案。版3の同意画面での再同意、目標の作成の確認カードと承認による保存、修正の依頼でAIが目標の一覧を求め「目標を送る」で送り直して変更前→変更後の確認カードが出ること
 - 2026-12-04: 体重の提案。新しい記録の確認カードと承認による保存、同じ日の値の修正（変更前→変更後）、削除の確認カード、今の値を元にした依頼（「0.2kg減らして」）でAIが聞き返すこと
+
+2026-12-09時点の作業中の多言語対応差分（Issue #9）:
+
+- コード差分には、表示言語の選択・String Catalogの一部・通知文・設定画面・一部のホーム画面の英日表示、AI返答言語の指示、今日の声かけ当日キャッシュへの言語情報と旧形式の読み込みが含まれる。言語設定が無い場合は英語を選び、UIテスト起動では専用引数による言語指定を読む実装がある。
+- AIへの送信内容に返答言語を加えたため、同意バージョンは5から6へ更新されている。チャットの入力言語指示は、利用者データ項目を増やさない。開示文はString Catalogに反映済みで、両READMEにも送信項目を記載した。
+- 今回の作業では、Debug buildが成功した。`Melete-WindowProbe` schemeで指定した `GoalCoachingTests` 10件、`MenuRecommendationTests` 6件、`WorkoutReminderTests` 11件、`AIResponsesRequestBuilderTests` 7件が成功し、合計34 tests。UIおよび実サービスでの動作は未確認。AI送信や通知センターを用いた確認もしていない。
+- 画面全体・アクセシビリティ・全エラーと確認画面の翻訳、完全な文字列棚卸し、日付や数値の全表示箇所、String CatalogのCI欠落警告、設定・言語選択とUIテストの合成テスト、偽通知センターで言語をまたぐ予約テスト、旧言語／旧形式キャッシュの自動送信抑止と表示のテスト、既存GitHub案内の翻訳は未完了または未検証。`.github` に確認できたのはCI・Release workflowのみで、Issue/PRテンプレート等の既存案内ファイルは見当たらなかった。外部GitHubの設定・案内は確認していない。
+- `docs/ja/design/localization-design.md` は設計案のまま。そこで要検証とされているXcodeGen・macOS 14でのString Catalog挙動、OS提供メニューとの境界、日付書式などを実行確認済みとは扱わない。内部AIプロンプトの翻訳は設計どおり保留。
 
 2026-12-04に、体重の記録・修正・削除の提案も実装しました（1.4節）。体重の記録はAIへ送らないので、送る内容は変わらず、同意の版は上げていません（説明の文に「体重の記録は送りません」を足しただけ）。実サービス・実画面で確認した範囲は下の一覧のとおりです。
 
@@ -86,7 +94,7 @@
 利用者と合意した範囲（2026-12-04）:
 
 - **送るタイミング**: 作成は何も足さずに送る。修正・削除で目標の一覧が必要なとき、AIは `{"kind":"requestGoals"}` を返し、利用者が「目標を送る」を選んだときだけ、同じ入力文・履歴に目標の一覧を付けて送り直す（直近の運動記録の要求と同じ流れ）。「送らない」なら何も送らない。一覧を付けた依頼でAIがまた求めたら、送り直さずにエラーで終える。送信JSONの `goalsIncluded` で、付けたかをAIに伝える
-- **送る目標**: 種類・作成日・期限・種目のIDと名前・項目のIDと名前と単位と目標の値・条件・体重の目標の値と方向・週の日数・月数・継続の開始日・ID。達成の状況と、体重目標の開始時の体重（体重の記録）は送らない。送信時点の目標はスナップショットとして手元に持つ（送らない）
+- **送る目標**（`AIGoalSummary` の `CodingKeys`）: どの目標も種類（`type`）・作成日（`createdDay`）・ID（`id`）。ほかは種類に当てはまるときだけ付く（当てはまらない項目は送らない）。種目の目標は種目のIDと名前（`exerciseID`・`exerciseName`）、項目のID・名前・単位と目標の値（`target`）、条件（`condition`。付けた場合だけ。同じ形）、期限（`deadline`）。体重の目標は目標の体重・単位・方向（`bodyWeight`。`value`・`unit`・`direction`）と期限。頻度の目標は週の日数（`daysPerWeek`）。継続の目標は週の日数・月数（`months`）・開始日（`startDay`）・期限（期間の終了日）。達成の状況と、体重目標の開始時の体重（体重の記録）は送らない。送信時点の目標はスナップショットとして手元に持つ（送らない）
 - **操作**: `createGoal`・`editGoal`（種類以外の内容をすべて指定し直す）・`deleteGoal` の1つ。修正では種類を変えられない。運動記録・体重と一緒には扱わない
 - **同意**: 送る内容が増えたので、同意の版を3に上げた
 

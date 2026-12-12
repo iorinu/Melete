@@ -47,7 +47,9 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     // 3: AIが求めて利用者が許可したときだけ、目標の一覧を送るようになった（2026-12-04）
     // 4: ホームの「おすすめを作成」で、利用目的・直近の運動記録・目標の一覧を送るようになった（2026-12-04）
     // 5: ホームの「今日の声かけ」で、目標・進み・目標を作った後の関係する記録（体重の目標なら体重）を送るようになった（2026-12-04）
-    static let currentDataSharingConsentVersion = 5
+    // 6: おすすめメニュー・今日の声かけで、返答に使う言語（アプリの表示言語）を送るようになった。
+    //    チャットでは、入力した言語で返答するよう指示を加えた（送るデータは増えていない）（2026-12-09）
+    static let currentDataSharingConsentVersion = 6
     private let defaults: UserDefaults?
 
     // nilなら操作できない（disabledReasonを表示する）
@@ -82,16 +84,16 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     /// 本番の構成。UIテスト用の隔離ストアや起動エラーのときは保存先を作らずに無効にする
     static func makeProduction(isolatedStoreActive: Bool, startupFailed: Bool) -> ChatGPTConnectionSettingsModel {
         if isolatedStoreActive {
-            return ChatGPTConnectionSettingsModel(disabledReason: "UIテスト用の起動ではAI接続を使えません。")
+            return ChatGPTConnectionSettingsModel(disabledReason: L10n.string("ai.disabled.uiTest"))
         }
         if startupFailed {
-            return ChatGPTConnectionSettingsModel(disabledReason: "データを開けなかったため、AI接続を使えません。")
+            return ChatGPTConnectionSettingsModel(disabledReason: L10n.string("ai.disabled.startupFailed"))
         }
         do {
             return ChatGPTConnectionSettingsModel(service: try ChatGPTSignInService.makeProduction(),
                                                   defaults: .standard)
         } catch {
-            return ChatGPTConnectionSettingsModel(disabledReason: "認証情報の保存先を準備できませんでした。")
+            return ChatGPTConnectionSettingsModel(disabledReason: L10n.string("ai.disabled.credentialStore"))
         }
     }
 
@@ -152,46 +154,44 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
     /// モデル一覧の取得に失敗したときの表示。チャットと同じ分類（ChatGPTWorkoutChatProvider.classify）を使い、
     /// 利用者が次にすることを示す。原因の切り分けのため、最後に種類（HTTPのstatus codeなど）を添える。
     /// 応答本文・トークン・ヘッダーは含めない
-    static func modelListMessage(for error: Error) -> String {
+    static func modelListMessage(for error: Error, localizer: Localizer = L10n.current) -> String {
         let failure: AIWorkoutChatServiceFailure?
         let reason: String?
         switch error {
         case let error as ChatGPTModelListError:
-            reason = error.diagnosticCode
+            let diagnosticCode = error.diagnosticCode
+            reason = diagnosticCode == "HTTP 不明" && localizer.language == .english ? "HTTP unknown" : diagnosticCode
             switch error {
             case .unexpectedStatus(let status?):
                 failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: nil,
                                                                httpDiagnostic: .httpStatus(status))
-            case .timedOut, .transportFailed:
-                return "ChatGPTに接続できませんでした。ネットワークを確認し、時間をおいてから「一覧を更新」を押してください（理由: \(error.diagnosticCode)）。"
             case .noSelectableModel:
-                return "このChatGPTアカウントで選べるモデルがありませんでした。"
+                return localizer.string("ai.modelList.noSelectableModel")
+            case .timedOut, .transportFailed:
+                return localizer.format("ai.modelList.networkFailure", error.diagnosticCode)
             default:
                 failure = nil
             }
         case let error as ChatGPTSignInError:
             reason = nil
             failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: error, httpDiagnostic: nil)
-            if failure == nil { return error.errorDescription ?? "モデル一覧を取得できませんでした。" }
+            if failure == nil { return ChatGPTSignInErrorText.message(for: error, localizer: localizer) }
         default:
             reason = nil
             failure = nil
         }
-        let suffix = reason.map { "（理由: \($0)）" } ?? ""
+        let key: String
         switch failure {
-        case .notSignedIn:
-            return "ChatGPTにログインしていません。「ChatGPTでログイン」からログインしてください。" + suffix
-        case .signInRequired:
-            return "ChatGPTへの接続が無効になっています。ログアウトしてから、ログインし直してください。" + suffix
-        case .usageLimitReached:
-            return "ChatGPTの利用上限に達しました。ChatGPTの設定の「使用状況」（chatgpt.com/settings/usage）で確認してください。" + suffix
-        case .temporarilyUnavailable:
-            return "ChatGPTが一時的に利用できません。時間をおいてから「一覧を更新」を押してください。" + suffix
-        case .notAvailableForAccount:
-            return "このChatGPTアカウントでは、このアプリからChatGPTプランを利用できません。" + suffix
-        case .unsupportedRequest, nil:
-            return "モデル一覧を取得できませんでした。時間をおいてから「一覧を更新」を押してください。" + suffix
+        case .notSignedIn: key = "ai.modelList.notSignedIn"
+        case .signInRequired: key = "ai.modelList.signInRequired"
+        case .usageLimitReached: key = "ai.modelList.usageLimit"
+        case .temporarilyUnavailable: key = "ai.modelList.temporarilyUnavailable"
+        case .notAvailableForAccount: key = "ai.modelList.notAvailableForAccount"
+        case .unsupportedRequest, nil: key = "ai.modelList.genericRetry"
         }
+        let message = localizer.string(key)
+        guard let reason else { return message }
+        return localizer.format("ai.modelList.withDiagnostic", message, reason)
     }
 
     private func persistSelectedModel() {
@@ -217,9 +217,9 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
                 try await service.signIn()
                 self?.message = nil
             } catch let error as ChatGPTSignInError {
-                self?.message = error.errorDescription
+                self?.message = ChatGPTSignInErrorText.message(for: error)
             } catch {
-                self?.message = ChatGPTSignInError.unexpectedFailure.errorDescription
+                self?.message = L10n.string("ai.signInError.unexpected")
             }
             self?.activity = .idle
             self?.signInTask = nil
@@ -242,17 +242,16 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
             do {
                 switch try await service.signOut() {
                 case .signedOut:
-                    self?.message = "ログアウトしました。"
+                    self?.message = L10n.string("ai.signOut.done")
                     self?.modelOptions = []
                 case .signedOutWithoutServerRevocation:
                     self?.modelOptions = []
-                    self?.message = "このMacの認証情報は削除しましたが、サーバー側の失効に失敗しました。"
-                        + "ChatGPTの設定から接続を解除してください。"
+                    self?.message = L10n.string("ai.signOut.revocationFailed")
                 }
             } catch let error as ChatGPTSignInError {
-                self?.message = error.errorDescription
+                self?.message = ChatGPTSignInErrorText.message(for: error)
             } catch {
-                self?.message = ChatGPTSignInError.unexpectedFailure.errorDescription
+                self?.message = L10n.string("ai.signInError.unexpected")
             }
             self?.activity = .idle
             self?.refresh()
@@ -264,15 +263,19 @@ struct MeleteSettingsView: View {
     @ObservedObject var aiConnection: ChatGPTConnectionSettingsModel
     @ObservedObject var workoutReminder: WorkoutReminderModel
     @ObservedObject var userPurpose: UserPurposeModel
+    @ObservedObject var appLanguage: AppLanguageSettingsModel
 
     var body: some View {
         TabView {
             UserPurposeSettingsView(model: userPurpose)
-                .tabItem { Label("利用目的", systemImage: "flag") }
+                .tabItem { Label(L10n.string("settings.tab.purpose"), systemImage: "flag") }
             ChatGPTConnectionSettingsView(model: aiConnection)
-                .tabItem { Label("AI接続", systemImage: "bubble.left.and.text.bubble.right") }
+                .tabItem { Label(L10n.string("settings.tab.ai"), systemImage: "bubble.left.and.text.bubble.right") }
             WorkoutReminderSettingsView(model: workoutReminder)
-                .tabItem { Label("通知", systemImage: "bell") }
+                .tabItem { Label(L10n.string("settings.tab.notifications"), systemImage: "bell") }
+            // 表示言語が読めない利用者にも見つけられるよう、タブ名は英語と日本語を並べる
+            AppLanguageSettingsView(model: appLanguage)
+                .tabItem { Label(L10n.string("settings.tab.language"), systemImage: "globe") }
         }
         .frame(width: 460)
     }
@@ -283,8 +286,8 @@ struct ChatGPTConnectionSettingsView: View {
 
     var body: some View {
         Form {
-            Section("ChatGPTに接続") {
-                LabeledContent("状態") {
+            Section(L10n.string("ai.settings.connect.section")) {
+                LabeledContent(L10n.string("ai.settings.status")) {
                     Text(statusText)
                         .accessibilityIdentifier("melete-ai-connection-status")
                 }
@@ -304,32 +307,32 @@ struct ChatGPTConnectionSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("AIに送る内容") {
+            Section(L10n.string("ai.settings.sharing.section")) {
                 ChatGPTDataSharingDisclosure()
-                LabeledContent("同意") {
-                    Text(model.hasDataSharingConsent ? "同意済み" : "未同意")
+                LabeledContent(L10n.string("ai.settings.consent")) {
+                    Text(model.hasDataSharingConsent ? L10n.string("ai.settings.consent.granted") : L10n.string("ai.settings.consent.notGranted"))
                         .accessibilityIdentifier("melete-ai-consent-status")
                 }
                 if model.hasDataSharingConsent {
-                    Button("同意を取り消す") { model.revokeDataSharingConsent() }
+                    Button(L10n.string("ai.settings.consent.revoke")) { model.revokeDataSharingConsent() }
                         .disabled(!model.isEnabled)
                         .accessibilityIdentifier("melete-ai-revoke-consent")
-                    Text("取り消すと、次に「チャットで記録」を開いたときにもう一度確認します。進行中の会話は破棄します。")
+                    Text(L10n.string("ai.settings.consent.revokeNote"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("同意するまでAIへは送信しません。同意は「チャットで記録」の画面で行います。")
+                    Text(L10n.string("ai.settings.consent.pendingNote"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Section("目標の声かけ") {
-                Toggle("起動時に目標の声かけを作る", isOn: $model.autoGoalCoaching)
+            Section(L10n.string("ai.settings.coaching.section")) {
+                Toggle(L10n.string("ai.settings.coaching.toggle"), isOn: $model.autoGoalCoaching)
                     .disabled(!model.isEnabled)
                     .accessibilityIdentifier("melete-ai-auto-goal-coaching")
-                Text("オンにすると、起動して最初にホームを開いたときに、目標と関係する記録をAIに送って「今日の声かけ」を作ります。目標が無いときは送りません。同じ日で目標や記録が変わっていなければ、その日に作った声かけを使い回します。オフでも、ホームのボタンから作れます。")
+                Text(L10n.string("ai.settings.coaching.description"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -345,24 +348,25 @@ struct ChatGPTConnectionSettingsView: View {
 
     @ViewBuilder
     private var modelPicker: some View {
-        LabeledContent("モデル") {
+        LabeledContent(L10n.string("ai.settings.model")) {
             HStack {
                 if model.isLoadingModels {
                     ProgressView().controlSize(.small)
                 } else if model.modelOptions.isEmpty {
-                    Text(model.selectedModelSlug ?? "未選択")
+                    // モデル名（slug）は翻訳しない
+                    Text(verbatim: model.selectedModelSlug ?? L10n.string("ai.settings.model.none"))
                         .foregroundStyle(.secondary)
                 } else {
-                    Picker("モデル", selection: $model.selectedModelSlug) {
-                        Text("未選択").tag(String?.none)
+                    Picker(L10n.string("ai.settings.model"), selection: $model.selectedModelSlug) {
+                        Text(L10n.string("ai.settings.model.none")).tag(String?.none)
                         ForEach(model.modelOptions) { option in
-                            Text(option.displayName).tag(Optional(option.slug))
+                            Text(verbatim: option.displayName).tag(Optional(option.slug))
                         }
                     }
                     .labelsHidden()
                     .accessibilityIdentifier("melete-ai-model-picker")
                 }
-                Button("一覧を更新") { model.loadModels() }
+                Button(L10n.string("ai.settings.model.refresh")) { model.loadModels() }
                     .disabled(model.isLoadingModels)
             }
         }
@@ -372,7 +376,7 @@ struct ChatGPTConnectionSettingsView: View {
                 .foregroundStyle(.secondary)
         }
         if model.selectedModelSlug == nil {
-            Text("モデルを選ぶと、「チャットで記録」で実際のAIを使えます。")
+            Text(L10n.string("ai.settings.model.hint"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -384,22 +388,22 @@ struct ChatGPTConnectionSettingsView: View {
         case .signingIn:
             HStack {
                 ProgressView().controlSize(.small)
-                Text("ブラウザでログインを完了してください。")
+                Text(L10n.string("ai.settings.signingIn"))
                 Spacer()
-                Button("取消") { model.cancelSignIn() }
+                Button(L10n.string("common.cancel")) { model.cancelSignIn() }
             }
         case .signingOut:
             HStack {
                 ProgressView().controlSize(.small)
-                Text("ログアウトしています…")
+                Text(L10n.string("ai.settings.signingOut"))
             }
         case .idle:
             // 保存された値が壊れている場合も、削除して復旧できるようにログアウトを出す
             if showsSignOut {
-                Button("ログアウト") { model.signOut() }
+                Button(L10n.string("ai.settings.signOut")) { model.signOut() }
                     .disabled(!model.isEnabled)
             } else {
-                Button("ChatGPTでログイン") { model.signIn() }
+                Button(L10n.string("ai.settings.signIn")) { model.signIn() }
                     .disabled(!model.isEnabled || isUnavailable)
             }
         }
@@ -422,40 +426,88 @@ struct ChatGPTConnectionSettingsView: View {
     private var statusText: String {
         switch model.status {
         case nil:
-            return model.isEnabled ? "確認中…" : "無効"
+            return model.isEnabled ? L10n.string("common.checking") : L10n.string("ai.settings.status.disabled")
         case .signedOut:
-            return "未接続"
+            return L10n.string("ai.settings.status.signedOut")
         case .signedIn:
             // access tokenは使うときに自動で更新するので、期限の時刻は表示しない（利用者と合意）
-            return "接続済み"
+            return L10n.string("ai.settings.status.signedIn")
         case .unavailable(let error):
-            return error.errorDescription ?? "保存先を使えません"
+            return ChatGPTSignInErrorText.message(for: .storage(error))
+        }
+    }
+}
+
+/// 設定画面の表示境界で、秘密値を持たない既知の認証エラーだけを分類する。
+enum ChatGPTSignInErrorText {
+    static func message(for error: ChatGPTSignInError, localizer: Localizer = L10n.current) -> String {
+        let key: String
+        switch error {
+        case .alreadyInProgress: key = "ai.signInError.inProgress"
+        case .storage(let nested):
+            switch nested {
+            case .protectedStorageUnavailable: key = "ai.signInError.storageUnavailable"
+            case .accessDenied: key = "ai.signInError.storageDenied"
+            case .unavailableInTests: key = "ai.signInError.storageUnavailable"
+            case .missingBundleIdentifier, .operationFailed, .invalidValue: key = "ai.signInError.storageFailure"
+            case .corruptedData: key = "ai.signInError.storageCorrupted"
+            }
+        case .browserOpenFailed: key = "ai.signInError.browser"
+        case .loginFailed(.cancelled), .cancelled: key = "ai.signInError.cancelled"
+        case .loginFailed(.expired): key = "ai.signInError.expired"
+        case .loginFailed: key = "ai.signInError.loginFailed"
+        case .tokenExchangeFailed(let nested): key = transportKey(nested)
+        case .signingKeysUnavailable(let nested): key = jwksKey(nested)
+        case .tokenRejected(let nested):
+            key = nested == .expired ? "ai.signInError.expired" : "ai.signInError.responseRejected"
+        case .accountMismatch: key = "ai.signInError.accountMismatch"
+        case .notSignedIn: key = "ai.signInError.notSignedIn"
+        case .refreshFailed(let nested): key = transportKey(nested, refresh: true)
+        case .refreshRequiresSignIn: key = "ai.signInError.refreshRequiresSignIn"
+        case .refreshRejected: key = "ai.signInError.refreshRejected"
+        case .unexpectedFailure: key = "ai.signInError.unexpected"
+        }
+        return localizer.string(key)
+    }
+
+    private static func transportKey(_ error: ChatGPTOAuthTokenHTTPTransportError, refresh: Bool = false) -> String {
+        switch error {
+        case .timedOut, .transportFailed:
+            return refresh ? "ai.signInError.refreshTemporary" : "ai.signInError.temporary"
+        default: return "ai.signInError.responseRejected"
+        }
+    }
+
+    private static func jwksKey(_ error: ChatGPTOAuthJWKSHTTPTransportError) -> String {
+        switch error {
+        case .timedOut, .transportFailed: return "ai.signInError.temporary"
+        default: return "ai.signInError.loginFailed"
         }
     }
 }
 
 // AIへ送る内容の説明。チャット画面の同意確認と設定画面の両方で同じ文面を使う。
-// 文面は実際に送っている内容（AIWorkoutChatのリクエスト）と一致させること
+// 文面は実際に送っている内容（AIWorkoutChatのリクエスト）と一致させること。
+// 文面を変えるときは、送る内容が変わったか確かめ、変わったならcurrentDataSharingConsentVersionを上げる
 struct ChatGPTDataSharingDisclosure: View {
-    private let items: [(title: String, body: String)] = [
-        ("送信先", "OpenAI（api.openai.com）。ログインしたChatGPTアカウントのプランの利用枠を使います。"),
-        ("目的", "入力した文章から、運動記録の候補や、直近の記録の修正・削除の提案、体重の記録・修正・削除の提案、目標の作成・修正・削除の提案、おすすめメニュー、目標の声かけと見通し（推定）を作るためです。"),
-        ("送るもの", "送信のたびに、入力した文章、アーカイブしていない種目とその記録項目の定義（名前・単位・ID・小数を使うか・必須か）、今日の日付、タイムゾーン、同じ会話のそれまでのやりとりを送ります。"),
-        ("直近の記録", "チャットの入力欄で「直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の記録を送る」をオンにして送ったとき、またはAIが求めて「記録を送る」を選んだときだけ、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録（日付・種目名・セットごとの値と単位・記録のID）を送ります。"),
-        ("目標", "AIが目標の修正・削除のために求めて「目標を送る」を選んだときだけ、目標の一覧（種類・種目名・項目・目標の値と単位・期限・週の日数・月数・作成日・ID）を送ります。達成の状況は送りません。"),
-        ("おすすめメニュー", "ホームの「おすすめを作成」を押したときに、利用目的、入力した条件、種目の一覧、今日を含む直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録、目標の一覧（達成の状況は除く）、今日の日付、タイムゾーンを送ります。"),
-        ("目標の声かけ", "ホームの「今日の声かけ」を作るとき（設定でオンにした起動時、またはボタンを押したとき）に、利用目的、目標の一覧、アプリが計算した進み（状態・最高値・今週の日数など）、目標を作った後の関係する記録（種目の目標ならその項目の日ごとの最高値、頻度・継続の目標なら運動した日、体重の目標なら体重の記録）を送ります。目標が無いときは送りません。"),
-        ("送らないもの", "上の場合以外は、記録・目標を送りません。おすすめメニューと声かけ以外では直近\(AIWorkoutProposalLimits.recentWorkoutDays)日より前の記録は送りません。体重の記録は、体重の目標の声かけ以外では送りません（入力した文章に書いた値は、文章として送ります）。"),
-        ("OpenAIでの保存", "応答を保存しないよう指定して送ります（store: false）。OpenAIでの扱いはOpenAIのポリシーに従います。"),
-        ("記録の保存", "AIはデータの書き込み、コマンドの実行、ファイルへのアクセスができません。記録の作成・修正・削除の提案は、確認画面で承認したときだけ保存します。"),
-    ]
+    /// 説明の項目（キーの接頭辞）。並び順のとおりに表示する
+    static let itemKeys = ["destination", "purpose", "sent", "recentWorkouts", "goals", "menu", "coaching",
+                           "responseLanguage", "notSent", "openAIStorage", "recordSaving"]
+
+    /// 表示する見出しと本文。日数を含む項目は、送る範囲の日数を差し込む
+    static func items(localizer: Localizer = L10n.current) -> [(title: String, body: String)] {
+        itemKeys.map { key in
+            (localizer.string("ai.disclosure.\(key).title"),
+             localizer.format("ai.disclosure.\(key).body", AIWorkoutProposalLimits.recentWorkoutDays))
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(items, id: \.title) { item in
+            ForEach(Self.items(), id: \.title) { item in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.callout.weight(.semibold))
-                    Text(item.body).font(.callout)
+                    Text(verbatim: item.title).font(.callout.weight(.semibold))
+                    Text(verbatim: item.body).font(.callout)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }

@@ -6,8 +6,8 @@ struct WorkoutReminderSettingsView: View {
 
     var body: some View {
         Form {
-            Section("運動の通知") {
-                Toggle("運動していない日が続いたら通知する", isOn: Binding(
+            Section(L10n.string("reminder.settings.section")) {
+                Toggle(L10n.string("reminder.settings.toggle"), isOn: Binding(
                     get: { model.settings.isEnabled },
                     set: { enabled in Task { await model.setEnabled(enabled) } }
                 ))
@@ -17,11 +17,12 @@ struct WorkoutReminderSettingsView: View {
                     get: { model.settings.daysAfterLastWorkout },
                     set: { days in Task { await model.setDays(days) } }
                 ), in: WorkoutReminderSettings.allowedDays) {
-                    LabeledContent("通知を始める日", value: "最後の運動から\(model.settings.daysAfterLastWorkout)日後")
+                    LabeledContent(L10n.string("reminder.settings.startDay"),
+                                   value: L10n.format("reminder.settings.startDay.value", model.settings.daysAfterLastWorkout))
                 }
                 .disabled(!model.isAvailable)
                 .accessibilityIdentifier("workoutReminderDays")
-                DatePicker("時刻", selection: Binding(
+                DatePicker(L10n.string("reminder.settings.time"), selection: Binding(
                     get: { timeDate },
                     set: { date in
                         let components = Calendar.current.dateComponents([.hour, .minute], from: date)
@@ -30,10 +31,10 @@ struct WorkoutReminderSettingsView: View {
                 ), displayedComponents: .hourAndMinute)
                 .disabled(!model.isAvailable)
                 .accessibilityIdentifier("workoutReminderTime")
-                LabeledContent("macOSの許可") {
+                LabeledContent(L10n.string("reminder.settings.permission")) {
                     Text(permissionText).accessibilityIdentifier("workoutReminderPermission")
                 }
-                LabeledContent("次の通知") {
+                LabeledContent(L10n.string("reminder.settings.next")) {
                     Text(nextText)
                         .multilineTextAlignment(.trailing)
                         .accessibilityIdentifier("workoutReminderNext")
@@ -48,12 +49,15 @@ struct WorkoutReminderSettingsView: View {
                     Text(reason).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            Section("通知について") {
-                Text("最後の運動の日から設定した日数がたつと、次に運動を記録するまで毎日、設定した時刻に通知します。運動の記録がまだないときは通知しません。")
+            Section(L10n.string("reminder.settings.about")) {
+                Text(L10n.string("reminder.settings.about.schedule"))
                     .fixedSize(horizontal: false, vertical: true)
-                Text("通知が始まる前から\(WorkoutReminderSchedule.maxOneShotDays)日以上Meleteを一度も開かないと、通知が止まります。Meleteを開くと予約し直します。")
+                Text(L10n.format("reminder.settings.about.expiry", WorkoutReminderSchedule.maxOneShotDays))
                     .fixedSize(horizontal: false, vertical: true)
-                Text("通知には日数だけを表示し、種目名や記録の内容は表示しません。")
+                Text(L10n.string("reminder.settings.about.privacy"))
+                    .fixedSize(horizontal: false, vertical: true)
+                // 言語を切り替えても、予約済みの通知は予約したときの言語のまま（設計の決定）
+                Text(L10n.string("reminder.settings.about.language"))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(.callout)
@@ -70,20 +74,21 @@ struct WorkoutReminderSettingsView: View {
 
     private var permissionText: String {
         switch model.permission {
-        case .allowed: "許可されています"
-        case .denied: "許可されていません（システム設定の「通知」で変更できます）"
-        case .notDetermined: "まだ確認していません（オンにしたときに確認します）"
-        case .unknown: model.isAvailable ? "確認中…" : "使えません"
+        case .allowed: L10n.string("reminder.permission.allowed")
+        case .denied: L10n.string("reminder.permission.denied")
+        case .notDetermined: L10n.string("reminder.permission.notDetermined")
+        case .unknown: model.isAvailable ? L10n.string("common.checking") : L10n.string("common.unavailable")
         }
     }
 
     private var nextText: String {
         guard model.isAvailable else { return "—" }
-        guard model.settings.isEnabled else { return "オフ" }
-        guard model.permission == .allowed else { return "許可されていないため通知しません" }
-        guard model.lastWorkoutDay != nil else { return "運動の記録がまだないため通知しません" }
-        guard let next = model.plan.nextFireDate else { return "予約していません" }
-        let text = next.formatted(date: .long, time: .shortened)
-        return model.plan.repeatsDaily ? "\(text)（以後、運動を記録するまで毎日）" : "\(text)から毎日（運動を記録するまで）"
+        guard model.settings.isEnabled else { return L10n.string("common.off") }
+        guard model.permission == .allowed else { return L10n.string("reminder.next.notAllowed") }
+        guard model.lastWorkoutDay != nil else { return L10n.string("reminder.next.noWorkout") }
+        guard let next = model.plan.nextFireDate else { return L10n.string("reminder.next.notScheduled") }
+        // 日時は表示言語＋macOSの地域設定で書式化する（予約の時刻の計算は変えない）
+        let text = next.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(L10n.dateLocale))
+        return L10n.format(model.plan.repeatsDaily ? "reminder.next.repeating" : "reminder.next.startingFrom", text)
     }
 }

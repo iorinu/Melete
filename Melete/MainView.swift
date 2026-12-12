@@ -94,8 +94,164 @@ struct MetricDefinitionEditingSession: Identifiable {
 enum MetricDefinitionEditingSessionError: LocalizedError, Equatable {
     case missingBaseline
 
-    var errorDescription: String? {
-        "項目の履歴基準を取得できないため、編集を保存できません。画面を開き直してください。"
+    // このエラーは記録項目の編集画面を開くときに画面へ出すだけ（AIへは渡さない）なので、表示言語で返す
+    var errorDescription: String? { message(localizer: L10n.current) }
+
+    func message(localizer: Localizer) -> String {
+        switch self {
+        case .missingBaseline: localizer.string("main.metrics.error.missingBaseline")
+        }
+    }
+}
+
+// 種目・記録項目の管理（作成・名前変更・アーカイブ・項目定義）に失敗したときに画面へ出す文。
+// Models.swift の各エラーの errorDescription は他でも使われ得るため変えず、この画面の表示だけを型ごとに翻訳する。
+// 文は「理由」＋「何をしていないか（操作ごと）」＋「次にすること」で組み立てる
+enum ExerciseManagementErrorText {
+    enum Operation: Equatable {
+        case createExercise
+        case renameExercise
+        case archiveExercise
+        case restoreExercise
+        // V2で項目の編集画面を開く（下書きの取得。保存はしない）
+        case openMetricDefinitions
+        case saveMetricDefinitions
+
+        // 画面に入力中の内容（フォームの下書き）がある操作か。アーカイブ・戻す・編集画面を開くは入力がない
+        var hasUnsavedInput: Bool {
+            switch self {
+            case .createExercise, .renameExercise, .saveMetricDefinitions: true
+            case .archiveExercise, .restoreExercise, .openMetricDefinitions: false
+            }
+        }
+    }
+
+    /// 既知のエラーは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
+        let outcome = outcome(operation, localizer: localizer)
+        switch error {
+        case let error as ExerciseNameEditError:
+            switch error {
+            case .emptyName: return localizer.format("main.exercises.error.emptyName", outcome)
+            }
+        case let error as ExerciseNameEditingInContextError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .wrongContext: return reopenMessage("main.exercises.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        case let error as ExerciseArchiveToggleInContextError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .wrongContext: return reopenMessage("main.exercises.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        case let error as ExerciseCreationInContextError:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            }
+        case let error as MetricDefinitionEditingError:
+            switch error {
+            case .invalid: return localizer.format("main.metrics.error.invalid", outcome)
+            case .changed: return reopenMessage("main.metrics.error.changed", outcome, operation, localizer: localizer)
+            case .sortOrderOverflow: return localizer.format("main.metrics.error.sortOrderOverflow", outcome)
+            }
+        case let error as MetricDefinitionEditingV1Error:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            case .wrongContext: return reopenMessage("main.exercises.error.wrongContext", outcome, operation, localizer: localizer)
+            }
+        case let error as MetricDefinitionEditingV2Error:
+            switch error {
+            case .unsavedContext: return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
+            // 開くとき（下書きの取得）は保存しないので、保存できない変更・入力し直しには触れない別の文にする
+            case .changed:
+                let key = operation == .openMetricDefinitions ? "main.metrics.error.changedBeforeOpen" : "main.metrics.error.changedOrUnsupported"
+                return reopenMessage(key, outcome, operation, localizer: localizer)
+            case .revisionOverflow: return localizer.format("main.metrics.error.revisionOverflow", outcome)
+            }
+        // 項目定義の編集で投げられるのは重複・不一致の2つだけ。ほかは記録の保存側のエラーなので、従来どおりの表示にする
+        case MetricValueRevisionLinkingError.duplicateRevision:
+            return reopenMessage("main.metrics.error.duplicateRevision", outcome, operation, localizer: localizer)
+        case MetricValueRevisionLinkingError.snapshotMismatch:
+            return reopenMessage("main.metrics.error.snapshotMismatch", outcome, operation, localizer: localizer)
+        // ロックを取れないときは照合・保存の前に止まるため、何もしていないことと次にすることを伝える
+        case let error as StoreWriteLockError:
+            switch error {
+            case .busy: return localizer.format("main.exercises.error.storeBusy", outcome)
+            case .unavailable: return localizer.format("main.exercises.error.storeUnavailable", outcome)
+            }
+        default:
+            return error.localizedDescription
+        }
+    }
+
+    // 画面を開き直す・閉じるよう案内する文。フォームの入力は画面を閉じると消える（Stateを持つのは画面だけ）ため、
+    // 入力中の内容がある操作では、閉じる前に控えるよう続ける。入力がない操作には付けない
+    private static func reopenMessage(_ key: String, _ outcome: String, _ operation: Operation, localizer: Localizer) -> String {
+        let message = localizer.format(key, outcome)
+        guard operation.hasUnsavedInput else { return message }
+        return localizer.format("main.exercises.error.withInputLossWarning", message)
+    }
+
+    // 失敗したときに「何をしていないか」の文。失敗時は各境界が元に戻すので、記録済みの値も変わっていない
+    static func outcome(_ operation: Operation, localizer: Localizer = L10n.current) -> String {
+        switch operation {
+        case .createExercise: localizer.string("main.exercises.outcome.create")
+        case .renameExercise: localizer.string("main.exercises.outcome.rename")
+        case .archiveExercise: localizer.string("main.exercises.outcome.archive")
+        case .restoreExercise: localizer.string("main.exercises.outcome.restore")
+        case .openMetricDefinitions: localizer.string("main.exercises.outcome.openMetrics")
+        case .saveMetricDefinitions: localizer.string("main.exercises.outcome.saveMetrics")
+        }
+    }
+}
+
+// 履歴画面のセット行の表示文。項目名・単位は記録した時点の利用者の値なので翻訳しない
+enum WorkoutHistoryText {
+    static func setTitle(_ sortOrder: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("form.workout.setNumber", sortOrder)
+    }
+
+    // 値は1000倍の整数で保存されているので、元の数に戻して表示する。nilは未入力（0とは区別する）
+    static func value(name: String, scaledValue: Int64?, unit: String, localizer: Localizer = L10n.current) -> String {
+        guard let raw = scaledValue else { return localizer.format("history.value.unentered", name) }
+        let number = Decimal(raw) / Decimal(1000)
+        return localizer.format("form.workout.valueSummary", name, NSDecimalNumber(decimal: number).stringValue, unit)
+    }
+}
+
+// 通信の診断（ChatGPTCredentialedResponsesTransport.lastFailureDiagnostic）を表示用に変換する。
+// 診断の文字列は通信側の定義（「認証: 」「通信: 」「応答: 」の接頭辞）をそのまま使い、ここでは種類の語だけを訳す。
+// 後ろの型名・コードは識別子なので訳さない。知らない形はそのまま出す
+enum LiveChatDiagnosticText {
+    enum Category: Equatable {
+        case authentication, network, response
+    }
+
+    private static let prefixes: [(String, Category)] = [("認証: ", .authentication), ("通信: ", .network), ("応答: ", .response)]
+
+    static func parse(_ diagnostic: String) -> (category: Category, detail: String)? {
+        for (prefix, category) in prefixes where diagnostic.hasPrefix(prefix) {
+            return (category, String(diagnostic.dropFirst(prefix.count)))
+        }
+        return nil
+    }
+
+    static func text(_ diagnostic: String, localizer: Localizer = L10n.current) -> String {
+        guard let parsed = parse(diagnostic) else {
+            return localizer.format("chat.diagnostic.lastFailure.raw", diagnostic)
+        }
+        let categoryKey = switch parsed.category {
+        case .authentication: "chat.diagnostic.category.authentication"
+        case .network: "chat.diagnostic.category.network"
+        case .response: "chat.diagnostic.category.response"
+        }
+        let detail: String
+        if parsed.detail == "unexpectedContentType(なし)", localizer.language == .english {
+            detail = "unexpectedContentType(none)"
+        } else {
+            detail = parsed.detail
+        }
+        return localizer.format("chat.diagnostic.lastFailure", localizer.string(categoryKey), detail)
     }
 }
 
@@ -184,11 +340,14 @@ struct MainView: View {
                     Button {
                         selection = item
                     } label: {
-                        Label(item, systemImage: Self.symbol(for: item))
+                        Label(L10n.string(Self.navigationKey(for: item)), systemImage: Self.symbol(for: item))
                             .symbolVariant(item == selection ? .fill : .none)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
+                            // plainのボタンは描画された部分（アイコンと文字）しかクリックに反応しない。
+                            // 選択中でない行は背景が無いので、行全体をクリックできる形にする（UIテストのクリックは要素の中心に届く）
+                            .contentShape(Rectangle())
                             .background {
                                 if item == selection {
                                     RoundedRectangle(cornerRadius: 7).fill(MeleteStyle.accent.opacity(0.14))
@@ -197,7 +356,7 @@ struct MainView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(item == selection ? MeleteStyle.accent : .primary)
-                    .accessibilityLabel(item)
+                    .accessibilityLabel(L10n.string(Self.navigationKey(for: item)))
                     .accessibilityAddTraits(item == selection ? .isSelected : [])
                     .focused($focusedSection, equals: item)
                 }
@@ -282,16 +441,16 @@ struct MainView: View {
                 return WorkoutRecordDeletionTarget(workout: workout, record: record)
             })
         }
-        .alert("操作できませんでした", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+        .alert(L10n.string("common.operationFailed"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) { errorMessage = nil }
         } message: { Text(errorMessage ?? "") }
-        .confirmationDialog("運動記録を削除しますか？", isPresented: Binding(get: { pendingWorkoutDeletion != nil }, set: { if !$0 { pendingWorkoutDeletion = nil } }), titleVisibility: .visible) {
-            Button("この運動を削除", role: .destructive) { confirmWorkoutDeletion() }
+        .confirmationDialog(L10n.string("workout.delete.confirm.title"), isPresented: Binding(get: { pendingWorkoutDeletion != nil }, set: { if !$0 { pendingWorkoutDeletion = nil } }), titleVisibility: .visible) {
+            Button(L10n.string("workout.delete.confirm.action"), role: .destructive) { confirmWorkoutDeletion() }
                 .accessibilityIdentifier("confirmDeleteWorkout_\(pendingWorkoutDeletion?.workoutID.uuidString ?? "none")")
-            Button("キャンセル", role: .cancel) { pendingWorkoutDeletion = nil }
+            Button(L10n.string("common.cancel"), role: .cancel) { pendingWorkoutDeletion = nil }
         } message: {
             if let target = pendingWorkoutDeletion {
-                Text("対象日: \(Self.displayDay(target.workoutDay))\nこの運動の全種目・セットが削除されます。削除した内容は元に戻せません。")
+                Text(L10n.format("workout.delete.confirm.message", Self.displayDay(target.workoutDay)))
             }
         }
     }
@@ -300,10 +459,10 @@ struct MainView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("ホーム")
+                    Text(L10n.string("home.title"))
                         .font(.system(size: 32, weight: .bold, design: .rounded))
                         .foregroundStyle(.primary)
-                    Text("最近の運動記録を振り返れます。")
+                    Text(L10n.string("home.subtitle"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -311,10 +470,10 @@ struct MainView: View {
                 if let workout = workouts.first {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("直近の運動")
+                            Text(L10n.string("home.recentWorkout"))
                                 .font(.title2.weight(.semibold))
                             Spacer()
-                            Button("履歴を見る") { selection = "記録" }
+                            Button(L10n.string("home.viewHistory")) { selection = "記録" }
                                 .buttonStyle(.link)
                         }
                         Text(Self.displayDay(workout.day))
@@ -324,7 +483,7 @@ struct MainView: View {
                             VStack(alignment: .leading, spacing: 9) {
                                 Text(record.exerciseName).font(.headline)
                                 ForEach(record.sets.sorted { $0.sortOrder < $1.sortOrder }) { set in
-                                    Text("セット \(set.sortOrder)　" + set.values.compactMap(displayValue).joined(separator: "　·　"))
+                                    Text(L10n.format("home.set", set.sortOrder) + "　" + set.values.compactMap(displayValue).joined(separator: "　·　"))
                                         .font(.system(.body, design: .rounded))
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -340,11 +499,11 @@ struct MainView: View {
                     .background(MeleteStyle.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                 } else {
                     ContentUnavailableView {
-                        Label("運動記録はまだありません", systemImage: "figure.strengthtraining.traditional")
+                        Label(L10n.string("home.empty.title"), systemImage: "figure.strengthtraining.traditional")
                     } description: {
                         Text(exercises.filter { !$0.isArchived }.isEmpty
-                             ? "まず種目を作成すると、運動を記録できます。"
-                             : "運動を記録すると、ここに最新の内容が表示されます。")
+                             ? L10n.string("home.empty.createExercise")
+                             : L10n.string("home.empty.logWorkout"))
                     }
                     .frame(maxWidth: .infinity, minHeight: 180)
                 }
@@ -371,7 +530,7 @@ struct MainView: View {
                 if case .available(let weightContainer) = bodyWeightStore {
                     BodyWeightLatestSummary().modelContainer(weightContainer)
                 }
-                Text(userPurpose.summary.map { "利用目的：\($0)（設定の「利用目的」で変更できます）" } ?? "利用目的は未設定です（設定の「利用目的」で選べます）。")
+                Text(verbatim: userPurpose.summary.map { L10n.format("home.purpose.summary", $0) } ?? L10n.string("home.purpose.notSet"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -395,6 +554,18 @@ struct MainView: View {
         }
     }
 
+    private static func navigationKey(for item: String) -> String {
+        switch item {
+        case "ホーム": "navigation.home"
+        case "記録": "navigation.records"
+        case "体重": "navigation.bodyWeight"
+        case "目標": "navigation.goals"
+        case "分析": "navigation.analysis"
+        case "種目": "navigation.exercises"
+        default: "navigation.chat"
+        }
+    }
+
     // 目標のストアを開けなかったときは、運動の記録は使えることを伝え、目標の画面だけ使えなくする
     @ViewBuilder
     private var goalsPane: some View {
@@ -404,8 +575,8 @@ struct MainView: View {
                 GoalsView(exercises: exercises, workouts: workouts, weights: weights).modelContainer(goalContainer)
             }
         case .unavailable:
-            ContentUnavailableView("目標のデータを開けませんでした", systemImage: "externaldrive.badge.exclamationmark",
-                                   description: Text("目標のデータは初期化していません。運動の記録はそのまま使えます。アプリを終了して再度起動してください。"))
+            ContentUnavailableView(L10n.string("main.unavailable.goals.title"), systemImage: "externaldrive.badge.exclamationmark",
+                                   description: Text(L10n.string("main.unavailable.store.description")))
         }
     }
 
@@ -427,8 +598,8 @@ struct MainView: View {
         case .available(let weightContainer):
             BodyWeightView().modelContainer(weightContainer)
         case .unavailable:
-            ContentUnavailableView("体重のデータを開けませんでした", systemImage: "externaldrive.badge.exclamationmark",
-                                   description: Text("体重のデータは初期化していません。運動の記録はそのまま使えます。アプリを終了して再度起動してください。"))
+            ContentUnavailableView(L10n.string("main.unavailable.bodyWeight.title"), systemImage: "externaldrive.badge.exclamationmark",
+                                   description: Text(L10n.string("main.unavailable.store.description")))
         }
     }
 
@@ -458,22 +629,23 @@ struct MainView: View {
     private var dataSharingConsentPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("チャットで記録")
+                Text(L10n.string("chat.title"))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("AIに送る内容を確認してください", systemImage: "hand.raised")
+                    Label(L10n.string("consent.title"), systemImage: "hand.raised")
                         .font(.headline)
                     if aiConnection.hasOutdatedDataSharingConsent {
-                        Text("送る内容が変わったため（記録の修正・削除のために、選んだとき・許可したときだけ直近の運動記録を送るようになりました）、もう一度確認してください。")
+                        // 以前の版に同意した利用者向け。最新の変更（版6: 返答の言語を送る）を案内する
+                        Text(L10n.string("consent.updatedNotice"))
                             .font(.callout.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("melete-ai-consent-updated-notice")
                     }
                     ChatGPTDataSharingDisclosure()
-                    Text("同意は、設定（⌘,）の「AI接続」でいつでも取り消せます。")
+                    Text(L10n.string("consent.revokeHint"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Button("同意して使う") { aiConnection.grantDataSharingConsent() }
+                    Button(L10n.string("consent.grant")) { aiConnection.grantDataSharingConsent() }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("melete-ai-grant-consent")
                 }
@@ -491,12 +663,12 @@ struct MainView: View {
     private func liveChatPane(service: ChatGPTSignInService, model: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("チャットで記録")
+                Text(L10n.string("chat.title"))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
-                Text("ChatGPTに送信します（モデル: \(model)）")
+                Text(L10n.format("main.chat.model", model))
                     .font(.subheadline)
                     .accessibilityIdentifier("melete-live-chat-banner")
-                Text("送る内容: 入力文・種目と項目の定義・今日の日付・タイムゾーン・同じ会話の履歴。直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の運動記録は、選んだとき・許可したときだけ送ります。提案は承認するまで保存しません。")
+                Text(L10n.format("main.chat.disclosure", AIWorkoutProposalLimits.recentWorkoutDays))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -525,9 +697,9 @@ struct MainView: View {
     }
 
     private var menuUnavailableReason: String {
-        if storeMode != .v1 { return "V2検証用の起動では使えません。" }
-        if aiConnection.needsDataSharingConsent { return "「チャットで記録」を開いて、送る内容の説明に同意すると使えます。" }
-        return "設定（⌘,）の「AI接続」でChatGPTに接続してモデルを選び、送る内容の説明に同意すると使えます。"
+        if storeMode != .v1 { return L10n.string("home.ai.unavailable.v2") }
+        if aiConnection.needsDataSharingConsent { return L10n.string("home.ai.unavailable.needsConsent") }
+        return L10n.string("home.ai.unavailable.notConnected")
     }
 
     private var currentGoalCoaching: GoalCoachingModel? {
@@ -591,10 +763,10 @@ struct MainView: View {
     private var chatDemoPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("チャットで記録（デモ）")
+                Text(L10n.string("main.chat.demoTitle"))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                 if aiConnection.isEnabled && storeMode == .v1 {
-                    Text("実際のAIは、設定（⌘,）の「AI接続」でログインしてモデルを選ぶと使えます。")
+                    Text(L10n.string("main.chat.demoHint"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -609,7 +781,7 @@ struct MainView: View {
                     .modelContainer(demo.container)
             case let .failed(message)?:
                 ContentUnavailableView {
-                    Label("デモを利用できません", systemImage: "exclamationmark.triangle")
+                    Label(L10n.string("main.chat.demoUnavailable"), systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(message)
                 }
@@ -630,12 +802,12 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("運動履歴").font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text("運動を記録して、日付ごとに振り返れます。").font(.subheadline).foregroundStyle(.secondary)
+                    Text(L10n.string("history.title")).font(.system(size: 32, weight: .bold, design: .rounded))
+                    Text(L10n.string("history.subtitle")).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { showingWorkoutForm = true } label: {
-                    Label("運動を追加", systemImage: "plus").fontWeight(.semibold)
+                    Label(L10n.string("history.addWorkout"), systemImage: "plus").fontWeight(.semibold)
                 }
                     .buttonStyle(.borderedProminent)
                     .tint(MeleteStyle.accent)
@@ -644,9 +816,9 @@ struct MainView: View {
             }
             if !addWorkoutBlocks.isEmpty {
                 Text([
-                    addWorkoutBlocks.contains(.noActiveExercises) ? "有効な記録項目がある種目がありません。項目を追加・復帰するか、種目を作成してください。" : nil,
-                    addWorkoutBlocks.contains(.futureDay) ? "未来の日付が選択されています。今日以前の日付を選ぶか、全履歴に戻してください。" : nil,
-                    addWorkoutBlocks.contains(.invalidSelectedDay) ? "選択日を読み取れません。全履歴に戻してから日付を選び直してください。" : nil
+                    addWorkoutBlocks.contains(.noActiveExercises) ? L10n.string("history.block.noExercises") : nil,
+                    addWorkoutBlocks.contains(.futureDay) ? L10n.string("history.block.futureDate") : nil,
+                    addWorkoutBlocks.contains(.invalidSelectedDay) ? L10n.string("history.block.invalidDate") : nil
                 ].compactMap { $0 }.joined(separator: " "))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -658,13 +830,13 @@ struct MainView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(selectedWorkoutDay.map(Self.displayDay) ?? "全履歴")
+                        Text(selectedWorkoutDay.map(Self.displayDay) ?? L10n.string("history.all"))
                             .font(.title2.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 8)
                         if selectedWorkoutDay != nil {
-                            Button("全履歴") { selectedWorkoutDay = nil }
-                                .help("選択を解除して全履歴を表示")
+                            Button(L10n.string("history.all")) { selectedWorkoutDay = nil }
+                                .help(L10n.string("history.clearSelection"))
                         }
                     }
                     .accessibilityElement(children: .contain)
@@ -672,11 +844,11 @@ struct MainView: View {
                     let visibleWorkouts = WorkoutCalendarLogic.workouts(on: selectedWorkoutDay, from: workouts)
                     if visibleWorkouts.isEmpty {
                         ContentUnavailableView {
-                            Label(selectedWorkoutDay == nil ? "記録はまだありません" : "この日は未記録です", systemImage: "figure.strengthtraining.traditional")
+                            Label(selectedWorkoutDay == nil ? L10n.string("history.empty.title") : L10n.string("history.empty.day"), systemImage: "figure.strengthtraining.traditional")
                         } description: {
                             Text(selectedWorkoutDay == nil
-                                 ? (exercises.isEmpty ? "まず種目を作成してください。" : "「運動を追加」から最初の運動を記録できます。")
-                                 : "選択した日に運動記録はありません。")
+                                 ? (exercises.isEmpty ? L10n.string("history.empty.createExercise") : L10n.string("history.empty.addFirst"))
+                                 : L10n.string("history.empty.selectedDay"))
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -685,7 +857,7 @@ struct MainView: View {
                                 HStack {
                                     Text(Self.displayDay(workout.day)).font(.system(.title2, design: .rounded).weight(.bold))
                                     Spacer()
-                                    Button("編集", systemImage: "pencil") {
+                                    Button(L10n.string("history.edit"), systemImage: "pencil") {
                                         editingWorkout = workout
                                     }
                                     .accessibilityIdentifier("editWorkout_\(workout.id.uuidString)")
@@ -697,14 +869,14 @@ struct MainView: View {
                                                 pendingWorkoutDeletion = try WorkoutDeletion.captureTarget(workout: workout, in: context)
                                             }
                                         } catch {
-                                            errorMessage = error.localizedDescription
+                                            errorMessage = WorkoutRecordErrorText.message(for: error, operation: .prepareWorkoutDeletion)
                                         }
                                     } label: {
-                                        Label("削除", systemImage: "trash")
+                                        Label(L10n.string("history.delete"), systemImage: "trash")
                                     }
                                     .labelStyle(.iconOnly)
-                                    .help("この運動記録を削除")
-                                    .accessibilityLabel("\(Self.displayDay(workout.day))の運動記録を削除")
+                                    .help(L10n.string("history.delete.help"))
+                                    .accessibilityLabel(L10n.format("history.delete.accessibility", Self.displayDay(workout.day)))
                                 }
                                 Divider().overlay(.primary.opacity(0.12))
                                 ForEach(workout.records.sorted { $0.sortOrder < $1.sortOrder }) { record in
@@ -712,7 +884,7 @@ struct MainView: View {
                                         Text(record.exerciseName).font(.headline)
                                         ForEach(record.sets.sorted { $0.sortOrder < $1.sortOrder }) { set in
                                             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                                                Text("セット \(set.sortOrder)")
+                                                Text(WorkoutHistoryText.setTitle(set.sortOrder))
                                                     .font(.caption.weight(.semibold))
                                                     .foregroundStyle(.secondary)
                                                     .frame(width: 66, alignment: .leading)
@@ -753,15 +925,16 @@ struct MainView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("運動カレンダー").font(.headline)
+                Text(L10n.string("calendar.title")).font(.headline)
                 HStack(spacing: 4) {
                     Button { changeDisplayedMonth(by: -1) } label: {
                         Image(systemName: "chevron.left").frame(width: 28, height: 26)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("前の月")
+                    .accessibilityLabel(L10n.string("calendar.previousMonth"))
                     Spacer(minLength: 0)
-                    Text(monthStart.formatted(.dateTime.year().month().locale(Locale(identifier: "ja_JP"))))
+                    // 月の表示は表示言語＋macOSの地域設定で書式化する（記録日の計算に使う暦は変えない）
+                    Text(monthStart.formatted(.dateTime.year().month().locale(L10n.dateLocale)))
                         .font(.subheadline.weight(.semibold))
                         .fixedSize()
                         .accessibilityAddTraits(.updatesFrequently)
@@ -770,13 +943,13 @@ struct MainView: View {
                         Image(systemName: "chevron.right").frame(width: 28, height: 26)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("次の月")
+                    .accessibilityLabel(L10n.string("calendar.nextMonth"))
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
-                ForEach(["月", "火", "水", "木", "金", "土", "日"], id: \.self) { weekday in
-                    Text(weekday).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).accessibilityLabel("\(weekday)曜日")
+                ForEach([("calendar.weekday.short.mon", "calendar.weekday.mon"), ("calendar.weekday.short.tue", "calendar.weekday.tue"), ("calendar.weekday.short.wed", "calendar.weekday.wed"), ("calendar.weekday.short.thu", "calendar.weekday.thu"), ("calendar.weekday.short.fri", "calendar.weekday.fri"), ("calendar.weekday.short.sat", "calendar.weekday.sat"), ("calendar.weekday.short.sun", "calendar.weekday.sun")], id: \.0) { shortKey, fullKey in
+                    Text(L10n.string(shortKey)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).accessibilityLabel(L10n.string(fullKey))
                 }
                 ForEach(0..<grid.cellCount, id: \.self) { index in
                     let day = index - grid.weekdayOffset + 1
@@ -799,9 +972,9 @@ struct MainView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(selectedWorkoutDay == dayKey ? MeleteStyle.accent : .primary)
-                        .accessibilityLabel("\(Self.displayDay(dayKey))、\(hasWorkout ? "運動記録あり" : "未記録")\(selectedWorkoutDay == dayKey ? "、選択中" : "、未選択")")
+                        .accessibilityLabel("\(Self.displayDay(dayKey)), \(L10n.string(hasWorkout ? "calendar.logged" : "calendar.notLogged")), \(L10n.string(selectedWorkoutDay == dayKey ? "calendar.selected" : "calendar.notSelected"))")
                         .accessibilityAddTraits(selectedWorkoutDay == dayKey ? .isSelected : [])
-                        .help("\(Self.displayDay(dayKey))、\(hasWorkout ? "運動記録あり" : "未記録")")
+                        .help("\(Self.displayDay(dayKey)), \(L10n.string(hasWorkout ? "calendar.logged" : "calendar.notLogged"))")
                     } else {
                         Color.clear.frame(height: 29).accessibilityHidden(true)
                     }
@@ -809,8 +982,8 @@ struct MainView: View {
             }
             HStack(spacing: 7) {
                 Circle().fill(MeleteStyle.accent).frame(width: 7, height: 7)
-                Text("運動記録あり").foregroundStyle(.secondary)
-                Text("・日付を選択").foregroundStyle(.tertiary)
+                Text(L10n.string("calendar.logged")).foregroundStyle(.secondary)
+                Text(L10n.string("calendar.legend.selectDate")).foregroundStyle(.tertiary)
                 Spacer()
             }.font(.caption)
         }
@@ -845,12 +1018,12 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("種目").font(.system(size: 32, weight: .bold, design: .rounded))
-                    Text("種目と記録する数値項目を管理します。").font(.subheadline).foregroundStyle(.secondary)
+                    Text(L10n.string("main.exercises.title")).font(.system(size: 32, weight: .bold, design: .rounded))
+                    Text(L10n.string("main.exercises.description")).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { showingExerciseForm = true } label: {
-                    Label("種目を作成", systemImage: "plus").fontWeight(.semibold)
+                    Label(L10n.string("main.exercises.create"), systemImage: "plus").fontWeight(.semibold)
                 }
                     .buttonStyle(.borderedProminent)
                     .tint(MeleteStyle.accent)
@@ -858,18 +1031,18 @@ struct MainView: View {
             }
             if exercises.isEmpty {
                 ContentUnavailableView {
-                    Label("種目はまだありません", systemImage: "dumbbell")
+                    Label(L10n.string("main.exercises.empty"), systemImage: "dumbbell")
                 } description: {
-                    Text("種目を作成すると、運動を記録できるようになります。")
+                    Text(L10n.string("main.exercises.emptyHint"))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    Section("使用中") {
+                    Section(L10n.string("main.exercises.active")) {
                         ForEach(exercises.filter { !$0.isArchived }) { exercise in exerciseRow(exercise) }
                     }
                     if exercises.contains(where: \.isArchived) {
-                        Section("アーカイブ済み") {
+                        Section(L10n.string("main.exercises.archived")) {
                             ForEach(exercises.filter(\.isArchived)) { exercise in exerciseRow(exercise) }
                         }
                     }
@@ -888,14 +1061,16 @@ struct MainView: View {
                 Text(exercise.name).font(.headline)
                 let metrics = exercise.metrics.sorted { $0.sortOrder == $1.sortOrder ? $0.id.uuidString < $1.id.uuidString : $0.sortOrder < $1.sortOrder }
                 if metrics.isEmpty {
-                    Text("記録項目はありません").foregroundStyle(.secondary)
+                    Text(L10n.string("main.exercises.noMetrics")).foregroundStyle(.secondary)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(metrics) { metric in
                             HStack(spacing: 6) {
                                 Image(systemName: metric.isActive ? "checkmark.circle.fill" : "minus.circle")
                                     .foregroundStyle(metric.isActive ? MeleteStyle.accent : .secondary)
-                                Text("\(metric.name)（\(metric.unit)）・\(metric.allowsDecimal ? "小数" : "整数")・\(metric.isRequired ? "必須" : "任意")")
+                                Text(L10n.format("main.exercises.metricSummary", metric.name, metric.unit,
+                                                L10n.string(metric.allowsDecimal ? "main.exercises.decimal" : "main.exercises.integer"),
+                                                L10n.string(metric.isRequired ? "main.exercises.required" : "main.exercises.optional")))
                                     .foregroundStyle(metric.isActive ? .primary : .secondary)
                             }.font(.subheadline)
                         }
@@ -903,29 +1078,30 @@ struct MainView: View {
                 }
             }
             Spacer()
-            Button("項目を管理") { beginMetricDefinitionEditing(exercise) }
+            Button(L10n.string("main.exercises.manageMetrics")) { beginMetricDefinitionEditing(exercise) }
                 .accessibilityIdentifier("manageMetricDefinitions_\(exercise.id.uuidString)")
-            Button("名前を編集", systemImage: "pencil") { editingExercise = exercise }
-            Button(exercise.isArchived ? "復帰" : "アーカイブ") {
+            Button(L10n.string("main.exercises.editName"), systemImage: "pencil") { editingExercise = exercise }
+            Button(L10n.string(exercise.isArchived ? "main.exercises.restore" : "main.exercises.archive")) {
+                // 切替の前の状態で、アーカイブ・戻すのどちらに失敗したかを決める
+                let operation: ExerciseManagementErrorText.Operation = exercise.isArchived ? .restoreExercise : .archiveExercise
                 do {
                     try ExerciseArchiveToggleInContext.toggle(exercise, in: context)
                 } catch {
-                    errorMessage = error.localizedDescription
+                    errorMessage = ExerciseManagementErrorText.message(for: error, operation: operation)
                 }
             }
         }.padding(.vertical, 10)
     }
 
     private func displayValue(_ value: MetricValue) -> String? {
-        guard let raw = value.scaledValue else { return "\(value.name): 未入力" }
-        let number = Decimal(raw) / Decimal(1000)
-        return "\(value.name): \(NSDecimalNumber(decimal: number).stringValue)\(value.unit)"
+        WorkoutHistoryText.value(name: value.name, scaledValue: value.scaledValue, unit: value.unit)
     }
 
     static func displayDay(_ day: String) -> String {
         guard let date = Workout.dayFormatter.date(from: day) else { return day }
         let formatter = DateFormatter()
-        formatter.locale = Locale.current
+        // 語は表示言語、並びや書式はmacOSの地域設定に合わせる。記録日のキーの解釈（暦・タイムゾーン）は変えない
+        formatter.locale = L10n.dateLocale
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateStyle = .long
@@ -938,7 +1114,7 @@ struct MainView: View {
             try ExerciseCreationInContext.save(name: name, metrics: metrics, in: context)
             return nil
         } catch {
-            return error.localizedDescription
+            return ExerciseManagementErrorText.message(for: error, operation: .createExercise)
         }
     }
 
@@ -947,7 +1123,7 @@ struct MainView: View {
             try ExerciseNameEditingInContext.save(name, for: exercise, in: context)
             return nil
         } catch {
-            return error.localizedDescription
+            return ExerciseManagementErrorText.message(for: error, operation: .renameExercise)
         }
     }
 
@@ -962,7 +1138,7 @@ struct MainView: View {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return ExerciseManagementErrorText.message(for: error, operation: .saveMetricDefinitions)
         }
     }
 
@@ -972,7 +1148,7 @@ struct MainView: View {
                 let drafts = try MetricDefinitionEditingV2.draft(for: exercise, in: context)
                 metricDefinitionEditingSession = try MetricDefinitionEditingSession.v2(exercise: exercise, drafts: drafts)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = ExerciseManagementErrorText.message(for: error, operation: .openMetricDefinitions)
             }
         } else {
             metricDefinitionEditingSession = .v1(exercise: exercise)
@@ -982,10 +1158,10 @@ struct MainView: View {
     private func saveWorkout(day: Date, entries: [WorkoutEntryDraft]) -> String? {
         if storeMode == .isolatedV2Experimental {
             do { try WorkoutWritingServiceV2(context: context).createWorkout(day: day, entries: entries); return nil }
-            catch { return error.localizedDescription }
+            catch { return WorkoutCreationErrorText.message(for: error) }
         }
         do { try WorkoutCreationV1.save(day: day, entries: entries, in: context); return nil }
-        catch { return error.localizedDescription }
+        catch { return WorkoutCreationErrorText.message(for: error) }
     }
 
     static func workoutRecords(from entries: [WorkoutEntryDraft]) -> [ExerciseRecord] {
@@ -1009,29 +1185,29 @@ struct MainView: View {
             }
             return nil
         } catch {
-            return error.localizedDescription
+            return WorkoutRecordErrorText.message(for: error, operation: .saveEdits)
         }
     }
 
     private func deleteWorkoutSet(_ target: WorkoutSetDeletionTarget) -> String? {
-        guard !context.hasChanges else { return WorkoutSetDeletionError.unsavedContext.localizedDescription }
+        guard !context.hasChanges else { return WorkoutRecordErrorText.message(for: WorkoutSetDeletionError.unsavedContext, operation: .deleteSet) }
         do {
             if storeMode == .isolatedV2Experimental { try WorkoutWritingServiceV2(context: context).deleteSet(target) }
             else { try WorkoutSetDeletion.delete(target, in: context) { try context.save() } }
             return nil
         } catch {
-            return error.localizedDescription
+            return WorkoutRecordErrorText.message(for: error, operation: .deleteSet)
         }
     }
 
     private func deleteWorkoutRecord(_ target: WorkoutRecordDeletionTarget) -> String? {
-        guard !context.hasChanges else { return WorkoutSetDeletionError.unsavedContext.localizedDescription }
+        guard !context.hasChanges else { return WorkoutRecordErrorText.message(for: WorkoutSetDeletionError.unsavedContext, operation: .deleteRecord) }
         do {
             if storeMode == .isolatedV2Experimental { try WorkoutWritingServiceV2(context: context).deleteRecord(target) }
             else { try WorkoutRecordDeletion.delete(target, in: context) { try context.save() } }
             return nil
         } catch {
-            return error.localizedDescription
+            return WorkoutRecordErrorText.message(for: error, operation: .deleteRecord)
         }
     }
 
@@ -1042,7 +1218,7 @@ struct MainView: View {
             if storeMode == .isolatedV2Experimental { try WorkoutWritingServiceV2(context: context).deleteWorkout(workout) }
             else { try WorkoutDeletion.delete(workout, in: context) }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = WorkoutRecordErrorText.message(for: error, operation: .deleteWorkout)
         }
     }
 }
@@ -1053,7 +1229,7 @@ private struct LiveChatDiagnosticView: View {
 
     var body: some View {
         if let diagnostic = transport.lastFailureDiagnostic {
-            Text("直近の通信の失敗の種類: \(diagnostic)")
+            Text(LiveChatDiagnosticText.text(diagnostic))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)

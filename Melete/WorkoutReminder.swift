@@ -166,11 +166,15 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     private let defaults: UserDefaults?
     private let now: @MainActor () -> Date
     private let calendar: () -> Calendar
+    // 通知の文面の言語。起動時に決めた表示言語で、動作中は変わらない。
+    // 言語の切替だけでは予約し直さず、予約済みの通知は予約したときの言語のまま（再起動後の予約し直しから新しい言語になる）
+    private let localizer: Localizer
 
-    init(center: any WorkoutReminderNotificationCenter, defaults: UserDefaults,
+    init(center: any WorkoutReminderNotificationCenter, defaults: UserDefaults, localizer: Localizer = L10n.current,
          now: @escaping @MainActor () -> Date = { Date() }, calendar: @escaping () -> Calendar = { Calendar.current }) {
         self.center = center
         self.defaults = defaults
+        self.localizer = localizer
         self.now = now
         self.calendar = calendar
         settings = WorkoutReminderSettings(defaults: defaults)
@@ -180,6 +184,7 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
     init(disabledReason: String) {
         center = nil
         defaults = nil
+        localizer = L10n.current
         now = { Date() }
         calendar = { Calendar.current }
         settings = WorkoutReminderSettings()
@@ -188,8 +193,8 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
 
     /// 本番の構成。UIテスト用の隔離ストアや起動エラーのときは予約しない
     static func makeProduction(isolatedStoreActive: Bool, startupFailed: Bool) -> WorkoutReminderModel {
-        if isolatedStoreActive { return WorkoutReminderModel(disabledReason: "UIテスト用の起動では通知を使えません。") }
-        if startupFailed { return WorkoutReminderModel(disabledReason: "データを開けなかったため、通知を使えません。") }
+        if isolatedStoreActive { return WorkoutReminderModel(disabledReason: L10n.string("reminder.disabled.uiTest")) }
+        if startupFailed { return WorkoutReminderModel(disabledReason: L10n.string("reminder.disabled.startupFailed")) }
         return WorkoutReminderModel(center: SystemWorkoutReminderNotificationCenter(), defaults: .standard)
     }
 
@@ -207,7 +212,7 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
             }
             permission = Self.permission(from: status)
             guard permission == .allowed else {
-                message = "macOSで通知が許可されていないため、オンにできません。システム設定の「通知」でMeleteを許可してください。"
+                message = localizer.string("reminder.error.notAllowed")
                 return
             }
         }
@@ -254,7 +259,7 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
         }
         let newPlan = WorkoutReminderSchedule.plan(lastWorkoutDay: lastWorkoutDay, settings: settings, now: now(), calendar: calendar())
         do {
-            for request in Self.requests(for: newPlan, settings: settings) {
+            for request in Self.requests(for: newPlan, settings: settings, localizer: localizer) {
                 try await center.add(request)
             }
             plan = newPlan
@@ -263,14 +268,16 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
             let added = await center.pendingRequestIdentifiers().filter { $0.hasPrefix(Self.identifierPrefix) }
             center.removePendingRequests(withIdentifiers: added)
             plan = .none
-            message = "通知を予約できませんでした。設定を開き直してもう一度お試しください。"
+            message = localizer.string("reminder.error.scheduleFailed")
         }
     }
 
-    static func requests(for plan: WorkoutReminderSchedule.Plan, settings: WorkoutReminderSettings) -> [UNNotificationRequest] {
+    /// 予約する通知。文面は渡された言語で作り、時刻・日付・識別子は言語によらない
+    static func requests(for plan: WorkoutReminderSchedule.Plan, settings: WorkoutReminderSettings,
+                         localizer: Localizer = L10n.current) -> [UNNotificationRequest] {
         let content = UNMutableNotificationContent()
         content.title = "Melete"
-        content.body = "最後の運動から\(settings.daysAfterLastWorkout)日以上たちました。運動したら記録しましょう。"
+        content.body = localizer.format("reminder.notification.body", settings.daysAfterLastWorkout)
         content.sound = .default
         // 日付・時刻はタイムゾーンを付けずに指定し、その時点の端末の暦で配信させる（タイムゾーンを変えても現地の時刻に届く）
         if plan.repeatsDaily {

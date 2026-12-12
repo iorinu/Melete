@@ -41,8 +41,8 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
         }
     }
 
-    private func build(_ kind: Kind) throws -> Data {
-        try ChatGPTOAuthLoopbackResponseBuilder.response(for: kind)
+    private func build(_ kind: Kind, language: AppLanguage) throws -> Data {
+        try ChatGPTOAuthLoopbackResponseBuilder.response(for: kind, language: language)
     }
 
     // 最初のCRLF CRLFでheadと本文に分け、headをCRLFで行に分ける。形が崩れていたらテスト失敗としてthrowする
@@ -103,15 +103,15 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testResponseIsDeterministic() throws {
         for kind in Kind.allCases {
-            XCTAssertEqual(try build(kind), try build(kind), "\(kind)")
+            XCTAssertEqual(try build(kind, language: .japanese), try build(kind, language: .japanese), "\(kind)")
         }
     }
 
     func testBuilderIsNoLongerStub() {
         for kind in Kind.allCases {
-            XCTAssertNoThrow(try build(kind), "\(kind)")
+            XCTAssertNoThrow(try build(kind, language: .japanese), "\(kind)")
             do {
-                _ = try build(kind)
+                _ = try build(kind, language: .japanese)
             } catch {
                 XCTAssertNotEqual(error as? ChatGPTOAuthLoopbackResponseError, .notImplemented, "stubのままではない")
             }
@@ -122,14 +122,14 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testStatusLineMatchesKind() throws {
         for kind in Kind.allCases {
-            let parsed = try parse(try build(kind))
+            let parsed = try parse(try build(kind, language: .japanese))
             XCTAssertEqual(parsed.statusLine, expectedStatusLines[kind], "\(kind)")
         }
     }
 
     func testNeverReturnsRedirect() throws {
         for kind in Kind.allCases {
-            let parsed = try parse(try build(kind))
+            let parsed = try parse(try build(kind, language: .japanese))
             XCTAssertFalse(parsed.statusLine.hasPrefix("HTTP/1.1 3"), "\(kind)")
             XCTAssertTrue(parsed.values(named: "Location").isEmpty, "\(kind)")
             XCTAssertTrue(parsed.values(named: "Refresh").isEmpty, "\(kind)")
@@ -139,7 +139,7 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testOnlyCallbackReceivedIsSuccessStatus() throws {
         for kind in Kind.allCases {
-            let parsed = try parse(try build(kind))
+            let parsed = try parse(try build(kind, language: .japanese))
             XCTAssertEqual(parsed.statusLine.hasPrefix("HTTP/1.1 2"), kind == .callbackReceived, "\(kind)")
         }
     }
@@ -148,7 +148,7 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testHasExactlyTheExpectedHeaders() throws {
         for kind in Kind.allCases {
-            let parsed = try parse(try build(kind))
+            let parsed = try parse(try build(kind, language: .japanese))
             var expected = commonHeaders
             expected["Content-Length"] = String(parsed.body.count)
             // 405ではRFC 9110に従い、受け付けるmethodをAllowで示す
@@ -168,7 +168,7 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testContentLengthMatchesUTF8BodyBytes() throws {
         for kind in Kind.allCases {
-            let parsed = try parse(try build(kind))
+            let parsed = try parse(try build(kind, language: .japanese))
             let text = try bodyText(parsed)
             XCTAssertEqual(parsed.values(named: "Content-Length"), [String(text.utf8.count)], "\(kind)")
             XCTAssertEqual(parsed.body.count, text.utf8.count, "\(kind)")
@@ -179,7 +179,7 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testHeadUsesOnlyCRLFAndPrintableASCII() throws {
         for kind in Kind.allCases {
-            let data = try build(kind)
+            let data = try build(kind, language: .japanese)
             let bytes = [UInt8](data)
             let terminatorStart = try XCTUnwrap(firstIndex(of: [0x0D, 0x0A, 0x0D, 0x0A], in: bytes), "\(kind)")
             // 終端のCRLF CRLFまでを含めたheadを検査する
@@ -199,7 +199,7 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testBodyHasNoLineBreaksOrControlCharacters() throws {
         for kind in Kind.allCases {
-            let parsed = try parse(try build(kind))
+            let parsed = try parse(try build(kind, language: .japanese))
             let text = try bodyText(parsed)
             XCTAssertFalse(text.isEmpty, "\(kind)")
             // 本文にCR・LFが無ければ、2個目のCRLF CRLFが紛れ込んでheadと誤読されることもない
@@ -211,14 +211,14 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testResponseFitsWithinMaxLength() throws {
         for kind in Kind.allCases {
-            let data = try build(kind)
+            let data = try build(kind, language: .japanese)
             XCTAssertLessThanOrEqual(data.count, ChatGPTOAuthLoopbackResponseBuilder.maxResponseLength, "\(kind)")
         }
     }
 
     func testResponseByteLengthIsHeadPlusContentLength() throws {
         for kind in Kind.allCases {
-            let data = try build(kind)
+            let data = try build(kind, language: .japanese)
             let parsed = try parse(data)
             let contentLength = try XCTUnwrap(Int(try XCTUnwrap(parsed.values(named: "Content-Length").first)))
             let bytes = [UInt8](data)
@@ -232,10 +232,12 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testBodyIsShortJapanesePlainText() throws {
         for kind in Kind.allCases {
-            let text = try bodyText(try parse(try build(kind)))
-            // ひらがな・カタカナを含む日本語であること
-            let hasKana = text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
-            XCTAssertTrue(hasKana, "\(kind)")
+            let text = try bodyText(try parse(try build(kind, language: .japanese)))
+            // ひらがな・カタカナを含む日本語であること（訳が欠落しているときは警告にして確かめない）
+            if LocalizationAssertion.isComparable(text, localizer: L10n.localizer(for: .japanese)) {
+                let hasKana = text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
+                XCTAssertTrue(hasKana, "\(kind)")
+            }
             // 短い固定文であること（1行・200バイト以下）
             XCTAssertLessThanOrEqual(text.utf8.count, 200, "\(kind)")
             // HTML・URL・queryのような形を含めない（プレーンテキストで、リンクや入力の反映がない）
@@ -246,16 +248,17 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
     }
 
     func testBodiesAreDistinctPerKind() throws {
-        let bodies = try Kind.allCases.map { try bodyText(try parse(try build($0))) }
+        let bodies = try Kind.allCases.map { try bodyText(try parse(try build($0, language: .japanese))) }
         XCTAssertEqual(Set(bodies).count, Kind.allCases.count)
     }
 
     func testCallbackReceivedBodyGuidesBackToAppWithoutClaimingSignIn() throws {
-        let text = try bodyText(try parse(try build(.callbackReceived)))
+        let text = try bodyText(try parse(try build(.callbackReceived, language: .japanese)))
         // ブラウザがcallbackを受け取ったことと、アプリへ戻る案内を含む
-        XCTAssertTrue(text.contains("受け取りました"))
-        XCTAssertTrue(text.contains("アプリ"))
-        XCTAssertTrue(text.contains("戻"))
+        let japanese = L10n.localizer(for: .japanese)
+        LocalizationAssertion.contains(text, "受け取りました", localizer: japanese)
+        LocalizationAssertion.contains(text, "アプリ", localizer: japanese)
+        LocalizationAssertion.contains(text, "戻", localizer: japanese)
         // サインイン完了とは書かない（token交換・検証はこの後アプリ側で行う）
         for word in completionWords {
             XCTAssertFalse(text.contains(word), "成功時の本文に\(word)")
@@ -264,11 +267,51 @@ final class ChatGPTOAuthLoopbackResponseTests: XCTestCase {
 
     func testNonSuccessBodiesDoNotClaimCompletion() throws {
         for kind in Kind.allCases where kind != .callbackReceived {
-            let text = try bodyText(try parse(try build(kind)))
+            let text = try bodyText(try parse(try build(kind, language: .japanese)))
             for word in completionWords {
                 XCTAssertFalse(text.contains(word), "\(kind)の本文に\(word)")
             }
             XCTAssertFalse(text.contains("受け取りました"), "\(kind)")
+        }
+    }
+
+    func testEnglishAndJapaneseBodiesAreFixedAndKeepHTTPContract() throws {
+        let expectedBodies: [AppLanguage: [Kind: String]] = [
+            .english: [
+                .callbackReceived: "The authorization response was received. Return to the app to continue.",
+                .callbackFailed: "The authorization response could not be verified. Return to the app and try again.",
+                .notFound: "This page could not be found.",
+                .methodNotAllowed: "This request method is not supported.",
+                .requestHeadTooLarge: "The request is too large to process.",
+            ],
+            .japanese: [
+                .callbackReceived: "認証結果を受け取りました。アプリへ戻って確認してください。",
+                .callbackFailed: "認証結果を確認できませんでした。アプリへ戻ってやり直してください。",
+                .notFound: "このページは見つかりません。",
+                .methodNotAllowed: "このリクエスト方法には対応していません。",
+                .requestHeadTooLarge: "リクエストが大きすぎるため処理できません。",
+            ],
+        ]
+
+        for language in AppLanguage.allCases {
+            for kind in Kind.allCases {
+                let response = try parse(build(kind, language: language))
+                XCTAssertEqual(response.statusLine, expectedStatusLines[kind], "\(language) \(kind)")
+                LocalizationAssertion.equal(try bodyText(response), try XCTUnwrap(expectedBodies[language]?[kind]),
+                                            localizer: L10n.localizer(for: language), "\(kind)")
+                var expected = commonHeaders
+                expected["Content-Length"] = String(response.body.count)
+                if kind == .methodNotAllowed { expected["Allow"] = "GET" }
+                XCTAssertEqual(Dictionary(response.headers.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first }), expected,
+                               "\(language) \(kind) headers")
+                XCTAssertEqual(response.values(named: "Content-Length"), [String(response.body.count)])
+                XCTAssertTrue(response.raw.count <= ChatGPTOAuthLoopbackResponseBuilder.maxResponseLength)
+                XCTAssertTrue(response.values(named: "Location").isEmpty)
+                let text = try bodyText(response)
+                for forbidden in ["synthetic-secret", "synthetic-state", "<", ">", "http://", "?code=", "&state="] {
+                    XCTAssertFalse(text.localizedCaseInsensitiveContains(forbidden), "\(language) \(kind): \(forbidden)")
+                }
+            }
         }
     }
 }

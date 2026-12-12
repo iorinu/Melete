@@ -12,11 +12,12 @@ final class ChatGPTOAuthLoopbackListener: Sendable {
     private let listener: ChatGPTOAuthNIOLoopbackListener
 
     // responseCompletionHandler: callbackReceived応答の確定の受け取り先。
-    init(expectedState: String, callbackSink: @escaping CallbackSink,
+    init(expectedState: String, language: AppLanguage, callbackSink: @escaping CallbackSink,
          failureHandler: ChatGPTOAuthNIOLoopbackListener.FailureHandler? = nil,
          responseCompletionHandler: ChatGPTOAuthNIOLoopbackListener.ResponseCompletionHandler? = nil) {
         listener = ChatGPTOAuthNIOLoopbackListener(
             expectedState: expectedState,
+            language: language,
             callbackSink: callbackSink,
             failureHandler: failureHandler,
             responseCompletionHandler: responseCompletionHandler

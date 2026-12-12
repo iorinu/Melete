@@ -1,9 +1,201 @@
 import SwiftData
 import SwiftUI
 
-private let aiReviewUnexpectedErrorMessage = "保存処理中にエラーが発生しました。記録を確認してください。"
-// 既存の運動記録の変更を承認したときに、確認後に対象が変わっていて保存・削除できなかった場合の文言
-private let aiReviewChangedAfterReviewMessage = "対象の運動記録が確認後に変更されたため、保存・削除しませんでした。キャンセルして、もう一度依頼してください。"
+// AIの提案の確認画面（運動記録の作成・変更・削除）の表示文言。
+// 文言だけを持ち、保存・削除・承認の処理は変えない。種目名・項目名・単位・入力値・日付は
+// 利用者の値（または表示用に整えた値）なので翻訳せず、そのまま差し込む
+enum AIWorkoutProposalReviewText {
+    // 画面の種類。見出し・説明・承認ボタンの文言を選ぶのに使う
+    enum Kind: Equatable {
+        case create
+        case edit
+        case delete
+
+        init(_ change: AIWorkoutRecordChange?) {
+            switch change {
+            case nil: self = .create
+            case .edit?: self = .edit
+            case .deleteSet?, .deleteRecord?, .deleteWorkout?: self = .delete
+            }
+        }
+    }
+
+    // 削除の影響。どこまで消えるかを、対象の数から決める（表示する範囲を取り違えないよう、呼び出し側の数をそのまま渡す）
+    enum DeletionScope: Equatable {
+        // isLastSet: 種目記録のセットが1つだけ。isOnlyRecord: 運動記録の種目記録が1つだけ
+        case set(isLastSet: Bool, isOnlyRecord: Bool)
+        case record(isOnlyRecord: Bool)
+        case workout
+    }
+
+    // 変更・削除の内容を示す枠の見出し
+    enum Section: Equatable {
+        case deleteSet
+        case deleteRecord
+        case deleteWorkout
+        case editTarget
+        case dayChange
+        case valueChanges
+        case addedSets
+    }
+
+    static func title(_ kind: Kind, localizer: Localizer = L10n.current) -> String {
+        switch kind {
+        case .create: localizer.string("aiReview.workout.title.create")
+        case .edit: localizer.string("aiReview.workout.title.edit")
+        case .delete: localizer.string("aiReview.workout.title.delete")
+        }
+    }
+
+    // 説明文には承認ボタンの名前が入る。ボタンの文言と食い違わないよう、テストで照合する
+    static func description(_ kind: Kind, localizer: Localizer = L10n.current) -> String {
+        switch kind {
+        case .create: localizer.string("aiReview.workout.description.create")
+        case .edit: localizer.string("aiReview.workout.description.edit")
+        case .delete: localizer.string("aiReview.workout.description.delete")
+        }
+    }
+
+    // 承認ボタン。運動記録・体重・目標の確認で共通に使う
+    static func approveButton(isDeletion: Bool, localizer: Localizer = L10n.current) -> String {
+        localizer.string(isDeletion ? "aiReview.approveAndDelete" : "aiReview.approveAndSave")
+    }
+
+    static func cancelButton(localizer: Localizer = L10n.current) -> String {
+        localizer.string("common.cancel")
+    }
+
+    static func dayLabel(localizer: Localizer = L10n.current) -> String {
+        localizer.string("form.workout.day")
+    }
+
+    static func newExerciseTitle(localizer: Localizer = L10n.current) -> String {
+        localizer.string("aiReview.workout.newExercise.title")
+    }
+
+    static func newExerciseNotice(localizer: Localizer = L10n.current) -> String {
+        localizer.string("aiReview.workout.newExercise.notice")
+    }
+
+    // 新しく作る種目の項目1行（名前・単位・入力の形式・必須か）
+    static func newExerciseMetricLine(name: String, unit: String, allowsDecimal: Bool, isRequired: Bool,
+                                      localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.newExercise.metric", name, unit,
+                         localizer.string(allowsDecimal ? "form.workout.value.decimal" : "form.metric.format.integer"),
+                         requirement(isRequired: isRequired, localizer: localizer))
+    }
+
+    // 候補の種目の見出し。新しく作る種目には印を付ける
+    static func entryTitle(exerciseName: String, isNewExercise: Bool, localizer: Localizer = L10n.current) -> String {
+        isNewExercise ? localizer.format("aiReview.workout.entry.new", exerciseName) : exerciseName
+    }
+
+    static func setHeader(_ number: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("form.workout.setNumber", number)
+    }
+
+    static func metricLabel(name: String, unit: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.metric.label", name, unit)
+    }
+
+    static func requirement(isRequired: Bool, localizer: Localizer = L10n.current) -> String {
+        localizer.string(isRequired ? "form.metric.required" : "form.metric.optional")
+    }
+
+    static func valuePlaceholder(allowsDecimal: Bool, localizer: Localizer = L10n.current) -> String {
+        localizer.string(allowsDecimal ? "form.workout.value.decimal" : "form.workout.value.integer")
+    }
+
+    // 入力欄の読み上げ。種目・セット番号・項目・単位・必須かを、翻訳側で並べ替えられるよう位置指定で差し込む
+    static func valueAccessibilityLabel(exerciseName: String, setNumber: Int, metricName: String, unit: String,
+                                        isRequired: Bool, localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.value.accessibility", exerciseName, setNumber, metricName, unit,
+                         requirement(isRequired: isRequired, localizer: localizer))
+    }
+
+    static func sectionTitle(_ section: Section, localizer: Localizer = L10n.current) -> String {
+        switch section {
+        case .deleteSet: localizer.string("aiReview.workout.section.deleteSet")
+        case .deleteRecord: localizer.string("aiReview.workout.section.deleteRecord")
+        case .deleteWorkout: localizer.string("aiReview.workout.section.deleteWorkout")
+        case .editTarget: localizer.string("aiReview.workout.section.editTarget")
+        case .dayChange: localizer.string("aiReview.workout.section.dayChange")
+        case .valueChanges: localizer.string("aiReview.workout.section.valueChanges")
+        case .addedSets: localizer.string("aiReview.workout.section.addedSets")
+        }
+    }
+
+    static func deletionConsequence(_ scope: DeletionScope, localizer: Localizer = L10n.current) -> String {
+        switch scope {
+        case let .set(isLastSet, isOnlyRecord):
+            // 最後のセットでなければ、種目記録・運動記録の数にかかわらず他のセットが残る
+            guard isLastSet else { return localizer.string("form.workout.deleteSet.otherSetsRemain") }
+            return localizer.string(isOnlyRecord
+                ? "aiReview.workout.consequence.lastSetDeletesWorkout"
+                : "aiReview.workout.consequence.lastSetDeletesRecord")
+        case let .record(isOnlyRecord):
+            return localizer.string(isOnlyRecord
+                ? "aiReview.workout.consequence.lastRecordDeletesWorkout"
+                : "aiReview.workout.consequence.otherRecordsRemain")
+        case .workout:
+            return localizer.string("aiReview.workout.consequence.deleteWorkout")
+        }
+    }
+
+    // displayDay は表示用に整えた日付
+    static func dayLine(_ displayDay: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.dayLine", displayDay)
+    }
+
+    // 種目・セット番号と値の1行（削除するセット、追加するセット）
+    static func setLine(exerciseName: String, setOrder: Int, values: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.setLine", exerciseName, setOrder, values)
+    }
+
+    // 種目記録の中のセット1行（種目名は見出しに出す）
+    static func setValues(setOrder: Int, values: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("form.workout.setValueSummary", setOrder, values)
+    }
+
+    // 削除する運動記録の中の種目記録1行。セット数は複数形を翻訳側で選ぶ
+    static func recordSummary(exerciseName: String, setCount: Int, localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.recordSummary", exerciseName, localizer.format("aiReview.workout.setCount", setCount))
+    }
+
+    static func dayChange(from original: String, to new: String, localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.dayChange", original, new)
+    }
+
+    static func valueChangeLine(exerciseName: String, setOrder: Int, metricName: String, previous: String, new: String,
+                                localizer: Localizer = L10n.current) -> String {
+        localizer.format("aiReview.workout.valueChange", exerciseName, setOrder, metricName, previous, new)
+    }
+
+    // 値と単位。空なら「未入力」。値・単位は利用者の値なので変換しない
+    static func valueText(_ text: String, unit: String, localizer: Localizer = L10n.current) -> String {
+        text.isEmpty ? localizer.string("form.workout.value.unentered") : "\(text)\(unit)"
+    }
+
+    static func valueSummary(_ set: WorkoutSetSnapshot, localizer: Localizer = L10n.current) -> String {
+        let values = set.values.sorted { $0.name < $1.name }.map { value in
+            "\(value.name) \(value.scaledValue.map { "\(WorkoutAnalysis.formatted($0))\(value.unit)" } ?? localizer.string("form.workout.value.unentered"))"
+        }
+        return values.isEmpty ? noValues(localizer: localizer) : values.joined(separator: " / ")
+    }
+
+    static func noValues(localizer: Localizer = L10n.current) -> String {
+        localizer.string("form.workout.noValues")
+    }
+
+    static func unexpectedError(localizer: Localizer = L10n.current) -> String {
+        localizer.string("aiReview.workout.error.unexpected")
+    }
+
+    // 既存の運動記録の変更を承認したときに、確認後に対象が変わっていて保存・削除できなかった場合の文言
+    static func changedAfterReview(localizer: Localizer = L10n.current) -> String {
+        localizer.string("aiReview.workout.error.changedAfterReview")
+    }
+}
 
 // AIの記録候補を確認・修正し、承認したときだけ保存する画面。
 // AIへの接続は未実装で、現在この画面を開くのは通常画面のチャットのデモ（デモ用memory storeのみ）だけ。将来の接続画面が
@@ -27,41 +219,42 @@ private enum AIReviewFormStyle {
 
     // 保存は必ず coordinator の approve を通す（session.approve はそれを呼ぶだけ）。
     // 確認中でない候補には保存を試みない（連打や、閉じる途中の再タップで二重に保存しないため）
-    static func approve(_ session: AIWorkoutProposalCoordinator.ReviewSession, in context: ModelContext, persist: (ModelContext) throws -> Void = { try $0.save() }) -> Outcome {
+    // localizer は失敗時の文言の言語だけに使う（テストで言語を固定するため）。保存の処理には影響しない
+    static func approve(_ session: AIWorkoutProposalCoordinator.ReviewSession, in context: ModelContext, localizer: Localizer = L10n.current, persist: (ModelContext) throws -> Void = { try $0.save() }) -> Outcome {
         switch session.review.state {
         case .pending: break
-        case .saving: return .failed(AIWorkoutProposalReviewError.inProgress.localizedDescription)
+        case .saving: return .failed(AIWorkoutProposalReviewError.inProgress.errorDescription(localizer: localizer))
         case let .saved(workoutID): return .saved(workoutID: workoutID)
         case .cancelled: return .closed
         }
         // 修正後の値に問題があれば保存を試みない（保存境界でも同じ検証をするが、ここで先に止めて理由を示す）
-        if let message = session.review.validationMessage() { return .failed(message) }
+        if let message = session.review.validationMessage(localizer: localizer) { return .failed(message) }
         do {
             let workoutID = try session.commit(in: context, persist: persist)
             return .saved(workoutID: workoutID)
         } catch {
             // 既知のドメインエラーだけ説明し、それ以外の本文は表示しない。
             if let error = error as? AIWorkoutProposalReviewError {
-                return .failed(error.localizedDescription)
+                return .failed(error.errorDescription(localizer: localizer))
             }
             // 既存の運動記録の変更で、通常画面と同じ保存境界が「確認後に変わった」と拒否した場合
             if session.review.change != nil, error is WorkoutValueEditError || error is WorkoutSetDeletionError {
-                return .failed(aiReviewChangedAfterReviewMessage)
+                return .failed(AIWorkoutProposalReviewText.changedAfterReview(localizer: localizer))
             }
-            return .failed(aiReviewUnexpectedErrorMessage)
+            return .failed(AIWorkoutProposalReviewText.unexpectedError(localizer: localizer))
         }
     }
 
-    static func cancel(_ session: AIWorkoutProposalCoordinator.ReviewSession) -> Outcome {
+    static func cancel(_ session: AIWorkoutProposalCoordinator.ReviewSession, localizer: Localizer = L10n.current) -> Outcome {
         do {
             try session.cancel()
             return .closed
         } catch {
             // 保存処理中・保存済みの候補はキャンセルできない。保存済みなのに「キャンセルした」とは扱わない
             if let error = error as? AIWorkoutProposalReviewError {
-                return .failed(error.localizedDescription)
+                return .failed(error.errorDescription(localizer: localizer))
             }
-            return .failed(aiReviewUnexpectedErrorMessage)
+            return .failed(AIWorkoutProposalReviewText.unexpectedError(localizer: localizer))
         }
     }
 }
@@ -111,7 +304,7 @@ private enum AIReviewFormStyle {
                         newExerciseSummary(newExercise)
                     }
                     Form {
-                        LabeledContent("運動日") {
+                        LabeledContent(AIWorkoutProposalReviewText.dayLabel()) {
                             Text(dayText).accessibilityIdentifier("aiProposalReviewDay")
                         }
                         ForEach(review.entries) { entry in
@@ -136,12 +329,12 @@ private enum AIReviewFormStyle {
             }
             HStack {
                 Spacer()
-                Button("キャンセル") { cancel() }
+                Button(AIWorkoutProposalReviewText.cancelButton()) { cancel() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(!isEditable)
                     .accessibilityIdentifier("cancelAIProposalButton")
                 // 承認は明示的なクリックに限る（値の入力中にReturnキーで誤って承認しないよう、defaultActionは割り当てない）
-                Button(review.change?.isDeletion == true ? "承認して削除" : "承認して保存") { approve() }
+                Button(AIWorkoutProposalReviewText.approveButton(isDeletion: review.change?.isDeletion == true)) { approve() }
                     .buttonStyle(.borderedProminent)
                     .disabled(!isEditable || validationMessage != nil)
                     .accessibilityIdentifier("approveAIProposalButton")
@@ -176,16 +369,17 @@ private enum AIReviewFormStyle {
     // 記録と一緒に作る新しい種目の定義。表示だけで編集はできない
     private func newExerciseSummary(_ newExercise: NewExerciseDefinition) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("新しく作る種目").font(.headline)
+            Text(AIWorkoutProposalReviewText.newExerciseTitle()).font(.headline)
             Text(newExercise.name)
                 .font(.title3.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("aiProposalNewExerciseName")
             ForEach(newExercise.metrics, id: \.id) { metric in
-                Text("・\(metric.name)（\(metric.unit)）　\(metric.allowsDecimal ? "小数第3位まで" : "整数")・\(metric.isRequired ? "必須" : "任意")")
+                Text(AIWorkoutProposalReviewText.newExerciseMetricLine(name: metric.name, unit: metric.unit,
+                                                                        allowsDecimal: metric.allowsDecimal, isRequired: metric.isRequired))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("承認すると、この種目も記録と一緒に作成します。キャンセルすると種目も記録も作成しません。")
+            Text(AIWorkoutProposalReviewText.newExerciseNotice())
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -197,25 +391,27 @@ private enum AIReviewFormStyle {
     }
 
     private func sectionTitle(for entry: WorkoutEntryDraft) -> String {
-        entry.exerciseID == review.newExercise?.id ? "\(entry.exerciseName)（新規）" : entry.exerciseName
+        AIWorkoutProposalReviewText.entryTitle(exerciseName: entry.exerciseName, isNewExercise: entry.exerciseID == review.newExercise?.id)
     }
 
     @ViewBuilder private func setEditor(entry: WorkoutEntryDraft, set: WorkoutSetDraft, setIndex: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("セット \(setIndex + 1)").font(.headline)
+            Text(AIWorkoutProposalReviewText.setHeader(setIndex + 1)).font(.headline)
             ForEach(entry.metricSnapshots, id: \.id) { metric in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(metric.name)（\(metric.unit)）")
-                        Text(metric.isRequired ? "必須" : "任意")
+                        Text(AIWorkoutProposalReviewText.metricLabel(name: metric.name, unit: metric.unit))
+                        Text(AIWorkoutProposalReviewText.requirement(isRequired: metric.isRequired))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    TextField(metric.allowsDecimal ? "小数第3位まで" : "0以上の整数", text: valueBinding(exerciseID: entry.exerciseID, setID: set.id, metricID: metric.id))
+                    TextField(AIWorkoutProposalReviewText.valuePlaceholder(allowsDecimal: metric.allowsDecimal), text: valueBinding(exerciseID: entry.exerciseID, setID: set.id, metricID: metric.id))
                         .frame(minWidth: 100, maxWidth: 180)
                         .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("\(entry.exerciseName)・セット\(setIndex + 1)の\(metric.name)（\(metric.unit)）\(metric.isRequired ? "必須" : "任意")")
+                        .accessibilityLabel(AIWorkoutProposalReviewText.valueAccessibilityLabel(
+                            exerciseName: entry.exerciseName, setNumber: setIndex + 1, metricName: metric.name,
+                            unit: metric.unit, isRequired: metric.isRequired))
                         .accessibilityIdentifier("aiProposalValue_\(set.id.uuidString)_\(metric.id.uuidString)")
                 }
             }
@@ -235,31 +431,20 @@ private enum AIReviewFormStyle {
                 actionError = nil
             } catch {
                 if let error = error as? AIWorkoutProposalReviewError {
-                    actionError = error.localizedDescription
+                    actionError = error.errorDescription(localizer: L10n.current)
                 } else {
-                    actionError = aiReviewUnexpectedErrorMessage
+                    actionError = AIWorkoutProposalReviewText.unexpectedError()
                 }
             }
         })
     }
 
     private var titleText: String {
-        switch review.change {
-        case nil: "AIの記録候補を確認"
-        case .edit?: "AIの変更の提案を確認"
-        case .deleteSet?, .deleteRecord?, .deleteWorkout?: "AIの削除の提案を確認"
-        }
+        AIWorkoutProposalReviewText.title(AIWorkoutProposalReviewText.Kind(review.change))
     }
 
     private var descriptionText: String {
-        switch review.change {
-        case nil:
-            "内容を確認し、必要なら数値を直してください。「承認して保存」を押したときだけ記録します。日付・種目・セット数と、新しく作る種目の定義はこの画面では変更できません。"
-        case .edit?:
-            "変更前と変更後を確認してください。「承認して保存」を押したときだけ変更します。この画面では内容を直せません。違っていればキャンセルして、もう一度依頼してください。"
-        case .deleteSet?, .deleteRecord?, .deleteWorkout?:
-            "削除する内容と影響を確認してください。「承認して削除」を押したときだけ削除します。削除した内容は元に戻せません。"
-        }
+        AIWorkoutProposalReviewText.description(AIWorkoutProposalReviewText.Kind(review.change))
     }
 
     // MARK: 既存の運動記録の変更（表示だけ）
@@ -272,35 +457,32 @@ private enum AIReviewFormStyle {
             case let .deleteSet(target):
                 let record = target.recordSnapshot
                 let set = record.sets.first { $0.id == target.setID }
-                changeSection("削除するセット") {
-                    Text("運動日: \(MainView.displayDay(target.workoutDay))")
-                    Text("\(record.exerciseName)・セット\(set?.sortOrder ?? 0): \(set.map(Self.valueSummary) ?? "値なし")")
+                changeSection(AIWorkoutProposalReviewText.sectionTitle(.deleteSet)) {
+                    Text(AIWorkoutProposalReviewText.dayLine(MainView.displayDay(target.workoutDay)))
+                    Text(AIWorkoutProposalReviewText.setLine(
+                        exerciseName: record.exerciseName, setOrder: set?.sortOrder ?? 0,
+                        values: set.map { AIWorkoutProposalReviewText.valueSummary($0) } ?? AIWorkoutProposalReviewText.noValues()))
                         .accessibilityIdentifier("aiChangeDeleteSetSummary")
                 }
-                consequenceText(record.sets.count == 1
-                    ? (target.workoutRecords.count == 1
-                       ? "最後のセットのため、種目記録と運動記録全体も削除されます。"
-                       : "最後のセットのため、この種目記録も削除されます。運動記録と他の種目記録は残ります。")
-                    : "他のセットは残ります。")
+                consequenceText(AIWorkoutProposalReviewText.deletionConsequence(
+                    .set(isLastSet: record.sets.count == 1, isOnlyRecord: target.workoutRecords.count == 1)))
             case let .deleteRecord(target):
-                changeSection("削除する種目記録") {
-                    Text("運動日: \(MainView.displayDay(target.workoutDay))")
+                changeSection(AIWorkoutProposalReviewText.sectionTitle(.deleteRecord)) {
+                    Text(AIWorkoutProposalReviewText.dayLine(MainView.displayDay(target.workoutDay)))
                     Text(target.record.exerciseName).font(.headline)
                     ForEach(target.record.sets.sorted { $0.sortOrder < $1.sortOrder }, id: \.id) { set in
-                        Text("セット\(set.sortOrder): \(Self.valueSummary(set))")
+                        Text(AIWorkoutProposalReviewText.setValues(setOrder: set.sortOrder, values: AIWorkoutProposalReviewText.valueSummary(set)))
                     }
                 }
-                consequenceText(target.workoutRecords.count == 1
-                    ? "最後の種目記録のため、運動記録全体も削除されます。"
-                    : "運動記録と他の種目記録は残ります。")
+                consequenceText(AIWorkoutProposalReviewText.deletionConsequence(.record(isOnlyRecord: target.workoutRecords.count == 1)))
             case let .deleteWorkout(target):
-                changeSection("削除する運動記録") {
-                    Text("運動日: \(MainView.displayDay(target.workoutDay))")
+                changeSection(AIWorkoutProposalReviewText.sectionTitle(.deleteWorkout)) {
+                    Text(AIWorkoutProposalReviewText.dayLine(MainView.displayDay(target.workoutDay)))
                     ForEach(target.workoutRecords.sorted { $0.sortOrder < $1.sortOrder }, id: \.id) { record in
-                        Text("\(record.exerciseName)（\(record.sets.count)セット）")
+                        Text(AIWorkoutProposalReviewText.recordSummary(exerciseName: record.exerciseName, setCount: record.sets.count))
                     }
                 }
-                consequenceText("この運動記録の全種目・セットを削除します。")
+                consequenceText(AIWorkoutProposalReviewText.deletionConsequence(.workout))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -308,31 +490,35 @@ private enum AIReviewFormStyle {
     }
 
     @ViewBuilder private func editSummary(_ plan: AIWorkoutEditPlan) -> some View {
-        changeSection("対象の運動記録") {
+        changeSection(AIWorkoutProposalReviewText.sectionTitle(.editTarget)) {
             Text(formatted(plan.originalDay))
         }
         if let newDay = plan.newDay {
-            changeSection("日付の変更") {
-                Text("\(formatted(plan.originalDay)) → \(formatted(newDay))")
+            changeSection(AIWorkoutProposalReviewText.sectionTitle(.dayChange)) {
+                Text(AIWorkoutProposalReviewText.dayChange(from: formatted(plan.originalDay), to: formatted(newDay)))
                     .accessibilityIdentifier("aiChangeNewDay")
             }
         }
         if !plan.valueChanges.isEmpty {
-            changeSection("値の修正") {
+            changeSection(AIWorkoutProposalReviewText.sectionTitle(.valueChanges)) {
                 ForEach(plan.valueChanges) { change in
                     let draft = change.draft
-                    Text("\(draft.exerciseName)・セット\(draft.setOrder) \(draft.name): \(Self.valueText(change.previousText, unit: draft.unit)) → \(Self.valueText(draft.text, unit: draft.unit))")
+                    Text(AIWorkoutProposalReviewText.valueChangeLine(
+                        exerciseName: draft.exerciseName, setOrder: draft.setOrder, metricName: draft.name,
+                        previous: AIWorkoutProposalReviewText.valueText(change.previousText, unit: draft.unit),
+                        new: AIWorkoutProposalReviewText.valueText(draft.text, unit: draft.unit)))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         if !plan.addedSets.isEmpty {
-            changeSection("セットの追加") {
+            changeSection(AIWorkoutProposalReviewText.sectionTitle(.addedSets)) {
                 ForEach(plan.addedSets) { added in
                     let values = added.draft.metrics.map { metric in
-                        "\(metric.name) \(Self.valueText(added.draft.values[metric.id] ?? "", unit: metric.unit))"
+                        "\(metric.name) \(AIWorkoutProposalReviewText.valueText(added.draft.values[metric.id] ?? "", unit: metric.unit))"
                     }
-                    Text("\(added.draft.exerciseName)・セット\(added.setOrder): \(values.joined(separator: " / "))")
+                    Text(AIWorkoutProposalReviewText.setLine(exerciseName: added.draft.exerciseName, setOrder: added.setOrder,
+                                                             values: values.joined(separator: " / ")))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -362,17 +548,6 @@ private enum AIReviewFormStyle {
         style.calendar = review.calendar
         style.timeZone = review.calendar.timeZone
         return date.formatted(style)
-    }
-
-    private static func valueText(_ text: String, unit: String) -> String {
-        text.isEmpty ? "未入力" : "\(text)\(unit)"
-    }
-
-    private static func valueSummary(_ set: WorkoutSetSnapshot) -> String {
-        let values = set.values.sorted { $0.name < $1.name }.map { value in
-            "\(value.name) \(value.scaledValue.map { "\(WorkoutAnalysis.formatted($0))\(value.unit)" } ?? "未入力")"
-        }
-        return values.isEmpty ? "値なし" : values.joined(separator: " / ")
     }
 
     private var dayText: String {

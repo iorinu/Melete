@@ -125,7 +125,7 @@ import SwiftData
         coordinator.declineRecentWorkouts()
         isAwaitingRecentWorkoutsPermission = false
         restoreRecentWorkoutsRequestText()
-        errorMessage = "直近の記録を送らずに取り消しました。何も保存していません。"
+        errorMessage = L10n.string("chat.recentWorkouts.declined")
     }
 
     // AIが目標の一覧を求めたので、目標の一覧を付けて同じ依頼を送り直す（利用者が「送る」を選んだとき）
@@ -158,7 +158,7 @@ import SwiftData
         coordinator.declineGoals()
         isAwaitingGoalsPermission = false
         restoreGoalsRequestText()
-        errorMessage = "目標の一覧を送らずに取り消しました。何も保存していません。"
+        errorMessage = L10n.string("chat.goals.declined")
     }
 
     private func restoreGoalsRequestText() {
@@ -229,12 +229,25 @@ import SwiftData
             errorMessage = nil
             noticeMessage = Self.savedNotice(for: review.change)
         } catch let error as AIWorkoutChatError {
-            errorMessage = error.localizedDescription
-            // 確認した後に変わっていた（stale）など、確認カードが終わったときは閉じる。それ以外は承認し直せるよう残す
-            if review.state == .cancelled { bodyWeightReview = nil }
+            showBodyWeightApprovalError(error, for: review)
+        } catch let error as AIBodyWeightError {
+            // coordinator の冒頭の確認（確認カードがもう無いなど）は AIBodyWeightError.notPending をそのまま投げる。
+            // coordinator の投げる型は変えず、想定内の型だけをここで包んで同じ経路で表示する
+            showBodyWeightApprovalError(.bodyWeight(error), for: review)
         } catch {
             errorMessage = AIWorkoutChatError.unexpected.localizedDescription
         }
+    }
+
+    private func showBodyWeightApprovalError(_ error: AIWorkoutChatError, for review: AIBodyWeightReview) {
+        let operation: AIWorkoutChatErrorText.Operation
+        switch review.change {
+        case let .record(_, _, previous): operation = previous == nil ? .bodyWeightSave : .bodyWeightOverwrite
+        case .delete: operation = .bodyWeightDelete
+        }
+        errorMessage = AIWorkoutChatErrorText.message(for: error, operation: operation)
+        // 確認した後に変わっていた（stale）など、確認カードが終わったときは閉じる。それ以外は承認し直せるよう残す
+        if review.state == .cancelled { bodyWeightReview = nil }
     }
 
     // 目標の確認カードを承認する。保存・削除はcoordinator（=AIGoalReview.approve）だけが行う
@@ -245,27 +258,40 @@ import SwiftData
             goalReview = nil
             errorMessage = nil
             switch review.change {
-            case .create: noticeMessage = "目標を作成しました。"
-            case .update: noticeMessage = "目標を修正しました。"
-            case .delete: noticeMessage = "目標を削除しました。"
+            case .create: noticeMessage = L10n.string("chat.goal.notice.created")
+            case .update: noticeMessage = L10n.string("chat.goal.notice.updated")
+            case .delete: noticeMessage = L10n.string("chat.goal.notice.deleted")
             }
         } catch let error as AIWorkoutChatError {
-            errorMessage = error.localizedDescription
-            if review.state == .cancelled { goalReview = nil }
+            showGoalApprovalError(error, for: review)
+        } catch let error as AIGoalError {
+            // 体重と同じく、coordinator の冒頭の確認が投げる AIGoalError.notPending をここで包んで表示する
+            showGoalApprovalError(.goal(error), for: review)
         } catch {
             errorMessage = AIWorkoutChatError.unexpected.localizedDescription
         }
     }
 
+    private func showGoalApprovalError(_ error: AIWorkoutChatError, for review: AIGoalReview) {
+        let operation: AIWorkoutChatErrorText.Operation
+        switch review.change {
+        case .create, .update: operation = .goalSave
+        case .delete: operation = .goalDelete
+        }
+        errorMessage = AIWorkoutChatErrorText.message(for: error, operation: operation)
+        if review.state == .cancelled { goalReview = nil }
+    }
+
     private static func savedNotice(for change: AIBodyWeightReview.Change) -> String {
         switch change {
         case let .record(day, scaledValue, previous):
+            // 値と単位は翻訳せずそのまま差し込む。日付と値をどこに置くかは翻訳側（%1$@=日付、%2$@=値）で決める
             let value = "\(BodyWeightInput.formatted(scaledValue))\(BodyWeightInput.unit)"
             return previous == nil
-                ? "\(MainView.displayDay(day))の体重（\(value)）を記録しました。"
-                : "\(MainView.displayDay(day))の体重を\(value)に修正しました。"
+                ? L10n.format("chat.bodyWeight.notice.recorded", MainView.displayDay(day), value)
+                : L10n.format("chat.bodyWeight.notice.updated", MainView.displayDay(day), value)
         case let .delete(target):
-            return "\(MainView.displayDay(target.day))の体重を削除しました。"
+            return L10n.format("chat.bodyWeight.notice.deleted", MainView.displayDay(target.day))
         }
     }
 
