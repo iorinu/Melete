@@ -3,7 +3,7 @@
 状態: 設計メモ（ユーザー確認待ち）。実装済み仕様ではない。
 基準: 現行コード（`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIResponsesChatProvider.swift`、`Melete/AIResponsesRequestBuilder.swift`、`Melete/AIResponsesHTTPTransport.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTSignInService.swift`、`Melete/MainView.swift`、`Melete/Models.swift`）と `docs/ja/design/design-doc.md` 第7章（ユーザー確認待ちの設計案）
 作成日: 2026-11-23
-更新日: 2026-12-09（メニューバーパネルでの送信と音声入力の説明を反映）
+更新日: 2026-12-13（メニューバーのパネルの代わりのウィンドウでのUIテストの結果を反映）
 
 このメモは、「今日ベンチプレス60kgで10回3セット」のような会話から運動記録を作る仕組みについて、設計案と現在の実装状況を区別して記録します。候補検証・確認フォーム・聞き返しcoordinator・presentation層は実装され、合成データと擬似providerを使うテストで検証されています。実サービスへの接続（Sign in with ChatGPTによる直接接続）も実装しました。ログイン・認証情報の保存・ログアウトとモデルの選択は、設定画面（⌘,）の「AI接続」から使えます。
 
@@ -32,7 +32,9 @@
 
 同じ日に、目標の作成・修正・削除の提案も実装しました（1.5節）。目標の一覧は、AIが求めて利用者が許可したときだけ送るので、送る内容が増えました。同意の版を3に上げ、以前の同意では送らずにもう一度同意を求めます。実サービス・実画面で確認した範囲は下の一覧のとおりです。
 
-メニューバーのパネルからもチャットを送信できます。現行コードと `MeleteTests/AIWorkoutChatPresentationTests.swift` の合成テストでは、メイン画面の直近14日記録トグルがパネルと共有され、パネルからの次の送信にも適用されることを確認できます。送信内容・経路は既存チャットと同じです。音声入力はmacOSの音声入力が入力欄へ文字起こしし、利用者が送信操作をしたときにチャット本文として送ります。音声の処理先やオンデバイス処理の有無は確認していません。メニューバーを含む実UI、実AI送信、および音声入力の実動作は今回確認していません。
+メニューバーのパネルからもチャットを送信できます。現行コードと `MeleteTests/AIWorkoutChatPresentationTests.swift` の合成テストでは、メイン画面の直近14日記録トグルがパネルと共有され、パネルからの次の送信にも適用されることを確認できます。送信内容・経路は既存チャットと同じです。音声入力はmacOSの音声入力が入力欄へ文字起こしし、利用者が送信操作をしたときにチャット本文として送ります。音声の処理先やオンデバイス処理の有無は確認していません。
+
+2026-12-13に、パネルの中身を隔離起動だけで開ける代わりのウィンドウで、外部通信なしのデモを使って確認しました（`QuickRecordProbeUITests`）。確認したのは、入力・送信・質問への回答・パネル内の確認画面での承認と、パネルとメインウィンドウの入力欄の文章が別であることです。複数の場所から同じ候補を承認しても保存が1回だけであること（運動記録・体重・目標）と、保存の知らせが会話と一緒に共有されることは、合成データの単体テストで確認しました。メニューバーのアイコンから開く実際のパネル（開く・閉じる・開き直したときの再表示・高さの上限）、実AIへの送信、音声入力の実際の動作は確認していません。
 
 以下の全体フローや将来案は確定仕様ではありません。
 

@@ -23,7 +23,7 @@ Melete は、筋力トレーニング等の種目・セット別の数値を記�
 - `Melete/AIWorkout*.swift`: AIチャットの候補検証・確認画面・聞き返し・チャット画面
 - `Melete/AIGoalCoaching.swift`, `Melete/GoalCoachingView.swift`: ホームの「今日の声かけ」（FR-11）と見通し（FR-12）。設定でオンのときの起動後1回、またはボタンで、目標・進み・関係する記録を送る。当日分だけを送る内容のハッシュと一緒にUserDefaultsに保存して使い回す
 - `Melete/AIMenuRecommendation.swift`, `Melete/MenuRecommendationView.swift`: ホームのおすすめメニュー（FR-10）。ボタンを押したときだけ、利用目的・条件・種目・直近14日の運動記録・目標の一覧を送り、結果は表示するだけで保存しない
-- メニューバーの最近の記録と音声クイック記録（`docs/menu-bar-voice-recording-design.md`）: パネル関連の実装は `Melete/AIWorkoutChatView.swift` と `Melete/AIWorkoutChatPresentation.swift`、アイコンは `Melete/MeleteMenuBarMark.swift`。パネル構成の独立試作とアイコンは利用者確認済みだが、実UIは未確認。ScratchProbeで関連テストと全単体テストは実行済み。UIスモークはランナーのautomation modeタイムアウトにより未検証
+- メニューバーの最近の記録と音声クイック記録（`docs/menu-bar-voice-recording-design.md`）: パネル関連の実装は `Melete/AIWorkoutChatView.swift` と `Melete/AIWorkoutChatPresentation.swift`、アイコンは `Melete/MeleteMenuBarMark.swift`。パネル構成の独立試作とアイコンは利用者確認済み。パネルの中身は、隔離起動だけで開ける代わりのウィンドウ（`MeleteUITests/WorkoutFlowUITests.swift` の `QuickRecordProbeUITests`、デモのみ）で入力・送信・パネル内の確認画面での承認と、入力欄の文章が画面ごとであることを確認済み（2026-12-13）。メニューバーのアイコンから開く実際のパネル、パネルの高さの上限、macOSの音声入力、実AIへの送信は未確認
 - `Melete/AIResponses*.swift`, `Melete/ChatGPT*.swift`: Sign in with ChatGPTによる接続（ログイン・認証情報の保存・モデル一覧・Responses APIへの送信）と設定画面の「AI接続」
 - `docs/ja/implementation/ai-conversation-recording.md`: AIチャットの実装状況と、利用者が実サービスで確認した範囲の記録
 - `MeleteTests/MeleteTests.swift`: 単体テスト
@@ -43,6 +43,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Mel
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Melete.xcodeproj -scheme Melete test
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Melete.xcodeproj -scheme Melete -only-testing:MeleteUITests/WorkoutFlowUITests test
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Melete.xcodeproj -scheme Melete-WindowProbe -only-testing:MeleteUITests/WindowProbeSmokeUITests test
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Melete.xcodeproj -scheme Melete-WindowProbe -only-testing:MeleteUITests/QuickRecordProbeUITests test
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Melete.xcodeproj -scheme Melete-WindowProbe test
 ```
 
@@ -58,6 +59,9 @@ UIテストを実行するときの注意:
 
 - Xcode 27以降、UIテストの実行役（`jp.iorinu.MeleteUITests.xctrunner`）はサンドボックス内で動き、テストが作る隔離ストアは `~/Library/Containers/jp.iorinu.MeleteUITests.xctrunner/Data/tmp` の直下に置かれます。アプリはDEBUG構成のときだけ、この場所の直下を隔離ストアの置き場所として許可します。ほかの安全確認（印ファイル・権限・所有者など）は変わりません。
 - テストはアプリを強制終了するため、macOSが「ウィンドウなし」の状態を復元して最初のウィンドウが開かないことがあります。UIテストの起動引数には `-ApplePersistenceIgnoreState YES` を付けてください。
+- 値を持たない起動引数（`--melete-quick-record-probe` など）は、`-ApplePersistenceIgnoreState YES` より後ろ（末尾）に置いてください。前に置くとmacOSの引数の解釈がずれ、ウィンドウが1枚も開きません。
+- SwiftUIで子を持つビュー（パネル全体・確認画面全体など）に `accessibilityIdentifier` を付けると、中のすべての要素の識別子が上書きされ、UIテストが入力欄やボタンを見つけられなくなります。識別子は個々の要素に付けてください。
+- `WindowProbeSmokeUITests` の「種目」への画面切り替え（`testExerciseNavigationAfterIsolationCheck`）は、隔離確認後にボタンを押しても画面が切り替わらず失敗します。原因は調べていません。
 - 実行中はMacを操作しないでください。ほかのアプリを使っていると、macOSがテスト中のアプリを前面に出さず、クリックが届きません。テストが合成したクリックは、その位置の一番手前にあるウィンドウに届くため、ほかのアプリを誤って操作するおそれもあります。
 
 ## ドキュメント配置
