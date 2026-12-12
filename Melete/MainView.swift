@@ -345,6 +345,9 @@ struct MainView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
+                            // plainのボタンは描画された部分（アイコンと文字）しかクリックに反応しない。
+                            // 選択中でない行は背景が無いので、行全体をクリックできる形にする（UIテストのクリックは要素の中心に届く）
+                            .contentShape(Rectangle())
                             .background {
                                 if item == selection {
                                     RoundedRectangle(cornerRadius: 7).fill(MeleteStyle.accent.opacity(0.14))
