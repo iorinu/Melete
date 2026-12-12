@@ -3,7 +3,8 @@
 # 設計（docs/ja/design/localization-design.md）どおり、翻訳リソースの不足・未翻訳だけではCIを失敗させない。
 # カタログの構造異常・重複キーなどの検査結果や、入出力エラーは失敗させる。
 # 標準ライブラリだけを使い、ネットワークには接続しない。
-# 使い方: scripts/check-localizations.py [カタログのパス ...]（省略時は Melete/Localizable.xcstrings）
+# 使い方: scripts/check-localizations.py [--sources フォルダ] [カタログのパス ...]（省略時は Melete/Localizable.xcstrings）
+# --sources を付けると、そのフォルダの Swift のコードに現れないキーを unused_key として失敗にする
 import json
 import os
 import re
@@ -35,6 +36,7 @@ KINDS = {
     "value_equals_key": "文言がキーと同じ（アプリは訳が無いものとして扱う）",
     "unknown_structure": "形式を読み取れない",
     "stale_key": "コードで使われていない（extractionState が stale）",
+    "unused_key": "Swiftのコードに現れない（--sources のフォルダで、キーの文字列も、キーを組み立てる接頭辞も見つからない）",
     "duplicate_key": "JSONの同じオブジェクトに同じ名前が複数ある（最後のものだけを検査する）",
     "catalog_error": "カタログを検査できない",
 }
@@ -243,6 +245,37 @@ def find_duplicate_keys(node, location=(), notes=()):
     return findings
 
 
+# コードの中で、キーを補間で組み立てている文字列の始まり（"purpose.\(rawValue)" の "purpose." など）。
+# この接頭辞で始まるキーは、どの値で組み立てられるかを静的には決められないので、使われているものとして扱う
+DYNAMIC_KEY_PREFIX = re.compile(r'"((?:[A-Za-z][A-Za-z0-9_]*\.)+)\\\(')
+
+
+def find_unused_keys(keys, source_texts):
+    """keys のうち、source_texts（Swiftのコードの中身）のどこにも現れないものを返す。
+    「"キー"」の形でそのまま書かれているか、キーを組み立てる接頭辞（DYNAMIC_KEY_PREFIX）で始まれば使われているとみなす。
+    補間の中の文字列（"\\(L10n.string("a.b"))" など）も見つけられるよう、構文は解析せず文字列として探す"""
+    text = "\n".join(source_texts)
+    prefixes = {match.group(1) for match in DYNAMIC_KEY_PREFIX.finditer(text)}
+    return [key for key in keys
+            if f'"{key}"' not in text and not any(key.startswith(prefix) for prefix in prefixes)]
+
+
+def check_unused_keys(path, source_dir):
+    """カタログのキーのうち、source_dir の Swift のコードで使われていないものを漏れとして返す。
+    カタログ自体を読めないときは check_catalog_file が知らせるので、ここでは何も返さない"""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        keys = list(data["strings"])
+    except Exception:
+        return []
+    sources = sorted(Path(source_dir).rglob("*.swift"))
+    if not sources:
+        # コードが1つも無いと全キーが未使用になり、原因が分からなくなるので、場所の誤りとして知らせる
+        return [Finding("catalog_error", "(catalog)", f"--sources に Swift のファイルがない: {source_dir}")]
+    texts = [source.read_text(encoding="utf-8") for source in sources]
+    return [Finding("unused_key", key, f"{source_dir} のコードに現れない") for key in find_unused_keys(keys, texts)]
+
+
 def check_catalog_file(path):
     """ファイルを読んで確かめる。読めない・JSONが壊れている場合も例外にせず、漏れの1件として返す"""
     try:
@@ -315,7 +348,9 @@ def render_report(path, findings, skipped, checked):
 
 
 def render_annotations(path, findings):
-    """GitHub Actions の警告（::warning）を作る。画面に出る件数には上限があるので、種類ごとに1行にまとめる"""
+    """GitHub Actions の注釈を作る。画面に出る件数には上限があるので、種類ごとに1行にまとめる。
+    翻訳の欠落（WARNING_ONLY_KINDS）は警告（::warning）、CIを失敗させる種類はエラー（::error）にして、
+    どれが失敗の原因かを画面で見分けられるようにする"""
     annotations = []
     for kind, label in KINDS.items():
         keys = sorted({f.key for f in findings if f.kind == kind})
@@ -327,9 +362,10 @@ def render_annotations(path, findings):
             message = f"{label}: " + "; ".join(f.detail for f in findings if f.kind == kind)
         else:
             message = f"{label}: {count} 件（{len(keys)} キー）: " + ", ".join(keys)
+        level, title = ("warning", "翻訳漏れ ") if kind in WARNING_ONLY_KINDS else ("error", "翻訳カタログの異常 ")
         annotations.append(
-            f"::warning file={escape_annotation_property(str(path))},"
-            f"title={escape_annotation_property('翻訳漏れ ' + kind)}::{escape_annotation(message)}"
+            f"::{level} file={escape_annotation_property(str(path))},"
+            f"title={escape_annotation_property(title + kind)}::{escape_annotation(message)}"
         )
     return annotations
 
@@ -366,8 +402,9 @@ def render_summary(path, findings, skipped, checked):
     return "\n".join(lines) + "\n"
 
 
-def run(paths, out=None, summary_path=None, outcomes=None):
-    """カタログを順に確かめて出力する。戻り値は見つかった漏れの合計件数。"""
+def run(paths, out=None, summary_path=None, outcomes=None, source_dir=None):
+    """カタログを順に確かめて出力する。戻り値は見つかった漏れの合計件数。
+    source_dir を渡すと、そのフォルダの Swift のコードで使われていないキーも確かめる"""
     # 既定値に sys.stdout を直接書くと定義時の値で固定されるので、呼ばれたときに決める
     out = out if out is not None else sys.stdout
     total = 0
@@ -375,6 +412,8 @@ def run(paths, out=None, summary_path=None, outcomes=None):
         outcome_index = len(outcomes) if outcomes is not None else 0
         try:
             findings, skipped, checked = check_catalog_file(path)
+            if source_dir is not None:
+                findings = findings + check_unused_keys(path, source_dir)
             if outcomes is not None:
                 outcomes.append((findings, False))
             print(render_report(path, findings, skipped, checked), file=out)
@@ -391,7 +430,7 @@ def run(paths, out=None, summary_path=None, outcomes=None):
                 else:
                     outcomes[outcome_index] = (outcomes[outcome_index][0], True)
             try:
-                print(f"::warning title=翻訳漏れの確認に失敗::{escape_annotation(f'{path}: {type(error).__name__}: {error}')}", file=out)
+                print(f"::error title=翻訳漏れの確認に失敗::{escape_annotation(f'{path}: {type(error).__name__}: {error}')}", file=out)
             except Exception:
                 pass
             total += 1
@@ -399,9 +438,18 @@ def run(paths, out=None, summary_path=None, outcomes=None):
 
 
 def main(argv):
-    paths = argv[1:] or [str(DEFAULT_CATALOG)]
+    arguments = argv[1:]
+    source_dir = None
+    if "--sources" in arguments:
+        index = arguments.index("--sources")
+        if index + 1 >= len(arguments):
+            print("::error title=翻訳漏れの確認に失敗::--sources にフォルダを指定してください", file=sys.stdout)
+            return 1
+        source_dir = arguments[index + 1]
+        del arguments[index:index + 2]
+    paths = arguments or [str(DEFAULT_CATALOG)]
     outcomes = []
-    run(paths, summary_path=os.environ.get("GITHUB_STEP_SUMMARY"), outcomes=outcomes)
+    run(paths, summary_path=os.environ.get("GITHUB_STEP_SUMMARY"), outcomes=outcomes, source_dir=source_dir)
     blocking_findings = any(
         failed or any(finding.kind not in WARNING_ONLY_KINDS for finding in findings)
         for findings, failed in outcomes

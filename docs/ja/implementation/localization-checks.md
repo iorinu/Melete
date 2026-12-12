@@ -16,7 +16,7 @@
 
 ## 1. カタログの検査（CI）
 
-`.github/workflows/ci.yml` で `python3 -B scripts/check-localizations.py Melete/Localizable.xcstrings` を実行する。見つかったものは種類ごとに一覧にし、GitHub Actions の警告（`::warning`）とジョブの概要に出す。
+`.github/workflows/ci.yml` と `release.yml` で `python3 -B scripts/check-localizations.py --sources Melete Melete/Localizable.xcstrings` を実行する。見つかったものは種類ごとに一覧にし、GitHub Actions の注釈とジョブの概要に出す。注釈は、警告だけにする種類を `::warning`、失敗にする種類を `::error` にして、どれが失敗の原因かを画面で見分けられるようにしている。
 
 警告だけにする種類（`WARNING_ONLY_KINDS`）:
 
@@ -29,7 +29,16 @@
 - `empty_value`: 翻訳済みなのに文言が空
 - `value_equals_key`: 翻訳済みなのに文言がキーと同じ（下の「2.」の理由で、アプリはこれを訳が無いものとして扱うため）
 - `missing_substitution`: 文言が参照する置き換え（`%#@名前@`）が同じ言語にない
-- `unknown_structure`, `stale_key`, `duplicate_key`, `catalog_error`: 形式を読めない、コードで使われていない、JSONの名前の重複、ファイルを読めない
+- `unused_key`: `--sources` のフォルダの Swift のコードに現れない（下を参照）
+- `unknown_structure`, `stale_key`, `duplicate_key`, `catalog_error`: 形式を読めない、Xcodeが未使用の印（`extractionState: stale`）を付けた、JSONの名前の重複、ファイルを読めない
+
+`unused_key` を別に設けているのは、このカタログのキーはすべて手で追加したもの（`extractionState: manual`）で、Xcode が未使用の印を付けないため。`stale_key` だけでは、使われなくなったキーが残っても見つからない。
+
+`unused_key` の判定は、Swift の構文を解析せず、コードの中身を文字列として探す。
+
+- `"キー"` の形（引用符を含む）がどこかにあれば使われている。補間の中に書いたキー（`"\(L10n.string("calendar.logged"))"` など）も見つかる
+- キーを補間で組み立てている文字列（`"purpose.\(rawValue)"`、`"ai.disclosure.\(key).title"` など）があれば、その始まり（`purpose.`、`ai.disclosure.`）で始まるキーはすべて使われているとみなす。組み立てに使う値は静的に決められないため
+- キーを変数に入れて別の場所で組み立てるなど、上のどちらにも当たらない書き方をすると、使っていても `unused_key` になる。その場合はキーをそのまま書く形にする
 
 このスクリプト自体のテストは `scripts/tests/test_check_localizations.py` にあり、合成したカタログだけを使う。CIで先に実行する。
 

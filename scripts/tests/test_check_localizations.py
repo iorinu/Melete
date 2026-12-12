@@ -380,13 +380,15 @@ class FileAndOutputTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def test_broken_json_is_a_warning_and_main_returns_zero(self):
+    def test_broken_json_is_reported_as_an_error_annotation(self):
         path = self.write("Broken.xcstrings", '{"strings": {')
         out = io.StringIO()
         total = checker.run([str(path)], out=out)
         self.assertEqual(total, 1)
         self.assertIn("JSONが壊れている", out.getvalue())
-        self.assertIn("::warning ", out.getvalue())
+        # CIを失敗させる種類は、警告ではなくエラーの注釈にする
+        self.assertIn("::error ", out.getvalue())
+        self.assertNotIn("::warning ", out.getvalue())
 
     def test_missing_file_is_a_warning(self):
         out = io.StringIO()
@@ -497,6 +499,68 @@ class FileAndOutputTests(unittest.TestCase):
         self.assertIn("翻訳リソースの不足・未翻訳は警告のみ", markdown)
         self.assertIn("カタログの構造異常や入出力エラーなどはCIを失敗させます", markdown)
 
+    def test_annotation_level_follows_whether_the_kind_fails_ci(self):
+        findings = [
+            Finding("missing_language", "goal.title", "ja がない"),
+            Finding("not_translated", "goal.review", "ja: state=new"),
+            Finding("empty_value", "goal.empty", "ja: value が空"),
+            Finding("unused_key", "goal.old", "Melete のコードに現れない"),
+        ]
+        annotations = checker.render_annotations("Localizable.xcstrings", findings)
+        levels = {line.split("title=", 1)[1].split("::", 1)[0]: line.split(" ", 1)[0] for line in annotations}
+        self.assertEqual(levels, {
+            "翻訳漏れ missing_language": "::warning",
+            "翻訳漏れ not_translated": "::warning",
+            "翻訳カタログの異常 empty_value": "::error",
+            "翻訳カタログの異常 unused_key": "::error",
+        })
+
+    def test_unused_keys_are_found_from_literals_interpolations_and_dynamic_prefixes(self):
+        sources = [
+            'Text(L10n.string("action.save"))',
+            # 補間の中に書いたキーも見つける
+            'Text("\\(L10n.string("calendar.logged")), \\(L10n.string(flag ? "calendar.selected" : "calendar.notSelected"))")',
+            # 補間で組み立てるキーは、その接頭辞で始まるものを使われているとみなす
+            'localizer.string("purpose.\\(rawValue)")',
+            'localizer.string("ai.disclosure.\\(key).title")',
+        ]
+        keys = ["action.save", "calendar.logged", "calendar.selected", "calendar.notSelected",
+                "purpose.strength", "ai.disclosure.sent.title", "ai.disclosure.sent.body",
+                "action.saveAll", "calendar", "old.key"]
+        # "action.saveAll" は "action.save" を含むが、キーの文字列全体（引用符つき）が無いので未使用
+        self.assertEqual(checker.find_unused_keys(keys, sources), ["action.saveAll", "calendar", "old.key"])
+
+    def test_main_with_sources_fails_only_on_unused_keys(self):
+        sources = self.dir / "Sources"
+        sources.mkdir()
+        (sources / "View.swift").write_text('Text(L10n.string("action.save"))\n', encoding="utf-8")
+        used = self.write("Used.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
+        unused = self.write("Unused.xcstrings", json.dumps(catalog({
+            "action.save": complete_entry(), "old.key": complete_entry(),
+        })))
+        for path, expected in ((used, 0), (unused, 1)):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", out):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                self.assertEqual(checker.main(["check-localizations.py", "--sources", str(sources), str(path)]), expected, path.name)
+        self.assertIn("[unused_key]", out.getvalue())
+        self.assertIn("- old.key:", out.getvalue())
+        # --sources を付けなければ、コードとの照合はしない（合成カタログの検査など）
+        with mock.patch.dict(os.environ, clear=False), mock.patch("sys.stdout", io.StringIO()):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            self.assertEqual(checker.main(["check-localizations.py", str(unused)]), 0)
+
+    def test_sources_without_swift_files_or_value_fail(self):
+        empty = self.dir / "Empty"
+        empty.mkdir()
+        path = self.write("Ok.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
+        for argv in (["--sources", str(empty), str(path)], [str(path), "--sources"]):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, clear=False), mock.patch.object(sys, "stdout", out):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                self.assertEqual(checker.main(["check-localizations.py", *argv]), 1, argv)
+            self.assertIn("::error ", out.getvalue())
+
     def test_clean_catalog_reports_no_warnings(self):
         path = self.write("Localizable.xcstrings", json.dumps(catalog({"action.save": complete_entry()})))
         out = io.StringIO()
@@ -528,12 +592,12 @@ class FileAndOutputTests(unittest.TestCase):
             self.assertNotIn("::stop-commands::", output)
 
     def assert_no_injected_commands(self, text):
-        """出力のどの行も、こちらが出した ::warning 以外のコマンドとして解釈されないことを確かめる"""
+        """出力のどの行も、こちらが出した ::warning・::error（後ろに空白と属性が続く形）以外のコマンドとして解釈されないことを確かめる"""
         for line in text.split("\n"):
             # GitHub Actions は行頭の空白を除いてから :: で始まるかを見る
             stripped = line.lstrip()
             if stripped.startswith("::"):
-                self.assertTrue(stripped.startswith("::warning "), line)
+                self.assertTrue(stripped.startswith(("::warning ", "::error ")), line)
             self.assertNotIn("##[", line)
             for char in line:
                 self.assertNotIn(unicodedata.category(char), ("Cc", "Cf", "Cs", "Zl", "Zp"), repr(line))
