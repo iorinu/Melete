@@ -126,7 +126,7 @@ enum ExerciseManagementErrorText {
         }
     }
 
-    /// 既知のエラーは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    /// 既知のエラーは翻訳した文を返す。それ以外は、エラー自身の説明（日本語のまま・macOSの言語のもの）を出さず、表示言語の汎用の文にする
     static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
         let outcome = outcome(operation, localizer: localizer)
         switch error {
@@ -168,7 +168,7 @@ enum ExerciseManagementErrorText {
                 return reopenMessage(key, outcome, operation, localizer: localizer)
             case .revisionOverflow: return localizer.format("main.metrics.error.revisionOverflow", outcome)
             }
-        // 項目定義の編集で投げられるのは重複・不一致の2つだけ。ほかは記録の保存側のエラーなので、従来どおりの表示にする
+        // 項目定義の編集で投げられるのは重複・不一致の2つだけ。ほかは記録の保存側のエラーなので汎用の文にする
         case MetricValueRevisionLinkingError.duplicateRevision:
             return reopenMessage("main.metrics.error.duplicateRevision", outcome, operation, localizer: localizer)
         case MetricValueRevisionLinkingError.snapshotMismatch:
@@ -180,7 +180,7 @@ enum ExerciseManagementErrorText {
             case .unavailable: return localizer.format("main.exercises.error.storeUnavailable", outcome)
             }
         default:
-            return error.localizedDescription
+            return localizer.string("common.error.unexpected")
         }
     }
 
@@ -220,38 +220,15 @@ enum WorkoutHistoryText {
 }
 
 // 通信の診断（ChatGPTCredentialedResponsesTransport.lastFailureDiagnostic）を表示用に変換する。
-// 診断の文字列は通信側の定義（「認証: 」「通信: 」「応答: 」の接頭辞）をそのまま使い、ここでは種類の語だけを訳す。
-// 後ろの型名・コードは識別子なので訳さない。知らない形はそのまま出す
+// 種類の語だけを訳し、後ろの型名・コードは識別子なので訳さない
 enum LiveChatDiagnosticText {
-    enum Category: Equatable {
-        case authentication, network, response
-    }
-
-    private static let prefixes: [(String, Category)] = [("認証: ", .authentication), ("通信: ", .network), ("応答: ", .response)]
-
-    static func parse(_ diagnostic: String) -> (category: Category, detail: String)? {
-        for (prefix, category) in prefixes where diagnostic.hasPrefix(prefix) {
-            return (category, String(diagnostic.dropFirst(prefix.count)))
-        }
-        return nil
-    }
-
-    static func text(_ diagnostic: String, localizer: Localizer = L10n.current) -> String {
-        guard let parsed = parse(diagnostic) else {
-            return localizer.format("chat.diagnostic.lastFailure.raw", diagnostic)
-        }
-        let categoryKey = switch parsed.category {
+    static func text(_ diagnostic: ChatGPTFailureDiagnostic, localizer: Localizer = L10n.current) -> String {
+        let categoryKey = switch diagnostic.category {
         case .authentication: "chat.diagnostic.category.authentication"
         case .network: "chat.diagnostic.category.network"
         case .response: "chat.diagnostic.category.response"
         }
-        let detail: String
-        if parsed.detail == "unexpectedContentType(なし)", localizer.language == .english {
-            detail = "unexpectedContentType(none)"
-        } else {
-            detail = parsed.detail
-        }
-        return localizer.format("chat.diagnostic.lastFailure", localizer.string(categoryKey), detail)
+        return localizer.format("chat.diagnostic.lastFailure", localizer.string(categoryKey), diagnostic.detail)
     }
 }
 
@@ -1097,8 +1074,8 @@ struct MainView: View {
         WorkoutHistoryText.value(name: value.name, scaledValue: value.scaledValue, unit: value.unit)
     }
 
-    static func displayDay(_ day: String) -> String {
-        guard let date = Workout.dayFormatter.date(from: day) else { return day }
+    // 一覧の行ごとに呼ばれるので、書式は1度だけ作って使い回す（表示言語は起動中に変わらない）
+    private static let displayDayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         // 語は表示言語、並びや書式はmacOSの地域設定に合わせる。記録日のキーの解釈（暦・タイムゾーン）は変えない
         formatter.locale = L10n.dateLocale
@@ -1106,7 +1083,12 @@ struct MainView: View {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateStyle = .long
         formatter.timeStyle = .none
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    static func displayDay(_ day: String) -> String {
+        guard let date = Workout.dayFormatter.date(from: day) else { return day }
+        return displayDayFormatter.string(from: date)
     }
 
     private func saveExercise(name: String, metrics: [MetricDraft]) -> String? {

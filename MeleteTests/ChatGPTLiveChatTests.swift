@@ -124,14 +124,14 @@ final class ChatGPTLiveChatTests: XCTestCase {
             },
             makeTransport: { _ in FailingTransport() })
         try? await failing.receive(body: Data("{}".utf8)) { _ in }
-        XCTAssertEqual(failing.lastFailureDiagnostic, "応答: SyntheticStreamError.SyntheticStreamError")
+        XCTAssertEqual(failing.lastFailureDiagnostic, ChatGPTFailureDiagnostic(category: .response, detail: "SyntheticStreamError.SyntheticStreamError"))
 
         let unauthenticated = ChatGPTCredentialedResponsesTransport(
             credentialSource: { throw ChatGPTSignInError.notSignedIn },
             makeTransport: { _ in RecordingTransport() })
         try? await unauthenticated.receive(body: Data("{}".utf8)) { _ in }
-        XCTAssertEqual(unauthenticated.lastFailureDiagnostic, "認証: ChatGPTSignInError.notSignedIn")
-        XCTAssertFalse(unauthenticated.lastFailureDiagnostic?.contains(syntheticAccessToken) ?? true)
+        XCTAssertEqual(unauthenticated.lastFailureDiagnostic, ChatGPTFailureDiagnostic(category: .authentication, detail: "ChatGPTSignInError.notSignedIn"))
+        XCTAssertFalse(unauthenticated.lastFailureDiagnostic?.detail.contains(syntheticAccessToken) ?? true)
     }
 
     // MARK: - 失敗の分類（公式資料 Errors and recovery に基づく）
@@ -216,8 +216,8 @@ final class ChatGPTLiveChatTests: XCTestCase {
             XCTAssertEqual(error as? AIWorkoutChatError, .service(.usageLimitReached))
         }
         XCTAssertEqual(transport.lastFailureDiagnostic,
-                       "応答: response.failed(subscription_sharing_usage_limit_exceeded)")
-        XCTAssertFalse(transport.lastFailureDiagnostic?.contains("synthetic message") ?? true, "本文は表示しない")
+                       ChatGPTFailureDiagnostic(category: .response, detail: "response.failed(subscription_sharing_usage_limit_exceeded)"))
+        XCTAssertFalse(transport.lastFailureDiagnostic?.detail.contains("synthetic message") ?? true, "本文は表示しない")
     }
 
     func testServiceFailureMessagesTellUsersWhatToDoWithoutSaving() {

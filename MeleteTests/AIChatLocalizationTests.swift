@@ -451,8 +451,8 @@ final class AIChatLocalizationTests: XCTestCase {
             }
         }
 
-        // A user-specific value remains visible only for the existing already-recorded UI behavior;
-        // generic/unmatched errors never include that value or arbitrary underlying details.
+        // 利用者の値（体重）は、すでに記録がある日の案内（体重画面と同じ文）にだけ出す。
+        // 汎用の文・対応しない組み合わせの文には、その値も元のエラーの詳細も含めない
         let alreadyRecorded = AIWorkoutChatErrorText.message(for: .bodyWeightWriting(.alreadyRecorded(snapshot)), operation: .bodyWeightSave, localizer: english)
         LocalizationAssertion.contains(alreadyRecorded, "987.65kg", localizer: english)
         XCTAssertFalse(AIWorkoutChatErrorText.message(for: .unexpected, operation: .bodyWeightSave, localizer: english).contains("987.65"))

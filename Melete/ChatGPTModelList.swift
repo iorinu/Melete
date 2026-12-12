@@ -40,13 +40,13 @@ enum ChatGPTModelListError: LocalizedError, Equatable {
         }
     }
 
-    // 画面に出す原因の種類。値・本文・ヘッダーは含めない
+    // 画面に出す原因の種類。値・本文・ヘッダーは含めない。表示言語に依らないよう識別子は英語の語で書く
     var diagnosticCode: String {
         switch self {
         case .invalidCredential: return "invalidCredential"
         case .invalidTestingConfiguration: return "invalidTestingConfiguration"
         case .redirectRejected: return "redirect"
-        case .unexpectedStatus(let status): return "HTTP \(status.map(String.init) ?? "不明")"
+        case .unexpectedStatus(let status): return "HTTP \(status.map(String.init) ?? "unknown")"
         case .invalidResponse: return "invalidResponse"
         case .responseTooLarge: return "responseTooLarge"
         case .timedOut: return "timedOut"

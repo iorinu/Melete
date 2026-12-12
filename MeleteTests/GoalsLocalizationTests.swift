@@ -440,12 +440,16 @@ final class GoalsLocalizationTests: XCTestCase {
         }
     }
 
-    func testGoalWritingErrorTextKeepsUnknownErrorsAndOriginalDescriptions() {
-        // 未知のエラーは従来どおり localizedDescription をそのまま出す
+    func testGoalWritingErrorTextShowsGenericTextForUnknownErrorsAndKeepsOriginalDescriptions() {
+        // 未知のエラーは、エラー自身の説明を出さず、表示言語の汎用の文にする
         let unknown = NSError(domain: "MeleteTests.synthetic", code: 1, userInfo: [NSLocalizedDescriptionKey: "合成エラー"])
         for operation in [GoalWritingErrorText.Operation.save, .delete] {
-            XCTAssertEqual(GoalWritingErrorText.message(for: unknown, operation: operation, localizer: english), "合成エラー")
-            XCTAssertEqual(GoalWritingErrorText.message(for: unknown, operation: operation, localizer: japanese), "合成エラー")
+            let en = GoalWritingErrorText.message(for: unknown, operation: operation, localizer: english)
+            let ja = GoalWritingErrorText.message(for: unknown, operation: operation, localizer: japanese)
+            LocalizationAssertion.equal(en, unexpectedErrorEnglish, key: "common.error.unexpected", language: .english, localizer: english)
+            LocalizationAssertion.equal(ja, unexpectedErrorJapanese, key: "common.error.unexpected", language: .japanese, localizer: japanese)
+            XCTAssertFalse(en.contains("合成エラー"))
+            XCTAssertFalse(ja.contains("合成エラー"))
         }
 
         // GoalWritingError自身の文言（AIへの説明などで使う）は画面の翻訳で変わらない

@@ -159,8 +159,7 @@ final class ChatGPTConnectionSettingsModel: ObservableObject {
         let reason: String?
         switch error {
         case let error as ChatGPTModelListError:
-            let diagnosticCode = error.diagnosticCode
-            reason = diagnosticCode == "HTTP 不明" && localizer.language == .english ? "HTTP unknown" : diagnosticCode
+            reason = error.diagnosticCode
             switch error {
             case .unexpectedStatus(let status?):
                 failure = ChatGPTWorkoutChatProvider.classify(error: error, credentialError: nil,

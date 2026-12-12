@@ -20,7 +20,8 @@ enum AIResponsesHTTPDiagnostic: Equatable, Sendable {
     var code: String {
         switch self {
         case .httpStatus(let status): return "HTTP \(status)"
-        case .unexpectedContentType(let mediaType): return "unexpectedContentType(\(mediaType ?? "なし"))"
+        // 診断の識別子は表示言語に依らないよう英語の語で書く（無いときは none）
+        case .unexpectedContentType(let mediaType): return "unexpectedContentType(\(mediaType ?? "none"))"
         case .compressedResponse: return "compressedResponse"
         case .unexpectedResponseURL: return "unexpectedResponseURL"
         case .redirect: return "redirect"

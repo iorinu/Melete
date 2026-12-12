@@ -970,23 +970,6 @@
         }
       }
     },
-    "ai.settings.status.storeUnavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Storage unavailable"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存先を使えません"
-          }
-        }
-      }
-    },
     "ai.signOut.done": {
       "extractionState": "manual",
       "localizations": {
@@ -4390,41 +4373,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Exercise %@ for %@"
-          }
-        }
-      }
-    },
-    "goals.quantity.days": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld day"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld days"
-                }
-              }
-            }
-          }
-        },
-        "ja": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld日"
-                }
-              }
-            }
           }
         }
       }
@@ -9497,23 +9445,6 @@
         }
       }
     },
-    "chat.diagnostic.lastFailure.raw": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last connection failure type: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "直近の通信の失敗の種類: %@"
-          }
-        }
-      }
-    },
     "chat.diagnostic.category.authentication": {
       "extractionState": "manual",
       "localizations": {
@@ -13411,6 +13342,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "リクエストが大きすぎるため処理できません。"
+          }
+        }
+      }
+    },
+    "common.error.unexpected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An unexpected error occurred. Check whether the change was applied, and try again if needed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "予期しないエラーが発生しました。変更が反映されたか確認し、必要ならもう一度お試しください。"
           }
         }
       }

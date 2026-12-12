@@ -881,8 +881,8 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
         case .service(.unsupportedRequest): L10n.string("chat.error.service.unsupportedRequest")
         case let .proposal(error): error.errorDescription
         case let .bodyWeight(error): error.errorDescription
-        // These write failures need the operation context to avoid implying the wrong action.
-        // Callers displaying an approval failure use AIWorkoutChatErrorText below.
+        // 書き込みの失敗は、どの操作（保存・上書き・削除）かが分からないと誤った文になるため、ここでは汎用の文にする。
+        // 承認の失敗を表示する側は、下の AIWorkoutChatErrorText で操作に合った文にする
         case .bodyWeightWriting(_), .storeLock(_): L10n.string("chat.error.unexpected")
         case let .goal(error): error.errorDescription
         case .goalWriting(_): L10n.string("chat.error.unexpected")
@@ -895,10 +895,8 @@ enum AIWorkoutChatError: LocalizedError, Equatable {
     }
 }
 
-/// Approval errors are rendered with the operation that was actually requested. Known write
-/// errors reuse the Body Weight / Goals screen catalog; known non-write approval errors
-/// (.bodyWeight / .goal / .request) keep their own catalog text. Arbitrary underlying error text
-/// is never exposed here.
+/// 承認の失敗を、実際に依頼された操作に合わせた文にする。既知の書き込みのエラーは体重・目標の画面と同じ文を使い、
+/// 書き込み以外の承認のエラー（.bodyWeight・.goal・.request）はそれぞれの文を使う。元のエラーの文はここでは出さない
 enum AIWorkoutChatErrorText {
     enum Operation {
         case bodyWeightSave
@@ -910,9 +908,6 @@ enum AIWorkoutChatErrorText {
 
     static func message(for error: AIWorkoutChatError, operation: Operation, localizer: Localizer = L10n.current) -> String {
         switch (error, operation) {
-        case let (.bodyWeightWriting(.alreadyRecorded(existing)), .bodyWeightSave),
-             let (.bodyWeightWriting(.alreadyRecorded(existing)), .bodyWeightOverwrite):
-            return localizer.format("weight.writeError.alreadyRecorded", MainView.displayDay(existing.day), "\(BodyWeightInput.formatted(existing.scaledValue))\(BodyWeightInput.unit)")
         case let (.bodyWeightWriting(writeError), .bodyWeightSave):
             return BodyWeightWritingErrorText.message(for: writeError, operation: .save, localizer: localizer)
         case let (.bodyWeightWriting(writeError), .bodyWeightOverwrite):

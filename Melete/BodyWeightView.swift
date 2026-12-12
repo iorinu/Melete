@@ -139,9 +139,10 @@ struct BodyWeightView: View {
 enum BodyWeightWritingErrorText {
     enum Operation: Equatable { case save, overwrite, delete }
 
+    /// 既知のエラーは翻訳した文を返す。それ以外は、エラー自身の説明を出さず、表示言語の汎用の文にする
     static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
         guard let error = error as? BodyWeightWritingError else {
-            guard let error = error as? StoreWriteLockError else { return error.localizedDescription }
+            guard let error = error as? StoreWriteLockError else { return localizer.string("common.error.unexpected") }
             switch (error, operation) {
             case (.busy, .save): return localizer.string("weight.writeError.save.storeBusy")
             case (.busy, .overwrite): return localizer.string("weight.writeError.overwrite.storeBusy")

@@ -200,6 +200,6 @@ enum L10n {
         String(format: current.string(key), locale: current.formattingLocale, arguments: arguments)
     }
 
-    /// 日付の表示用ロケール（表示言語＋macOSの地域設定）
-    static var dateLocale: Locale { current.dateLocale() }
+    /// 日付の表示用ロケール（表示言語＋macOSの地域設定）。表示言語は起動中に変わらないので1度だけ作る
+    static let dateLocale: Locale = current.dateLocale()
 }

@@ -370,7 +370,7 @@ enum GoalWritingErrorText {
         case delete
     }
 
-    /// 既知のGoalWritingError・StoreWriteLockErrorは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    /// 既知のGoalWritingError・StoreWriteLockErrorは翻訳した文を返す。それ以外は、エラー自身の説明を出さず、表示言語の汎用の文にする
     static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
         if let error = error as? GoalWritingError {
             return message(for: error, operation: operation, localizer: localizer)
@@ -378,7 +378,7 @@ enum GoalWritingErrorText {
         if let error = error as? StoreWriteLockError {
             return message(for: error, operation: operation, localizer: localizer)
         }
-        return error.localizedDescription
+        return localizer.string("common.error.unexpected")
     }
 
     // ロックを取れないときは保存・削除の前に止まるため、操作ごとに「していない」ことと次にすることを伝える

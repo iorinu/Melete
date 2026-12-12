@@ -600,7 +600,7 @@ enum WorkoutRecordErrorText {
         }
     }
 
-    /// 既知のエラーは翻訳した文、それ以外のエラーは従来どおり localizedDescription を返す
+    /// 既知のエラーは翻訳した文を返す。それ以外は、エラー自身の説明（日本語のまま・macOSの言語のもの）を出さず、表示言語の汎用の文にする
     static func message(for error: Error, operation: Operation, localizer: Localizer = L10n.current) -> String {
         let outcome = outcome(operation, localizer: localizer)
         switch error {
@@ -610,7 +610,7 @@ enum WorkoutRecordErrorText {
             switch error {
             case .workoutContextMismatch: return reopenMessage("workoutRecord.error.wrongContext", outcome, operation, localizer: localizer)
             }
-        // V2の保存・セットの追加は、未保存の変更を WorkoutCreationV2Error で拒否する。ほかのcaseは新規作成側なので従来どおりの表示にする
+        // V2の保存・セットの追加は、未保存の変更を WorkoutCreationV2Error で拒否する。ほかのcaseは新規作成側なので汎用の文にする
         case WorkoutCreationV2Error.unsavedContext:
             return reopenMessage("main.exercises.error.unsavedContext", outcome, operation, localizer: localizer)
         // セット・種目記録・運動全体の削除はどれも WorkoutSetDeletionError を投げる（種目記録の削除専用のエラー型は無い）
@@ -642,7 +642,7 @@ enum WorkoutRecordErrorText {
             case .unavailable: return localizer.format("main.exercises.error.storeUnavailable", outcome)
             }
         default:
-            return error.localizedDescription
+            return localizer.string("common.error.unexpected")
         }
     }
 

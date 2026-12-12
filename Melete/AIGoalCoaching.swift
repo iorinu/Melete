@@ -312,7 +312,7 @@ struct GoalCoachingCache {
         // 保持する。手動 refresh の「目標なし」条件は変えず、現在言語のキャッシュも対象外。
         if !force, prepared.request.goals.isEmpty,
            let stored = cache.loadToday(day: prepared.request.today), stored.language != .known(language) {
-            show(stored, outdated: contentChanged(since: stored, purposes: purposes, workoutContext: workoutContext, calendar: calendar))
+            show(stored, outdated: contentChanged(since: stored, current: prepared.request))
             return
         }
         guard !prepared.request.goals.isEmpty else {
@@ -330,7 +330,7 @@ struct GoalCoachingCache {
                 // 同じ言語で内容が変わったときは、これまでどおり作り直す
             } else {
                 // 切替前の言語・旧形式の当日分。自動では送らず、その結果を言語の違いが分かる形で表示する
-                show(stored, outdated: contentChanged(since: stored, purposes: purposes, workoutContext: workoutContext, calendar: calendar))
+                show(stored, outdated: contentChanged(since: stored, current: prepared.request))
                 return
             }
         }
@@ -415,12 +415,11 @@ struct GoalCoachingCache {
         isOutdated = outdated
     }
 
-    /// 保存した結果を作った後に、目標や記録が変わったか（その結果を作ったときの言語・形式で送る内容と照合する）
-    private func contentChanged(since stored: GoalCoachingCache.Stored, purposes: Set<UserPurpose>, workoutContext: ModelContext,
-                                calendar: Calendar) -> Bool {
-        guard let prepared = prepare(purposes: purposes, workoutContext: workoutContext, calendar: calendar,
-                                     responseLanguage: Self.requestLanguage(for: stored.language)) else { return true }
-        return prepared.fingerprint != stored.fingerprint
+    /// 保存した結果を作った後に、目標や記録が変わったか（その結果を作ったときの言語・形式で送る内容と照合する）。
+    /// refresh で作ったばかりの送る内容を、言語だけ差し替えて使う（ストアを読み直さない）
+    private func contentChanged(since stored: GoalCoachingCache.Stored, current request: AIGoalCoachingRequest) -> Bool {
+        guard let payload = try? request.with(responseLanguage: Self.requestLanguage(for: stored.language)).payloadJSON() else { return true }
+        return GoalCoachingCache.fingerprint(payload: payload, model: modelName) != stored.fingerprint
     }
 
     /// 結果を作ったときの言語から、照合に使う送る内容の言語を決める。旧形式は言語を送っていなかった

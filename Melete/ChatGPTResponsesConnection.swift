@@ -4,7 +4,7 @@ import SwiftData
 // チャットの送信ごとに、ChatGPTSignInServiceから有効なaccess token（必要なら更新済み）を取り出し、
 // 固定endpointのResponses transportへ渡す。tokenはこの送信の間だけ使い、保持しない。
 // 送る本文はAIResponsesRequestBuilderが作ったものだけで、ここでは中身を読まない・加えない
-// 直近の送信が失敗したときの原因の種類を、値を含まない短い文字列で公開する（診断表示用）
+// 直近の送信が失敗したときの原因の種類を、値を含まない短い診断（種類＋識別子）で公開する（診断表示用）
 @MainActor final class ChatGPTCredentialedResponsesTransport: AIResponsesChunkTransport, ObservableObject {
     typealias CredentialSource = @MainActor () async throws -> ChatGPTAccessCredential
     // access tokenからResponses transportを作る。本番は固定endpointのAIResponsesHTTPTransportだけ
@@ -13,7 +13,7 @@ import SwiftData
     private let credentialSource: CredentialSource
     private let makeTransport: TransportFactory
     // 直近の送信の失敗の種類。成功・送信開始時はnil。トークン・本文・ヘッダーは含めない
-    @Published private(set) var lastFailureDiagnostic: String?
+    @Published private(set) var lastFailureDiagnostic: ChatGPTFailureDiagnostic?
     // 直近の送信の失敗のうち、利用者向けの分類に使う事実（認証のエラー・HTTPの原因）
     private(set) var lastCredentialError: ChatGPTSignInError?
     private(set) var lastHTTPDiagnostic: AIResponsesHTTPDiagnostic?
@@ -33,7 +33,7 @@ import SwiftData
             credential = try await credentialSource()
         } catch {
             lastCredentialError = error as? ChatGPTSignInError
-            lastFailureDiagnostic = "認証: " + Self.caseName(of: error)
+            lastFailureDiagnostic = ChatGPTFailureDiagnostic(category: .authentication, detail: Self.caseName(of: error))
             throw error
         }
         // tokenの取得中に取り消されたら送らない
@@ -46,10 +46,10 @@ import SwiftData
         } catch {
             if let http = transport as? AIResponsesHTTPTransport, let diagnostic = http.lastDiagnostic {
                 lastHTTPDiagnostic = diagnostic
-                lastFailureDiagnostic = "通信: " + diagnostic.code
+                lastFailureDiagnostic = ChatGPTFailureDiagnostic(category: .network, detail: diagnostic.code)
             } else {
                 // onChunk（ストリームの解析）が止めた場合など。enumのcase名だけを使う
-                lastFailureDiagnostic = "応答: " + Self.caseName(of: error)
+                lastFailureDiagnostic = ChatGPTFailureDiagnostic(category: .response, detail: Self.caseName(of: error))
             }
             throw error
         }
@@ -57,7 +57,7 @@ import SwiftData
 
     // response.failedのエラーコード（識別子の文字だけ）を診断表示に添える
     func noteResponseErrorCode(_ code: String) {
-        lastFailureDiagnostic = "応答: response.failed(\(code))"
+        lastFailureDiagnostic = ChatGPTFailureDiagnostic(category: .response, detail: "response.failed(\(code))")
     }
 
     // エラーの型とcase名だけを返す（関連値は捨てる）。ここで扱うエラーは秘密値を持たない固定のenum
@@ -66,6 +66,18 @@ import SwiftData
         let name = described.split(separator: "(", maxSplits: 1).first.map(String.init) ?? described
         return "\(type(of: error)).\(name)"
     }
+}
+
+// 直近の送信の失敗の診断。種類は画面で表示言語の語にし、detail（型名・case名・コードなどの識別子）はそのまま出す。
+// 種類を文字列の接頭辞にせず分けて持つのは、表示側が特定の言語の文字列を解析しなくて済むようにするため
+struct ChatGPTFailureDiagnostic: Equatable {
+    enum Category: Equatable {
+        case authentication, network, response
+    }
+
+    let category: Category
+    // 言語に依らない識別子だけ。トークン・本文・ヘッダーは含めない
+    let detail: String
 }
 
 // Responses providerの失敗を、公式資料（Errors and recovery）の状態コード・エラーコードに従って

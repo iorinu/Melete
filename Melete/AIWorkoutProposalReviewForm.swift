@@ -543,20 +543,16 @@ private enum AIReviewFormStyle {
             .accessibilityIdentifier("aiChangeConsequence")
     }
 
+    // 検証に使ったカレンダーで表示する（端末のタイムゾーンと違っても、保存される日付と同じ日を示すため）。
+    // 語は表示言語にする（ロケールを指定しないとmacOSの言語になり、英語表示でも「2026年12月12日」と出る）
     private func formatted(_ date: Date) -> String {
-        var style = Date.FormatStyle(date: .long, time: .omitted)
+        var style = Date.FormatStyle(date: .long, time: .omitted, locale: L10n.dateLocale)
         style.calendar = review.calendar
         style.timeZone = review.calendar.timeZone
         return date.formatted(style)
     }
 
-    private var dayText: String {
-        // 検証に使ったカレンダーで表示する（端末のタイムゾーンと違っても、保存される日付と同じ日を示すため）
-        var style = Date.FormatStyle(date: .long, time: .omitted)
-        style.calendar = review.calendar
-        style.timeZone = review.calendar.timeZone
-        return review.day.formatted(style)
-    }
+    private var dayText: String { formatted(review.day) }
 
     private func approve() {
         guard !isFinished else { return }

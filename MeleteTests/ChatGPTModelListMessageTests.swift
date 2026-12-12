@@ -105,7 +105,7 @@ final class ChatGPTModelListMessageTests: XCTestCase {
         let malformed = message(ChatGPTModelListError.malformedBody)
         assertMessage(malformed, hasSuffix: "（理由: malformedBody）")
         let unknownStatus = message(ChatGPTModelListError.unexpectedStatus(nil))
-        assertMessage(unknownStatus, hasSuffix: "（理由: HTTP 不明）")
+        assertMessage(unknownStatus, hasSuffix: "（理由: HTTP unknown）")
         assertMessage(message(ChatGPTModelListError.unexpectedStatus(nil), language: .english),
                       "Couldn’t get the model list. Wait a while, then choose “Refresh List”. (Reason: HTTP unknown)", language: .english)
     }

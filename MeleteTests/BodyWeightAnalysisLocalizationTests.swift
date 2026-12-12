@@ -67,10 +67,14 @@ final class BodyWeightAnalysisLocalizationTests: XCTestCase {
             LocalizationAssertion.equal(enChanged, changedEnglish, key: changedKey, language: .english, localizer: english)
             LocalizationAssertion.equal(jaChanged, changedJapanese, key: changedKey, language: .japanese, localizer: japanese)
         }
+        // 扱わないエラーは、エラー自身の説明を出さず、表示言語の汎用の文にする
         let unknown = NSError(domain: "SYNTHETIC-SECRET", code: 1, userInfo: [NSLocalizedDescriptionKey: "synthetic unknown error"])
-        XCTAssertEqual(BodyWeightWritingErrorText.message(for: unknown, operation: .delete, localizer: english), "synthetic unknown error")
-        XCTAssertEqual(BodyWeightWritingErrorText.message(for: BodyWeightWritingErrorTextTestError(), operation: .delete, localizer: japanese),
-                       BodyWeightWritingErrorTextTestError().localizedDescription)
+        let enUnknown = BodyWeightWritingErrorText.message(for: unknown, operation: .delete, localizer: english)
+        let jaUnknown = BodyWeightWritingErrorText.message(for: BodyWeightWritingErrorTextTestError(), operation: .delete, localizer: japanese)
+        LocalizationAssertion.equal(enUnknown, unexpectedErrorEnglish, key: "common.error.unexpected", language: .english, localizer: english)
+        LocalizationAssertion.equal(jaUnknown, unexpectedErrorJapanese, key: "common.error.unexpected", language: .japanese, localizer: japanese)
+        XCTAssertFalse(enUnknown.contains("synthetic unknown error"))
+        XCTAssertFalse(jaUnknown.contains("synthetic unknown error"))
     }
 }
 

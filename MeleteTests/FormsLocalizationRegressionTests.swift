@@ -2,6 +2,10 @@ import SwiftData
 import XCTest
 @testable import Melete
 
+// 扱わないエラーのときの汎用の文（common.error.unexpected）の期待値
+let unexpectedErrorEnglish = "An unexpected error occurred. Check whether the change was applied, and try again if needed."
+let unexpectedErrorJapanese = "予期しないエラーが発生しました。変更が反映されたか確認し、必要ならもう一度お試しください。"
+
 /// Forms.swift が使う表示リソースを、アプリの実カタログから日英で確認する。
 /// 固定文字列の期待値を使い、翻訳キー自体が表示される欠落も検出する。
 final class FormsLocalizationRegressionTests: XCTestCase {
@@ -167,30 +171,24 @@ final class MainViewFormsLocalizationTests: XCTestCase {
         LocalizationAssertion.equal(WorkoutHistoryText.value(name: "Memo", scaledValue: nil, unit: "%", localizer: japanese), "Memo: 未入力", localizer: japanese)
     }
 
-    // 通信の診断は種類の語だけを訳し、型名・コードはそのまま出す。知らない形は加工しない
+    // 通信の診断は種類の語だけを訳し、型名・コードはそのまま出す
     func testLiveChatDiagnosticTranslatesOnlyCategory() {
-        let cases: [(String, String, String)] = [
-            ("認証: ChatGPTSignInError.notSignedIn",
+        let cases: [(ChatGPTFailureDiagnostic, String, String)] = [
+            (.init(category: .authentication, detail: "ChatGPTSignInError.notSignedIn"),
              "Last connection failure type: Authentication: ChatGPTSignInError.notSignedIn",
              "直近の通信の失敗の種類: 認証: ChatGPTSignInError.notSignedIn"),
-            ("通信: http_429",
+            (.init(category: .network, detail: "http_429"),
              "Last connection failure type: Network: http_429",
              "直近の通信の失敗の種類: 通信: http_429"),
-            ("応答: response.failed(synthetic_code)",
+            (.init(category: .response, detail: "response.failed(synthetic_code)"),
              "Last connection failure type: Response: response.failed(synthetic_code)",
              "直近の通信の失敗の種類: 応答: response.failed(synthetic_code)"),
-            ("応答: unexpectedContentType(なし)",
-             "Last connection failure type: Response: unexpectedContentType(none)",
-             "直近の通信の失敗の種類: 応答: unexpectedContentType(なし)"),
-            ("応答: unexpectedContentType(synthetic_secret)",
-             "Last connection failure type: Response: unexpectedContentType(synthetic_secret)",
-             "直近の通信の失敗の種類: 応答: unexpectedContentType(synthetic_secret)"),
-            ("応答: unexpectedContentType(application/json)",
-             "Last connection failure type: Response: unexpectedContentType(application/json)",
-             "直近の通信の失敗の種類: 応答: unexpectedContentType(application/json)"),
-            ("synthetic-unknown",
-             "Last connection failure type: synthetic-unknown",
-             "直近の通信の失敗の種類: synthetic-unknown")
+            (.init(category: .network, detail: AIResponsesHTTPDiagnostic.unexpectedContentType(nil).code),
+             "Last connection failure type: Network: unexpectedContentType(none)",
+             "直近の通信の失敗の種類: 通信: unexpectedContentType(none)"),
+            (.init(category: .network, detail: AIResponsesHTTPDiagnostic.unexpectedContentType("application/json").code),
+             "Last connection failure type: Network: unexpectedContentType(application/json)",
+             "直近の通信の失敗の種類: 通信: unexpectedContentType(application/json)")
         ]
         for (diagnostic, expectedEN, expectedJA) in cases {
             LocalizationAssertion.equal(LiveChatDiagnosticText.text(diagnostic, localizer: english), expectedEN, localizer: english)
@@ -414,8 +412,8 @@ final class ExerciseManagementErrorTextTests: XCTestCase {
         }
     }
 
-    // 知らないエラー・この画面で扱わないcaseは、従来どおり localizedDescription をそのまま出す
-    func testUnknownAndUnhandledErrorsKeepExistingDescription() {
+    // 知らないエラー・この画面で扱わないcaseは、エラー自身の説明（日本語のまま・macOSの言語）を出さず、表示言語の汎用の文にする
+    func testUnknownAndUnhandledErrorsShowGenericLocalizedText() {
         struct SyntheticFailure: LocalizedError {
             var errorDescription: String? { "synthetic failure description" }
         }
@@ -429,8 +427,12 @@ final class ExerciseManagementErrorTextTests: XCTestCase {
         let operations: [Operation] = [.createExercise, .renameExercise, .archiveExercise, .restoreExercise, .openMetricDefinitions, .saveMetricDefinitions]
         for error in others {
             for operation in operations {
-                XCTAssertEqual(ExerciseManagementErrorText.message(for: error, operation: operation, localizer: english), error.localizedDescription)
-                XCTAssertEqual(ExerciseManagementErrorText.message(for: error, operation: operation, localizer: japanese), error.localizedDescription)
+                let en = ExerciseManagementErrorText.message(for: error, operation: operation, localizer: english)
+                let ja = ExerciseManagementErrorText.message(for: error, operation: operation, localizer: japanese)
+                LocalizationAssertion.equal(en, unexpectedErrorEnglish, key: "common.error.unexpected", language: .english, localizer: english)
+                LocalizationAssertion.equal(ja, unexpectedErrorJapanese, key: "common.error.unexpected", language: .japanese, localizer: japanese)
+                XCTAssertNotEqual(en, error.localizedDescription, "\(error) \(operation)")
+                XCTAssertNotEqual(ja, error.localizedDescription, "\(error) \(operation)")
             }
         }
         XCTAssertEqual(MetricValueRevisionLinkingError.missingEntity.localizedDescription, "値または項目改定が見つかりません。")
@@ -778,8 +780,8 @@ final class WorkoutRecordErrorTextTests: XCTestCase {
         LocalizationAssertion.equal(WorkoutRecordErrorText.invalidStoredDayNotice(localizer: japanese), "保存済みの運動日が正しくないため、この運動記録は編集できません。運動記録は変更していません。", localizer: japanese)
     }
 
-    // 知らないエラー・この画面で扱わないcaseは、従来どおり localizedDescription をそのまま出す
-    func testUnknownAndUnhandledErrorsKeepExistingDescription() {
+    // 知らないエラー・この画面で扱わないcaseは、エラー自身の説明（日本語のまま・macOSの言語）を出さず、表示言語の汎用の文にする
+    func testUnknownAndUnhandledErrorsShowGenericLocalizedText() {
         struct SyntheticFailure: LocalizedError {
             var errorDescription: String? { "synthetic failure description" }
         }
@@ -791,8 +793,12 @@ final class WorkoutRecordErrorTextTests: XCTestCase {
         let operations: [Operation] = [.saveEdits, .addSet(hasUnsavedInput: true)] + deletionOperations
         for error in others {
             for operation in operations {
-                XCTAssertEqual(WorkoutRecordErrorText.message(for: error, operation: operation, localizer: english), error.localizedDescription)
-                XCTAssertEqual(WorkoutRecordErrorText.message(for: error, operation: operation, localizer: japanese), error.localizedDescription)
+                let en = WorkoutRecordErrorText.message(for: error, operation: operation, localizer: english)
+                let ja = WorkoutRecordErrorText.message(for: error, operation: operation, localizer: japanese)
+                LocalizationAssertion.equal(en, unexpectedErrorEnglish, key: "common.error.unexpected", language: .english, localizer: english)
+                LocalizationAssertion.equal(ja, unexpectedErrorJapanese, key: "common.error.unexpected", language: .japanese, localizer: japanese)
+                XCTAssertNotEqual(en, error.localizedDescription, "\(error) \(operation)")
+                XCTAssertNotEqual(ja, error.localizedDescription, "\(error) \(operation)")
             }
         }
     }
