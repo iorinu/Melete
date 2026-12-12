@@ -707,8 +707,6 @@ enum MenuBarQuickRecordMode: Equatable {
     let draft = AIWorkoutChatDraft()
     // 隔離起動のパネル用のデモ。メインウィンドウのデモとは別の会話・別のデモ用メモリ
     private(set) var demo: AIWorkoutChatDemoSession.Preparation?
-    // 確認画面で保存したときの知らせ。次の送信で消す
-    var notice: String?
 
     func prepareDemoIfNeeded() {
         // 初めて使うときだけ作る。失敗したら固定エラーのままにし、通常ストアには切り替えない
@@ -731,6 +729,14 @@ enum MenuBarQuickRecordMode: Equatable {
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    // パネルの中身の高さ。画面に収まらないときだけスクロールさせるために測る
+    @State private var contentHeight: CGFloat = 0
+
+    // パネルの高さの上限。確認画面を出すと中身が画面より高くなり、承認ボタンが画面の外に出ることがあるため、
+    // 画面の使える高さ（メニューバーとDockを除く）から少し余白を引いた高さまでにする
+    private var maxPanelHeight: CGFloat {
+        (NSScreen.main?.visibleFrame.height ?? 700) - 40
+    }
 
     private var mode: MenuBarQuickRecordMode {
         MenuBarQuickRecordMode.resolve(containerAvailable: container != nil, storeMode: storeMode,
@@ -740,6 +746,18 @@ enum MenuBarQuickRecordMode: Equatable {
     }
 
     var body: some View {
+        ScrollView {
+            panelContent
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        // 中身が収まるときは中身の高さ、収まらないときは上限の高さにしてスクロールする（測る前は高さを決めない）
+        .frame(width: 440, height: contentHeight > 0 ? min(contentHeight, maxPanelHeight) : nil)
+        .tint(AIWorkoutChatStyle.accent)
+        // 接続の状態（ログイン済みか）を読み直す。メインウィンドウの「チャットで記録」を開いたときと同じ
+        .onAppear { aiConnection.refresh() }
+    }
+
+    private var panelContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Melete").font(.headline)
@@ -780,10 +798,6 @@ enum MenuBarQuickRecordMode: Equatable {
             .buttonStyle(.borderless)
         }
         .padding(14)
-        .frame(width: 440)
-        .tint(AIWorkoutChatStyle.accent)
-        // 接続の状態（ログイン済みか）を読み直す。メインウィンドウの「チャットで記録」を開いたときと同じ
-        .onAppear { aiConnection.refresh() }
     }
 
     @ViewBuilder private func quickRecordSection(container: ModelContainer) -> some View {
@@ -793,7 +807,7 @@ enum MenuBarQuickRecordMode: Equatable {
                 Group {
                     if let presentation = liveChat.presentation(forModel: configuration.model) {
                         MenuBarQuickRecordChat(presentation: presentation, draft: model.draft, context: container.mainContext,
-                                               isDemo: false, model: model)
+                                               isDemo: false)
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
@@ -807,7 +821,7 @@ enum MenuBarQuickRecordMode: Equatable {
             case let .ready(demo)?:
                 // デモはデモ用のmemory storeだけを使う。最近の記録（隔離ストア）には反映されない
                 MenuBarQuickRecordChat(presentation: demo.presentation, draft: model.draft, context: demo.context,
-                                       isDemo: true, model: model)
+                                       isDemo: true)
                     .modelContainer(demo.container)
             case let .failed(message)?:
                 Text(message)
@@ -918,7 +932,6 @@ enum MenuBarQuickRecordMode: Equatable {
     // 承認したときに保存するcontext。実際のAIなら起動時のストアのmainContext、デモならデモ用memory storeのcontext
     let context: ModelContext
     let isDemo: Bool
-    let model: MenuBarQuickRecordModel
     @FocusState private var isInputFocused: Bool
 
     // パネルでは直近のやりとりだけを表示する（全体はメインウィンドウの「チャットで記録」で見られる）
@@ -967,10 +980,9 @@ enum MenuBarQuickRecordMode: Equatable {
             if let session = presentation.reviewSession {
                 AIWorkoutProposalReviewForm(session: session, context: context, notice: isDemo
                     ? "デモ: 数値は固定の合成値で、入力内容は反映されていません。承認するとパネルのデモ用メモリにだけ保存します。"
-                    : nil, onFinish: { finishReview(session) })
+                    : nil, onFinish: { presentation.refreshReviewState() })
                     .id(session.id)
                     .frame(height: 420)
-                    .accessibilityIdentifier("quickRecordWorkoutReview")
             }
             if let review = presentation.bodyWeightReview {
                 AIBodyWeightReviewCard(review: review,
@@ -982,7 +994,7 @@ enum MenuBarQuickRecordMode: Equatable {
                                  onApprove: { presentation.approveGoalReview() },
                                  onCancel: { presentation.cancel(restoringInto: draft) })
             }
-            if let notice = model.notice ?? presentation.noticeMessage {
+            if let notice = presentation.noticeMessage {
                 Label(notice, systemImage: "checkmark.circle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -1081,7 +1093,6 @@ enum MenuBarQuickRecordMode: Equatable {
 
     private func submitIfPossible() {
         guard canSubmit else { return }
-        model.notice = nil
         Task { await presentation.submit(from: draft) }
     }
 
@@ -1099,12 +1110,6 @@ enum MenuBarQuickRecordMode: Equatable {
         guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, !editor.hasMarkedText() else { return false }
         editor.insertNewlineIgnoringFieldEditor(nil)
         return true
-    }
-
-    // 確認画面で保存・キャンセルが確定した（この画面か、別の場所で）。共有の状態から候補を外す
-    private func finishReview(_ session: AIWorkoutProposalCoordinator.ReviewSession) {
-        presentation.refreshReviewState()
-        if case .saved? = session.status { model.notice = "運動記録を保存しました。" }
     }
 }
 

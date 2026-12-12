@@ -548,8 +548,10 @@ final class QuickRecordProbeUITests: XCTestCase {
 
     private func launchIsolatedWithProbe() -> XCUIApplication? {
         let app = XCUIApplication()
+        // 値を持たない --melete-quick-record-probe を「-ApplePersistenceIgnoreState YES」の前に置くと、
+        // macOSの引数の解釈がずれて最初のウィンドウが開かなくなる（手動の隔離起動で確認）。そのため末尾に置く
         app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
-                               "--melete-quick-record-probe", "-ApplePersistenceIgnoreState", "YES"]
+                               "-ApplePersistenceIgnoreState", "YES", "--melete-quick-record-probe"]
         app.launch()
         guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5), isolationMarkerIsValid else {
             XCTFail("隔離ストアを確認できません。安全のためUI操作を中断します。")

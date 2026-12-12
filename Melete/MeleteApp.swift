@@ -268,8 +268,9 @@ struct MeleteApp: App {
         // ウィンドウメニューには出さず、隔離起動で専用の起動引数があるときだけ中身を表示する
         Window("クイック記録（UIテスト用）", id: MenuBarQuickRecordProbe.windowID) {
             if MenuBarQuickRecordProbe.isAllowed(isolatedStoreActive: isolatedStoreActive, arguments: ProcessInfo.processInfo.arguments) {
+                // ここで accessibilityIdentifier を付けると、パネルの中のすべての要素の識別子が上書きされ、
+                // UIテストが入力欄などを見つけられなくなる（ウィンドウ自体はシーンのIDで見分けられる）
                 quickRecordPanel
-                    .accessibilityIdentifier("melete-quick-record-probe-window")
             } else {
                 Text("この画面はUIテスト用の隔離起動でだけ使えます。")
                     .padding()

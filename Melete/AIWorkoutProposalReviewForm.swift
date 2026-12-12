@@ -140,7 +140,9 @@ private enum AIReviewFormStyle {
             HStack {
                 Spacer()
                 Button("キャンセル") { cancel() }
-                    .keyboardShortcut(.cancelAction)
+                    // Escでのキャンセルはシートのときだけ。パネルの中ではEscはパネルを閉じる操作なので、
+                    // 候補を残したまま閉じたいときに候補をキャンセルしてしまわないよう割り当てない
+                    .keyboardShortcut(onFinish == nil ? .cancelAction : nil)
                     .disabled(!isEditable)
                     .accessibilityIdentifier("cancelAIProposalButton")
                 // 承認は明示的なクリックに限る（値の入力中にReturnキーで誤って承認しないよう、defaultActionは割り当てない）

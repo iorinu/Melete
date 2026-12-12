@@ -382,6 +382,7 @@ final class MenuBarQuickRecordTests: XCTestCase {
     private var container: ModelContainer!
     private var context: ModelContext!
     private var weightContainer: ModelContainer!
+    private var goalContainer: ModelContainer!
     private var exercise: Exercise!
     private var metric: MetricDefinition!
     private let calendar: Calendar = {
@@ -405,6 +406,10 @@ final class MenuBarQuickRecordTests: XCTestCase {
         weightContainer = try ModelContainer(for: weightSchema, configurations: [
             ModelConfiguration("MenuBarQuickRecordWeight-\(UUID())", schema: weightSchema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         ])
+        let goalSchema = Schema(versionedSchema: GoalSchemaV1.self)
+        goalContainer = try ModelContainer(for: goalSchema, configurations: [
+            ModelConfiguration("MenuBarQuickRecordGoal-\(UUID())", schema: goalSchema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
     }
 
     private func day(_ daysAgo: Int) -> String {
@@ -413,7 +418,8 @@ final class MenuBarQuickRecordTests: XCTestCase {
 
     private func coordinator(_ provider: QueueProvider) -> AIWorkoutChatCoordinator {
         let fixed = now
-        return AIWorkoutChatCoordinator(provider: provider, bodyWeightContainer: weightContainer, now: { fixed })
+        return AIWorkoutChatCoordinator(provider: provider, bodyWeightContainer: weightContainer, goalContainer: goalContainer,
+                                        now: { fixed })
     }
 
     private func workoutCount() throws -> Int {
@@ -614,6 +620,72 @@ final class MenuBarQuickRecordTests: XCTestCase {
         presentation.approveBodyWeightReview()
         XCTAssertNil(presentation.bodyWeightReview)
         XCTAssertEqual(try weightContainer.mainContext.fetchCount(FetchDescriptor<BodyWeight>()), 1)
+    }
+
+    // 体重のカードを一方でキャンセルした後に、もう一方の画面のカードで承認しても保存しない
+    func testCancellingBodyWeightCardThenApprovingElsewhereSavesNothing() async throws {
+        let provider = QueueProvider([.json(["kind": "setBodyWeight", "day": day(0), "value": "65.4", "unit": "kg"])])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "体重65.4"))
+        XCTAssertNotNil(presentation.bodyWeightReview)
+
+        presentation.cancel(restoringInto: AIWorkoutChatDraft())
+        presentation.approveBodyWeightReview()
+        XCTAssertNil(presentation.bodyWeightReview)
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertEqual(try weightContainer.mainContext.fetchCount(FetchDescriptor<BodyWeight>()), 0)
+    }
+
+    func testApprovingGoalCardTwiceSavesOnceAndCancelElsewhereSavesNothing() async throws {
+        let goal: QueueProvider.Reply = .json(["kind": "createGoal", "goal": ["type": "frequency", "daysPerWeek": 3]])
+        let provider = QueueProvider([goal, goal])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "週3回の目標"))
+        XCTAssertNotNil(presentation.goalReview)
+
+        // パネルのカードとメインウィンドウのカードで続けて承認する
+        presentation.approveGoalReview()
+        presentation.approveGoalReview()
+        XCTAssertNil(presentation.goalReview)
+        XCTAssertEqual(try goalContainer.mainContext.fetchCount(FetchDescriptor<Goal>()), 1)
+
+        // 一方でキャンセルした後に、もう一方で承認しても保存しない
+        await presentation.submit(from: AIWorkoutChatDraft(text: "週3回の目標"))
+        XCTAssertNotNil(presentation.goalReview)
+        presentation.cancel(restoringInto: AIWorkoutChatDraft())
+        presentation.approveGoalReview()
+        XCTAssertNil(presentation.goalReview)
+        XCTAssertEqual(try goalContainer.mainContext.fetchCount(FetchDescriptor<Goal>()), 1)
+    }
+
+    // 確認画面（パネル内・シート）で保存したときの知らせは会話と一緒に共有し、どの画面から送っても次の送信で消える
+    func testWorkoutSavedNoticeIsSharedAndClearedByNextSubmitFromAnyScreen() async throws {
+        let provider = QueueProvider([proposalReply(day: day(0)), Self.question])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        let session = try XCTUnwrap(presentation.reviewSession)
+
+        // パネルの確認画面で承認し、パネルとメインウィンドウの両方が確定を知らせる（2回目は何も変えない）
+        guard case .saved = AIWorkoutProposalReviewFormAction.approve(session, in: context) else { return XCTFail() }
+        presentation.refreshReviewState()
+        presentation.refreshReviewState()
+        XCTAssertNil(presentation.reviewSession)
+        XCTAssertEqual(presentation.noticeMessage, "運動記録を保存しました。")
+        XCTAssertEqual(try workoutCount(), 1)
+
+        // メインウィンドウから次の依頼を送ると、パネルにも残っていた知らせが消える
+        await presentation.submit(from: AIWorkoutChatDraft(text: "次の依頼"))
+        XCTAssertNil(presentation.noticeMessage)
+    }
+
+    func testCancelledWorkoutReviewShowsNoSavedNotice() async throws {
+        let presentation = try await reviewingPresentation()
+        let session = try XCTUnwrap(presentation.reviewSession)
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.cancel(session), .closed)
+        presentation.refreshReviewState()
+        XCTAssertNil(presentation.reviewSession)
+        XCTAssertNil(presentation.noticeMessage)
+        XCTAssertEqual(try workoutCount(), 0)
     }
 
     // MARK: - アプリ全体で1つの会話
