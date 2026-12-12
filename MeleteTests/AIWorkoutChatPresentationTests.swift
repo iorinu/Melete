@@ -492,12 +492,15 @@ final class MenuBarQuickRecordTests: XCTestCase {
         let sameDayLater = try makeWorkout(daysAgo: 2, createdAt: base.addingTimeInterval(60), setCounts: [1])
         let newest = try makeWorkout(daysAgo: 0, createdAt: base, setCounts: [1])
 
-        let summaries = MenuBarRecentWorkouts.summaries(from: try context.fetch(FetchDescriptor<Workout>()))
+        // パネルと同じ読み方（並び・件数）で読む
+        let summaries = MenuBarRecentWorkouts.summaries(from: try context.fetch(MenuBarRecentWorkouts.descriptor))
         XCTAssertEqual(summaries.map(\.id), [newest.id, sameDayLater.id, sameDayEarlier.id])
         XCTAssertFalse(summaries.map(\.id).contains(old.id))
 
         // 古い記録しかなくても、期間で区切らずに表示する
-        let onlyOld = MenuBarRecentWorkouts.summaries(from: [old])
+        for workout in [sameDayEarlier, sameDayLater, newest] { context.delete(workout) }
+        try context.save()
+        let onlyOld = MenuBarRecentWorkouts.summaries(from: try context.fetch(MenuBarRecentWorkouts.descriptor))
         XCTAssertEqual(onlyOld.map(\.id), [old.id])
         XCTAssertEqual(onlyOld.first?.day, day(400))
     }
@@ -509,7 +512,7 @@ final class MenuBarQuickRecordTests: XCTestCase {
         let five = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 1, createdAt: now, setCounts: [2, 3]))
         XCTAssertEqual(five.sets.count, 3)
         XCTAssertEqual(five.hiddenSetCount, 2)
-        XCTAssertEqual(five.exerciseNames, ["合成種目", "合成種目"])
+        XCTAssertEqual(five.exerciseNames, ["合成種目"], "同じ種目を2回記録しても種目名は1回だけ")
         let three = MenuBarRecentWorkouts.summary(of: try makeWorkout(daysAgo: 2, createdAt: now, setCounts: [3]))
         XCTAssertEqual(three.hiddenSetCount, 0)
         // 値の書式は履歴画面と同じ。訳は言語を指定して確かめる
@@ -557,6 +560,10 @@ final class MenuBarQuickRecordTests: XCTestCase {
                                     key: "menuBar.message", language: .english, localizer: Self.english, alsoUsing: ["menuBar.speaker.ai"])
         LocalizationAssertion.equal(MenuBarQuickRecordText.message(reply, isDemo: true, localizer: Self.japanese), "デモ: 何セットですか？",
                                     key: "menuBar.message", language: .japanese, localizer: Self.japanese, alsoUsing: ["menuBar.speaker.demo"])
+        LocalizationAssertion.equal(MenuBarQuickRecordText.exerciseNames(["ベンチ", "スクワット"], localizer: Self.english), "ベンチ, スクワット",
+                                    key: "menuBar.recent.exerciseSeparator", language: .english, localizer: Self.english)
+        LocalizationAssertion.equal(MenuBarQuickRecordText.exerciseNames(["ベンチ", "スクワット"], localizer: Self.japanese), "ベンチ、スクワット",
+                                    key: "menuBar.recent.exerciseSeparator", language: .japanese, localizer: Self.japanese)
         LocalizationAssertion.equal(MenuBarQuickRecordText.footer(isDemo: true, localizer: Self.english),
                                     "This is a demo, so nothing is sent outside Melete.",
                                     key: "menuBar.footer.demo", language: .english, localizer: Self.english)
@@ -789,6 +796,65 @@ final class MenuBarQuickRecordTests: XCTestCase {
         XCTAssertNil(hub.live)
         XCTAssertNil(presentation.pendingQuestion, "同意を取り消したら会話を取り消して捨てる")
     }
+
+    // モデルを変えて会話を作り直すときは、古い会話の確認中の候補を取り消す。
+    // 残すと、どこかの画面に残った古い確認画面から、捨てた会話の候補を承認できてしまう
+    func testChangingModelCancelsOldConversationsReview() async throws {
+        let hub = SharedLiveWorkoutChat(consentChanges: Just(true).eraseToAnyPublisher())
+        let provider = QueueProvider([proposalReply(day: day(0))])
+        let old = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: context, calendar: calendar)
+        hub.prepare(model: "model-a") { .init(model: "model-a", presentation: old, transport: nil) }
+        await old.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        let session = try XCTUnwrap(old.reviewSession)
+
+        hub.prepare(model: "model-b") {
+            .init(model: "model-b", presentation: AIWorkoutChatPresentation(coordinator: self.coordinator(QueueProvider([])),
+                                                                             context: self.context, calendar: self.calendar),
+                  transport: nil)
+        }
+        XCTAssertNil(old.reviewSession)
+        XCTAssertEqual(session.review.state, .cancelled, "古い確認画面は閉じる（取り消し済みになる）")
+        XCTAssertEqual(AIWorkoutProposalReviewFormAction.approve(session, in: context), .closed, "古い候補は承認しても保存しない")
+        XCTAssertEqual(try workoutCount(), 0)
+    }
+
+    // MARK: - 通知の予約し直し（メインウィンドウが無いときも）
+
+    func testLastWorkoutDayObserverReportsChangesFromApprovalsAndDeletions() async throws {
+        let mainContext = container.mainContext
+        var reported: [String?] = []
+        var expectation = XCTestExpectation(description: "最初の保存")
+        let observer = WorkoutLastDayObserver(container: container) { day in
+            reported.append(day)
+            expectation.fulfill()
+        }
+        // パネルから承認したのと同じ保存の経路（メインウィンドウは無い）
+        let provider = QueueProvider([proposalReply(day: day(0))])
+        let presentation = AIWorkoutChatPresentation(coordinator: coordinator(provider), context: mainContext, calendar: calendar)
+        await presentation.submit(from: AIWorkoutChatDraft(text: "合成の依頼"))
+        let session = try XCTUnwrap(presentation.reviewSession)
+        guard case .saved = AIWorkoutProposalReviewFormAction.approve(session, in: mainContext) else { return XCTFail() }
+        await fulfillment(of: [expectation], timeout: 2)
+        XCTAssertEqual(reported, [day(0)])
+
+        // 最後の運動日の記録を削除すると、記録が無くなったことを知らせる
+        expectation = XCTestExpectation(description: "削除")
+        for workout in try mainContext.fetch(FetchDescriptor<Workout>()) { mainContext.delete(workout) }
+        try mainContext.save()
+        await fulfillment(of: [expectation], timeout: 2)
+        XCTAssertEqual(reported, [day(0), nil])
+
+        // ほかのストアの保存には反応しない
+        expectation = XCTestExpectation(description: "ほかのストア")
+        expectation.isInverted = true
+        weightContainer.mainContext.insert(BodyWeight(day: day(0), scaledValue: 65_000))
+        try weightContainer.mainContext.save()
+        await fulfillment(of: [expectation], timeout: 0.5)
+        XCTAssertEqual(reported, [day(0), nil])
+        withExtendedLifetime(observer) {}
+    }
+
+    // MARK: - パネルからメインウィンドウを開く
 
     // MARK: - パネルからメインウィンドウを開く
 

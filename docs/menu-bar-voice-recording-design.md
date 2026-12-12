@@ -1,6 +1,6 @@
 # メニューバーの最近の記録と音声クイック記録（設計案）
 
-状態: 設計案（ユーザー確認待ち）。実装済み仕様ではない。1.1節の合意済み方針（残っていた選択への決定と、その後の追加の決定、同意の説明と版の扱いについての条件付きの方針を含む）を反映した版で、実装はまだ依頼されていない。
+状態: 設計案（ユーザー確認待ち）。実装済み仕様ではない。1.1節の合意済み方針（残っていた選択への決定と、その後の追加の決定、同意の説明と版の扱いについての条件付きの方針を含む）を反映した版。この設計案に基づく実装は2026-12-13にあり、実装済みの範囲・確認した範囲・未確認の範囲は `docs/ja/implementation/ai-conversation-recording.md` と AGENTS.md に記録している。この文書の「提案」「検証課題」は、実装の結果で確定したものとして書き換えていない（2章の「現行実装」も、この文書を書いた時点のもの）。
 基準: 現行コード（`Melete/MeleteApp.swift`、`Melete/MainView.swift`、`Melete/AIWorkoutChatView.swift`、`Melete/AIWorkoutChatPresentation.swift`、`Melete/AIWorkoutChatCoordinator.swift`、`Melete/AIWorkoutProposal.swift`、`Melete/AIWorkoutProposalReviewForm.swift`、`Melete/AIBodyWeightProposal.swift`、`Melete/AIGoalProposal.swift`、`Melete/MenuRecommendationView.swift`、`Melete/ChatGPTConnectionSettings.swift`、`Melete/ChatGPTResponsesConnection.swift`、`Melete/StoreWriteLock.swift`、`Melete/Models.swift`、`project.yml`、`scripts/package-release.sh`）、`README.ja.md`、`docs/ja/design/design-doc.md`（ユーザー確認待ちの設計案）、`docs/ja/implementation/ai-conversation-recording.md`
 作成日: 2026-12-04（同日、利用者の決定を反映して更新。さらに同日、残っていた選択への決定と、入力欄・確認画面・特別な起動・デモについての追加の決定（1.1節の28〜32）を反映。さらに同日、同意の説明と版の扱いについての条件付きの方針（1.1節の33）を反映し、未決事項に残っていた同意の照合を検証課題V6へ移した）
 

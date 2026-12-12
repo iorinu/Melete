@@ -402,9 +402,12 @@ import SwiftUI
         return live.presentation
     }
 
-    /// モデルが同じなら会話を保ち、変わったときだけ新しい会話にする（MainViewで持っていたときと同じ規則）
+    /// モデルが同じなら会話を保ち、変わったときだけ新しい会話にする（MainViewで持っていたときと同じ規則）。
+    /// 古い会話は、送信中の依頼や確認中の候補を取り消してから捨てる。取り消さないと、どこかの画面に残った
+    /// 古い確認画面から、もう表示していない会話の候補を承認できてしまうため（取り消しで確認画面も閉じる）
     func prepare(model: String, make: () -> Live) {
         guard live?.model != model else { return }
+        live?.presentation.cancel()
         live = make()
     }
 
@@ -479,6 +482,7 @@ import SwiftUI
 
     /// メインウィンドウを前面に出し（無ければ開き）、その画面を開く。新しいウィンドウは、開いているものが無いときだけ作る
     func open(_ destination: Destination, openWindow: OpenWindowAction) {
+        unhideIfNeeded()
         NSApp.activate()
         if let window = frontmostMainWindow() {
             _ = makeRequest(destination, targetWindowNumber: window.windowNumber)
@@ -492,6 +496,7 @@ import SwiftUI
 
     /// メインウィンドウを前面に出す（無ければ開く）。画面は切り替えない
     func bringToFront(openWindow: OpenWindowAction) {
+        unhideIfNeeded()
         NSApp.activate()
         if let window = frontmostMainWindow() {
             if window.isMiniaturized { window.deminiaturize(nil) }
@@ -501,33 +506,54 @@ import SwiftUI
         }
     }
 
-    // 開いている（しまっているものを含む）メインウィンドウのうち、一番手前のもの
+    // Meleteを隠している（Cmd+H）ときは、先に表示に戻す。隠しているウィンドウは isVisible が false になり、
+    // 開いていないものとして新しいウィンドウを重ねて作ってしまうため
+    private func unhideIfNeeded() {
+        if NSApp.isHidden { NSApp.unhide(nil) }
+    }
+
+    // 開いている（しまっているもの・隠しているものを含む）メインウィンドウのうち、一番手前のもの。
+    // 隠したウィンドウは表示に戻してもすぐには isVisible にならないことがあるので、隠しているかで判定する
     private func frontmostMainWindow() -> NSWindow? {
         windows.removeAll { $0.window == nil }
-        let candidates = windows.compactMap(\.window).filter { $0.isVisible || $0.isMiniaturized }
+        let candidates = windows.compactMap(\.window).filter { Self.isOpen($0) }
         let ordered = NSApp.orderedWindows
         return candidates.min { lhs, rhs in
             (ordered.firstIndex(of: lhs) ?? .max) < (ordered.firstIndex(of: rhs) ?? .max)
         }
     }
+
+    // 閉じていないウィンドウか。表示中・しまっている・アプリごと隠している、のどれかなら開いているとみなす
+    private static func isOpen(_ window: NSWindow) -> Bool {
+        window.isVisible || window.isMiniaturized || (NSApp.isHidden && window.windowNumber > 0)
+    }
 }
 
-// このビューを置いたウィンドウ（NSWindow）を知らせる。メインウィンドウを覚えるために使う
+// このビューを置いたウィンドウ（NSWindow）を知らせる。メインウィンドウを覚えるために使う。
+// ウィンドウに入った・別のウィンドウへ移ったときだけ知らせ、画面の更新のたびには知らせない
 struct HostWindowReader: NSViewRepresentable {
     let onWindow: (NSWindow) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        // ウィンドウに入るのは表示の後なので、1回あとの処理で読む
-        DispatchQueue.main.async { [weak view] in
-            if let window = view?.window { onWindow(window) }
+    final class WindowReportingView: NSView {
+        var onWindow: ((NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // SwiftUIが画面を組み立てている途中に呼ばれることがあるので、状態を変える知らせは1回あとの処理に回す
+            DispatchQueue.main.async { [weak self] in
+                if let self, let window = self.window { self.onWindow?(window) }
+            }
         }
+    }
+
+    func makeNSView(context: Context) -> WindowReportingView {
+        let view = WindowReportingView()
+        view.onWindow = onWindow
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        DispatchQueue.main.async { [weak view] in
-            if let window = view?.window { onWindow(window) }
-        }
+    func updateNSView(_ view: WindowReportingView, context: Context) {
+        // 知らせる先（MainViewの状態を参照するクロージャ）だけを新しくする。ウィンドウは変わっていないので知らせない
+        view.onWindow = onWindow
     }
 }

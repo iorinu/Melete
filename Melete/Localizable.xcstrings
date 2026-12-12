@@ -2263,6 +2263,23 @@
         }
       }
     },
+    "menuBar.recent.exerciseSeparator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        }
+      }
+    },
     "menuBar.recent.setLine": {
       "extractionState": "manual",
       "localizations": {

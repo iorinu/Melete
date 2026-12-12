@@ -795,14 +795,20 @@ enum MenuBarRecentWorkouts {
     // 1件（1回の運動記録）あたりに表示するセットの数
     static let setLimit = 3
 
-    /// 実施日の新しい順、同じ実施日は作成日時の新しい順に並べ、先頭から workoutLimit 件を表示用にまとめる。
+    /// 表示する記録の読み方。並び（実施日の新しい順、同じ実施日は作成日時の新しい順）と件数（workoutLimit）は、
+    /// ここだけで決める。パネルの @Query もテストも、この条件で読む
+    static var descriptor: FetchDescriptor<Workout> {
+        // dayは yyyy-MM-dd なので、文字列の順で日付の順になる
+        var descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.day, order: .reverse),
+                                                           SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = workoutLimit
+        return descriptor
+    }
+
+    /// descriptor で読んだ記録を、その並びのまま表示用にまとめる。
     /// セットは種目の並び順・セットの並び順で数え、setLimit を超えた分は件数だけにする
     static func summaries(from workouts: [Workout], localizer: Localizer = L10n.current) -> [MenuBarRecentWorkoutSummary] {
-        let sorted = workouts.sorted { lhs, rhs in
-            // dayは yyyy-MM-dd なので、文字列の比較で日付の順になる
-            lhs.day != rhs.day ? lhs.day > rhs.day : lhs.createdAt > rhs.createdAt
-        }
-        return sorted.prefix(workoutLimit).map { summary(of: $0, localizer: localizer) }
+        workouts.map { summary(of: $0, localizer: localizer) }
     }
 
     static func summary(of workout: Workout, localizer: Localizer = L10n.current) -> MenuBarRecentWorkoutSummary {
@@ -816,7 +822,10 @@ enum MenuBarRecentWorkouts {
                                                            valuesText: values.map { valueText($0, localizer: localizer) }.joined(separator: "　·　"))
             }
         }
-        return MenuBarRecentWorkoutSummary(id: workout.id, day: workout.day, exerciseNames: records.map(\.exerciseName),
+        // 同じ種目を2回記録した場合も、種目名は1回だけ出す（並びは最初に出てきた順）
+        var exerciseNames: [String] = []
+        for name in records.map(\.exerciseName) where !exerciseNames.contains(name) { exerciseNames.append(name) }
+        return MenuBarRecentWorkoutSummary(id: workout.id, day: workout.day, exerciseNames: exerciseNames,
                                            sets: Array(allSets.prefix(setLimit)),
                                            hiddenSetCount: max(0, allSets.count - setLimit))
     }
@@ -833,6 +842,11 @@ enum MenuBarQuickRecordText {
     // 最近の運動記録の1セット分の行（種目名・セット番号・値）
     static func setLine(_ line: MenuBarRecentWorkoutSummary.SetLine, localizer: Localizer = L10n.current) -> String {
         localizer.format("menuBar.recent.setLine", line.exerciseName, line.setOrder, line.valuesText)
+    }
+
+    // 種目名の並び。区切り（日本語の「、」・英語の「, 」）は表示言語に合わせる
+    static func exerciseNames(_ names: [String], localizer: Localizer = L10n.current) -> String {
+        names.joined(separator: localizer.string("menuBar.recent.exerciseSeparator"))
     }
 
     // 表示しないセットの数。英語の set / sets は翻訳側で選ぶ
@@ -1066,10 +1080,7 @@ enum MenuBarQuickRecordMode: Equatable {
 
     init(onOpenDay: @escaping (String) -> Void) {
         self.onOpenDay = onOpenDay
-        var descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.day, order: .reverse),
-                                                           SortDescriptor(\.createdAt, order: .reverse)])
-        descriptor.fetchLimit = MenuBarRecentWorkouts.workoutLimit
-        _workouts = Query(descriptor)
+        _workouts = Query(MenuBarRecentWorkouts.descriptor)
     }
 
     var body: some View {
@@ -1085,7 +1096,7 @@ enum MenuBarQuickRecordMode: Equatable {
                 Button { onOpenDay(summary.day) } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(MainView.displayDay(summary.day)).font(.subheadline.weight(.semibold))
-                        Text(summary.exerciseNames.joined(separator: "、")).font(.subheadline)
+                        Text(MenuBarQuickRecordText.exerciseNames(summary.exerciseNames)).font(.subheadline)
                         ForEach(Array(summary.sets.enumerated()), id: \.offset) { _, line in
                             Text(MenuBarQuickRecordText.setLine(line))
                                 .font(.caption)

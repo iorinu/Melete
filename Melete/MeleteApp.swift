@@ -28,6 +28,8 @@ struct MeleteApp: App {
     @State private var navigator: MainWindowNavigator
     // メニューバーのパネルの入力欄の文章とパネル用のデモ。パネルを閉じても残す
     @State private var quickRecord: MenuBarQuickRecordModel
+    // 運動記録の保存を見張り、メインウィンドウが無いときも通知を予約し直す。ストアを開けなかったときとV2検証用ではnil
+    @State private var lastWorkoutDayObserver: WorkoutLastDayObserver?
 
     init() {
         // 表示言語は、画面の文言を作る前に一度だけ決める（以後このプロセスでは変えない）
@@ -153,6 +155,14 @@ struct MeleteApp: App {
         let reminderModel = WorkoutReminderModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _workoutReminder = StateObject(wrappedValue: reminderModel)
+        // V2検証用のストアは記録の型が違うので見張らない（V2の画面では MainView が予約し直す）
+        var observer: WorkoutLastDayObserver?
+        if let container, storeMode != .isolatedV2Experimental {
+            observer = WorkoutLastDayObserver(container: container) { day in
+                Task { await reminderModel.workoutsChanged(lastWorkoutDay: day) }
+            }
+        }
+        _lastWorkoutDayObserver = State(initialValue: observer)
         let purposeModel = UserPurposeModel.makeProduction(
             isolatedStoreActive: isolatedStoreActive, startupFailed: container == nil)
         _userPurpose = StateObject(wrappedValue: purposeModel)
@@ -297,6 +307,8 @@ struct MeleteApp: App {
         MenuBarQuickRecordPanel(container: container, storeMode: storeMode, isolatedStoreActive: isolatedStoreActive,
                                 aiConnection: aiConnectionSettings, liveChat: liveChat, navigator: navigator,
                                 model: quickRecord, bodyWeightStore: bodyWeightStore, goalStore: goalStore)
+            // メインウィンドウ・設定画面と同じく、SwiftUIが書式化する日付・数値を表示言語＋macOSの地域設定にそろえる
+            .environment(\.locale, L10n.dateLocale)
     }
 }
 

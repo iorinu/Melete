@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import UserNotifications
 
 // 運動の通知（FR-13）。最後の運動日から設定日数が空いたら、次の運動記録まで毎日、設定時刻に通知する。
@@ -308,5 +309,45 @@ final class WorkoutReminderForegroundPresenter: NSObject, UNUserNotificationCent
         case .notDetermined: .notDetermined
         @unknown default: .unknown
         }
+    }
+}
+
+// 運動記録の保存を見張り、最後の運動日が変わったら知らせる。
+// 通知の予約し直しは MainView の onChange でも行うが、メインウィンドウを1つも開いていないとき
+// （メニューバーのパネルから記録を承認・修正・削除したときなど）にも効くよう、アプリ全体で1つ持つ。
+// 読むだけで、ストアには書かない
+@MainActor final class WorkoutLastDayObserver {
+    private let container: ModelContainer
+    private let onChange: (String?) -> Void
+    // 最後に知らせた最後の運動日。まだ知らせていなければ .none（記録が無い nil とは区別する）
+    private var reportedDay: String??
+    private var observation: NSObjectProtocol?
+
+    /// - Parameter onChange: 最後の運動日（記録が無ければnil）が変わったときに呼ぶ
+    init(container: ModelContainer, onChange: @escaping (String?) -> Void) {
+        self.container = container
+        self.onChange = onChange
+        // ストアの保存はメインスレッドで行う（AGENTS.md「保存の排他」）。受け取りもメインスレッドにそろえる
+        observation = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { [weak self] note in
+            let context = note.object as? ModelContext
+            MainActor.assumeIsolated { self?.contextDidSave(context) }
+        }
+    }
+
+    deinit {
+        if let observation { NotificationCenter.default.removeObserver(observation) }
+    }
+
+    private func contextDidSave(_ context: ModelContext?) {
+        // ほかのストア（体重・目標・デモ用メモリ）の保存は関係ない
+        guard let context, context.container === container else { return }
+        var descriptor = FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.day, order: .reverse)])
+        descriptor.fetchLimit = 1
+        // 読めなかったときは何もしない（古い予約は、次に読めたときか MainView が直す）
+        guard let workouts = try? container.mainContext.fetch(descriptor) else { return }
+        let day = workouts.first?.day
+        guard reportedDay != .some(day) else { return }
+        reportedDay = .some(day)
+        onChange(day)
     }
 }
