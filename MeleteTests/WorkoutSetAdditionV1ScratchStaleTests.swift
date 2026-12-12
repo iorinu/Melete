@@ -54,6 +54,36 @@ final class WorkoutSetAdditionV1ScratchStaleTests: XCTestCase {
         XCTAssertEqual(WorkoutValueSnapshot(savedValue), fixture.originalValueSnapshot)
     }
 
+    func testV1SaveRejectsAdditionAfterExerciseIsArchivedWithoutChangingWorkout() throws {
+        let fixture = try makeFixture()
+        let baseline = WorkoutAdditionBaseline(fixture.workoutA)
+        let drafts = WorkoutValueEditing.drafts(for: fixture.workoutA)
+        var addition = try XCTUnwrap(WorkoutValueEditing.appendSetDraft(for: fixture.recordA, exercise: fixture.exerciseA))
+        addition.values[fixture.metricID] = "8"
+        fixture.exerciseA.isArchived = true
+        try fixture.contextA.save()
+        let originalDay = fixture.workoutA.day
+
+        XCTAssertThrowsError(try WorkoutSetAdditionV1.save(
+            drafts, additions: [addition], baseline: baseline,
+            day: try XCTUnwrap(WorkoutValueEditing.date(from: originalDay)), to: fixture.workoutA,
+            exercises: [fixture.exerciseA], in: fixture.contextA, now: workoutDay
+        )) { error in
+            guard case WorkoutValueEditError.metricsChanged = error else {
+                return XCTFail("アーカイブ済み種目もmetricsChangedで拒否する: \(error)")
+            }
+        }
+        XCTAssertFalse(fixture.contextA.hasChanges)
+        XCTAssertEqual(fixture.workoutA.day, originalDay)
+        XCTAssertEqual(fixture.workoutA.records[0].sets.map(\.id), [fixture.setID])
+        XCTAssertEqual(fixture.workoutA.records[0].sets[0].values[0].scaledValue, 7_000)
+        let verifier = separateContext(fixture)
+        let persisted = try XCTUnwrap(verifier.fetch(FetchDescriptor<Workout>()).first { $0.id == fixture.workoutID })
+        XCTAssertEqual(persisted.day, originalDay)
+        XCTAssertEqual(persisted.records[0].sets.map(\.id), [fixture.setID])
+        XCTAssertEqual(persisted.records[0].sets[0].values[0].scaledValue, 7_000)
+    }
+
     func testV1SaveRejectsStaleBaselineAfterWorkoutChangesInAnotherContext() throws {
         let fixture = try makeFixture()
         let baseline = WorkoutAdditionBaseline(fixture.workoutA)

@@ -240,17 +240,21 @@ enum AIWorkoutProposalLimits {
         case nameLength
         case newExerciseMetrics
 
-        var label: String {
+        // 画面に出す上限の名前。起動時に決めた表示言語を使う
+        var label: String { label(localizer: L10n.current) }
+
+        // テストで言語を固定できるよう、Localizerを受け取る版
+        func label(localizer: Localizer) -> String {
             switch self {
-            case .responseSize: "応答の大きさ"
-            case .entries: "種目の数"
-            case .setsPerEntry: "1種目あたりのセット数"
-            case .valuesPerSet: "1セットあたりの値の数"
-            case .totalValues: "値の総数"
-            case .valueLength: "値の長さ"
-            case .unitLength: "単位の長さ"
-            case .nameLength: "名前の長さ"
-            case .newExerciseMetrics: "新しい種目の記録項目の数"
+            case .responseSize: localizer.string("workoutProposal.limitItem.responseSize")
+            case .entries: localizer.string("workoutProposal.limitItem.entries")
+            case .setsPerEntry: localizer.string("workoutProposal.limitItem.setsPerEntry")
+            case .valuesPerSet: localizer.string("workoutProposal.limitItem.valuesPerSet")
+            case .totalValues: localizer.string("workoutProposal.limitItem.totalValues")
+            case .valueLength: localizer.string("workoutProposal.limitItem.valueLength")
+            case .unitLength: localizer.string("workoutProposal.limitItem.unitLength")
+            case .nameLength: localizer.string("workoutProposal.limitItem.nameLength")
+            case .newExerciseMetrics: localizer.string("workoutProposal.limitItem.newExerciseMetrics")
             }
         }
     }
@@ -930,48 +934,62 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
     // セットを追加しようとした種目が、アーカイブ済み・有効な項目が無い・送っていない
     case exerciseUnavailableForAddition
 
-    var errorDescription: String? {
+    // 画面に出す文。起動時に決めた表示言語を使う
+    var errorDescription: String? { errorDescription(localizer: L10n.current) }
+
+    // テストで言語を固定できるよう、Localizerを受け取る版。
+    // 文に入れるのはアプリが持つ上限の値・件数・上限の名前だけで、AIの応答内容や種目名・IDは入れない
+    func errorDescription(localizer: Localizer) -> String {
         switch self {
-        case .unsavedContext: "未保存の変更があります。先に保存してからやり直してください。"
-        case .unknownWorkout: "直近\(AIWorkoutProposalLimits.recentWorkoutDays)日の記録に、当てはまる運動記録が見つかりませんでした。それより前の記録は、記録画面で編集してください。"
-        case .staleRecord: "対象の運動記録が別の場所で変更されたか、削除されています。もう一度依頼してください。"
-        case .unknownRecordTarget: "対象の運動記録に、指定されたセット・種目記録・値が見つかりませんでした。もう一度依頼してください。"
-        case .duplicateValueChange: "同じ値の修正が重複しています。もう一度依頼してください。"
-        case .emptyChange: "変更する内容が含まれていません。"
-        case .exerciseUnavailableForAddition: "アーカイブ済みの種目や、有効な記録項目がない種目にはセットを追加できません。"
-        case .malformed: "AIの記録候補を読み取れませんでした。"
-        case let .limitExceeded(item): "AIの記録候補の\(item.label)が、この機能の実装上の安全上限（記録できる量の仕様ではありません）を超えたため、読み込みませんでした。内容を分けて依頼し直してください。"
+        case .unsavedContext: localizer.string("workoutProposal.proposalError.unsavedContext")
+        case .unknownWorkout:
+            // 日数は複数形（英語の day / days）をcatalogで切り替えるため、Int として渡す
+            localizer.format("workoutProposal.proposalError.unknownWorkout", AIWorkoutProposalLimits.recentWorkoutDays)
+        case .staleRecord: localizer.string("workoutProposal.proposalError.staleRecord")
+        case .unknownRecordTarget: localizer.string("workoutProposal.proposalError.unknownRecordTarget")
+        case .duplicateValueChange: localizer.string("workoutProposal.proposalError.duplicateValueChange")
+        case .emptyChange: localizer.string("workoutProposal.proposalError.emptyChange")
+        case .exerciseUnavailableForAddition: localizer.string("workoutProposal.proposalError.exerciseUnavailableForAddition")
+        case .malformed: localizer.string("workoutProposal.proposalError.malformed")
+        case let .limitExceeded(item):
+            localizer.format("workoutProposal.proposalError.limitExceeded", item.label(localizer: localizer))
         case let .catalogExerciseOverLimit(exerciseIDs, items):
-            Self.catalogOverLimitMessage(exerciseCount: exerciseIDs.count, items: items)
-        case .catalogDefinitionInconsistent: "種目または記録項目が別の場所で変更されたため、AIに送る種目一覧を作れませんでした。画面を開き直してからやり直してください。"
-        case .unsupportedKind: "この種類の操作には対応していません。"
-        case .invalidDay: "実施日を読み取れませんでした。"
-        case .futureDay: "未来の日付は記録できません。"
-        case .emptyEntries: "記録する種目が含まれていません。"
-        case .duplicateExercise: "同じ種目が重複しています。"
-        case .unknownExercise: "登録済みの種目に当てはまりませんでした。"
-        case .staleDefinition: "種目または記録項目が変更されています。もう一度依頼してください。"
-        case .emptySets: "セットが含まれていません。"
-        case .unknownMetric: "種目にない記録項目が含まれています。"
-        case .duplicateMetric: "同じ記録項目が1つのセットに重複しています。"
-        case .unitMismatch: "単位が記録項目と一致しません。換算せずに保存を中止しました。"
-        case .invalidValue: "0以上の有効な数値ではない値が含まれています。"
-        case .missingRequiredValue: "必須の記録項目の値が足りません。"
-        case .newExerciseMismatch: "新しい種目の指定が記録と対応していません。もう一度依頼してください。"
-        case .invalidNewExercise: "新しい種目の名前・記録項目・単位を読み取れませんでした（空欄や項目名の重複など）。もう一度依頼してください。"
-        case .newExerciseNameExists: "同じ名前の種目がすでにあります（アーカイブ済みを含む）。登録済みの種目を使うか、種目の画面で確認してください。"
+            Self.catalogOverLimitMessage(exerciseCount: exerciseIDs.count, items: items, localizer: localizer)
+        case .catalogDefinitionInconsistent: localizer.string("workoutProposal.proposalError.catalogDefinitionInconsistent")
+        case .unsupportedKind: localizer.string("workoutProposal.proposalError.unsupportedKind")
+        case .invalidDay: localizer.string("workoutProposal.proposalError.invalidDay")
+        case .futureDay: localizer.string("workoutProposal.proposalError.futureDay")
+        case .emptyEntries: localizer.string("workoutProposal.proposalError.emptyEntries")
+        case .duplicateExercise: localizer.string("workoutProposal.proposalError.duplicateExercise")
+        case .unknownExercise: localizer.string("workoutProposal.proposalError.unknownExercise")
+        case .staleDefinition: localizer.string("workoutProposal.proposalError.staleDefinition")
+        case .emptySets: localizer.string("workoutProposal.proposalError.emptySets")
+        case .unknownMetric: localizer.string("workoutProposal.proposalError.unknownMetric")
+        case .duplicateMetric: localizer.string("workoutProposal.proposalError.duplicateMetric")
+        case .unitMismatch: localizer.string("workoutProposal.proposalError.unitMismatch")
+        case .invalidValue: localizer.string("workoutProposal.proposalError.invalidValue")
+        case .missingRequiredValue: localizer.string("workoutProposal.proposalError.missingRequiredValue")
+        case .newExerciseMismatch: localizer.string("workoutProposal.proposalError.newExerciseMismatch")
+        case .invalidNewExercise: localizer.string("workoutProposal.proposalError.invalidNewExercise")
+        case .newExerciseNameExists: localizer.string("workoutProposal.proposalError.newExerciseNameExists")
         }
     }
 
-    // どの上限を超えたかを、上限の値と一緒に説明する（Setは順序を持たないので、決まった順で確かめて文を組み立てる）
-    private static func catalogOverLimitMessage(exerciseCount: Int, items: Set<AIWorkoutProposalLimits.Item>) -> String {
+    // どの上限を超えたかを、上限の値と一緒に説明する（Setは順序を持たないので、決まった順で確かめて文を組み立てる）。
+    // 複数形の切り替えは引数が1つの文でだけ行う（件数の文と、理由を差し込む文を分けている）
+    private static func catalogOverLimitMessage(exerciseCount: Int, items: Set<AIWorkoutProposalLimits.Item>,
+                                                localizer: Localizer) -> String {
         var reasons: [String] = []
-        if items.contains(.valuesPerSet) { reasons.append("有効な記録項目が\(AIWorkoutProposalLimits.maxValuesPerSet)個を超える") }
-        if items.contains(.unitLength) { reasons.append("単位がUTF-8で\(AIWorkoutProposalLimits.maxUnitBytes)バイトを超える") }
-        return "登録済みの種目のうち\(exerciseCount)件が、AIへ送る種目定義の実装上の安全上限（記録項目の仕様ではありません）を超えています"
-            + "（\(reasons.joined(separator: "、"))）。"
-            + "一部の種目を除いて送ると未登録の種目と誤認されるおそれがあるため、送信を中止しました。"
-            + "該当する種目の記録項目または単位を見直してください。"
+        if items.contains(.valuesPerSet) {
+            reasons.append(localizer.format("workoutProposal.proposalError.catalogOverLimit.reason.valuesPerSet", AIWorkoutProposalLimits.maxValuesPerSet))
+        }
+        if items.contains(.unitLength) {
+            reasons.append(localizer.format("workoutProposal.proposalError.catalogOverLimit.reason.unitLength", AIWorkoutProposalLimits.maxUnitBytes))
+        }
+        let separator = localizer.string("workoutProposal.proposalError.catalogOverLimit.reasonSeparator")
+        return localizer.format("workoutProposal.proposalError.catalogOverLimit.summary", exerciseCount)
+            + localizer.format("workoutProposal.proposalError.catalogOverLimit.reasons", reasons.joined(separator: separator))
+            + localizer.string("workoutProposal.proposalError.catalogOverLimit.action")
     }
 }
 
@@ -1037,11 +1055,12 @@ enum AIWorkoutProposalError: LocalizedError, Equatable {
         entries[entryIndex].sets[setIndex].values[metricID] = value
     }
 
-    // 修正後の値を通常フォームと同じ規則で検証し、問題があれば表示用のメッセージを返す
-    func validationMessage() -> String? {
+    // 修正後の値を通常フォームと同じ規則で検証し、問題があれば表示用のメッセージを返す。
+    // localizer は文言の言語だけに使い（テストで言語を固定するため）、検証の結果には影響しない
+    func validationMessage(localizer: Localizer = L10n.current) -> String? {
         // 変更の候補は検証済みの値をそのまま保存し、確認画面では値を直せないので、表示するメッセージは無い
         guard change == nil else { return nil }
-        if case let .failure(error) = WorkoutSetDraftEditing.validatedEntries(entries) { return error.message }
+        if case let .failure(error) = WorkoutSetDraftEditing.validatedEntries(entries) { return error.message(localizer: localizer) }
         return nil
     }
 
@@ -1137,15 +1156,19 @@ enum AIWorkoutProposalReviewError: LocalizedError, Equatable {
     // 既存の運動記録の変更の候補を、記録の作成用の入口（approve）で保存しようとした
     case unsupportedOperation
 
-    var errorDescription: String? {
+    // 画面に出す文。起動時に決めた表示言語を使う
+    var errorDescription: String? { errorDescription(localizer: L10n.current) }
+
+    // テストで言語を固定できるよう、Localizerを受け取る版
+    func errorDescription(localizer: Localizer) -> String {
         switch self {
-        case .unsupportedOperation: "この候補はこの方法では保存できません。"
-        case .notEditable: "この候補は確認中ではないため変更できません。"
-        case .unknownField: "修正しようとした項目が候補にありません。"
-        case .inProgress: "保存処理中です。"
-        case .alreadySaved: "この候補は保存済みです。"
-        case .cancelled: "この候補はキャンセルされています。"
-        case .storeMismatch: "確認を始めたときとは別の保存先が指定されたため、保存を中止しました。"
+        case .unsupportedOperation: localizer.string("workoutProposal.reviewError.unsupportedOperation")
+        case .notEditable: localizer.string("workoutProposal.reviewError.notEditable")
+        case .unknownField: localizer.string("workoutProposal.reviewError.unknownField")
+        case .inProgress: localizer.string("workoutProposal.reviewError.inProgress")
+        case .alreadySaved: localizer.string("workoutProposal.reviewError.alreadySaved")
+        case .cancelled: localizer.string("workoutProposal.reviewError.cancelled")
+        case .storeMismatch: localizer.string("workoutProposal.reviewError.storeMismatch")
         }
     }
 }
@@ -1335,13 +1358,17 @@ enum AIWorkoutProposalCoordinatorError: LocalizedError, Equatable {
     case storeMismatch
 
     var errorDescription: String? {
+        errorDescription(localizer: L10n.current)
+    }
+
+    func errorDescription(localizer: Localizer) -> String? {
         switch self {
-        case .unknownRequest: "この依頼は見つかりませんでした。もう一度依頼してください。"
-        case .conflictingResponse: "同じ依頼に対して異なる記録候補を受け取ったため、読み込みませんでした。もう一度依頼してください。"
-        case .alreadySaved: "この依頼の記録は保存済みです。"
-        case .cancelled: "この依頼はキャンセルされています。"
-        case .noReview: "確認する記録候補がまだありません。"
-        case .storeMismatch: "依頼を始めたときとは別の保存先が指定されたため、処理を中止しました。もう一度依頼してください。"
+        case .unknownRequest: localizer.string("workoutProposal.error.unknownRequest")
+        case .conflictingResponse: localizer.string("workoutProposal.error.conflictingResponse")
+        case .alreadySaved: localizer.string("workoutProposal.error.alreadySaved")
+        case .cancelled: localizer.string("workoutProposal.error.cancelled")
+        case .noReview: localizer.string("workoutProposal.error.noReview")
+        case .storeMismatch: localizer.string("workoutProposal.error.storeMismatch")
         }
     }
 }

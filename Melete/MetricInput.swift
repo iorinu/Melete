@@ -1,6 +1,7 @@
 import Foundation
 
 enum MetricInput {
+    // 入力値の解析は表示言語に依存させない。
     static func parse(_ text: String, allowsDecimal: Bool) -> Int64? {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let pattern = allowsDecimal ? #"^[0-9]+(?:\.[0-9]{1,3})?$"# : #"^[0-9]+$"#

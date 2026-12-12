@@ -10,6 +10,7 @@
 - [`implementation/`](implementation/) — 実装状況・確認記録。
   - [`ai-conversation-recording.md`](implementation/ai-conversation-recording.md)
   - [`app-icon.md`](implementation/app-icon.md)
+  - [`localization-checks.md`](implementation/localization-checks.md)
 - [`operations/`](operations/) — 運用・復旧手順。
   - [`v1-v2-migration-recovery.md`](operations/v1-v2-migration-recovery.md)
 - [`../prototypes/`](../prototypes/) — 共有プロトタイプ素材。

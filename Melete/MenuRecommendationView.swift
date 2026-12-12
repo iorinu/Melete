@@ -26,15 +26,15 @@ struct MenuRecommendationCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("おすすめメニュー", systemImage: "sparkles").font(.headline)
+            Label(L10n.string("menu.title"), systemImage: "sparkles").font(.headline)
             if let recommender {
-                Text("利用目的・直近14日の運動記録・目標をAIに送って、今日のメニューを作ります。表示するだけで、記録はされません。")
+                Text(verbatim: L10n.format("menu.description", AIWorkoutProposalLimits.recentWorkoutDays))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    TextField("条件（任意）", text: Binding(get: { recommender.condition }, set: { recommender.condition = $0 }),
-                              prompt: Text("例：30分で、脚の日"))
+                    TextField(L10n.string("menu.condition.label"), text: Binding(get: { recommender.condition }, set: { recommender.condition = $0 }),
+                              prompt: Text(verbatim: L10n.string("menu.condition.prompt")))
                         .textFieldStyle(.roundedBorder)
                         .disabled(recommender.isGenerating)
                         .onSubmit { if !recommender.isGenerating { generate() } }
@@ -44,18 +44,19 @@ struct MenuRecommendationCard: View {
                     Button {
                         startDictation()
                     } label: {
-                        Label("音声入力", systemImage: "mic").labelStyle(.iconOnly)
+                        Label(L10n.string("common.dictation"), systemImage: "mic").labelStyle(.iconOnly)
                     }
                     .buttonStyle(.bordered)
-                    .help("音声入力（macOS標準）")
+                    .help(L10n.string("common.dictation.help"))
                     .disabled(recommender.isGenerating)
                     .accessibilityIdentifier("menuDictationButton")
                     if recommender.isGenerating {
                         ProgressView().controlSize(.small)
-                        Button("取消", systemImage: "stop.circle") { recommender.cancel() }
+                        Button(L10n.string("common.cancel"), systemImage: "stop.circle") { recommender.cancel() }
                             .accessibilityIdentifier("cancelMenuButton")
                     } else {
-                        Button(hasResult(recommender) ? "作り直す" : "おすすめを作成", systemImage: "sparkles", action: generate)
+                        Button(hasResult(recommender) ? L10n.string("menu.button.recreate") : L10n.string("menu.button.create"),
+                               systemImage: "sparkles", action: generate)
                             .buttonStyle(.borderedProminent)
                             .tint(MenuStyle.accent)
                             .accessibilityIdentifier("generateMenuButton")
@@ -102,7 +103,7 @@ struct MenuRecommendationCard: View {
                     HStack(spacing: 6) {
                         Text(verbatim: item.name).fontWeight(.semibold)
                         if item.exerciseID == nil {
-                            Text("未登録の種目")
+                            Text(L10n.string("menu.unregisteredExercise"))
                                 .font(.caption2)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
@@ -110,7 +111,7 @@ struct MenuRecommendationCard: View {
                         }
                     }
                     ForEach(Array(item.sets.enumerated()), id: \.offset) { index, set in
-                        Text(verbatim: "セット\(index + 1)　\(set)").font(.subheadline).foregroundStyle(.secondary)
+                        Text(verbatim: L10n.format("menu.setLine", index + 1, set)).font(.subheadline).foregroundStyle(.secondary)
                     }
                     if let note = item.note {
                         Text(verbatim: note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -119,14 +120,14 @@ struct MenuRecommendationCard: View {
             }
             if !menu.missingInfo.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("足りない情報").font(.caption.weight(.semibold))
+                    Text(L10n.string("menu.missingInfo")).font(.caption.weight(.semibold))
                     ForEach(Array(menu.missingInfo.enumerated()), id: \.offset) { _, line in
-                        Text(verbatim: "・\(line)").font(.caption).fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: L10n.format("common.bulletLine", line)).font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .foregroundStyle(.secondary)
             }
-            Text("AIによる提案です。体調に合わせて、無理のない範囲で行ってください。診断や安全・効果を保証するものではありません。")
+            Text(L10n.string("menu.disclaimer"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
