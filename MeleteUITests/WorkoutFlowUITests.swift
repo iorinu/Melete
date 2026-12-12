@@ -558,7 +558,9 @@ final class QuickRecordProbeUITests: XCTestCase {
         let app = XCUIApplication()
         // 値を持たない --melete-quick-record-probe を「-ApplePersistenceIgnoreState YES」の前に置くと、
         // macOSの引数の解釈がずれて最初のウィンドウが開かなくなる（手動の隔離起動で確認）。そのため末尾に置く
+        // ほかのUIテストと同じく、画面の文言に依らずに操作できるよう日本語表示で起動する
         app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
+                               "--melete-ui-language", "ja",
                                "-ApplePersistenceIgnoreState", "YES", "--melete-quick-record-probe"]
         app.launch()
         guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5), isolationMarkerIsValid else {
