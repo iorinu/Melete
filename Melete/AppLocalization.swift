@@ -102,6 +102,8 @@ struct Localizer {
     enum TranslationLookup: Equatable {
         case bundleUnavailable
         case tableUnavailable
+        // 文字列テーブルのファイルはあるが、壊れていて読めない
+        case tableUnreadable
         case missing
         case present(String)
     }
@@ -132,11 +134,36 @@ struct Localizer {
     /// テスト用。言語のバンドル・文字列テーブルを読めないこと（構成の異常）と、読めたうえでのキーの欠落を区別する。
     /// 欠落には、空の訳とキーと同じ値（ビルドが訳の無い文言に出力する形）も含める
     func translationLookup(_ key: String) -> TranslationLookup {
-        guard primary != nil else { return .bundleUnavailable }
-        guard primary?.path(forResource: Self.tableName, ofType: "strings") != nil
-                || primary?.path(forResource: Self.tableName, ofType: "stringsdict") != nil else { return .tableUnavailable }
+        guard let primary else { return .bundleUnavailable }
+        let tables = ["strings", "stringsdict"].compactMap { primary.path(forResource: Self.tableName, ofType: $0) }
+        guard !tables.isEmpty else { return .tableUnavailable }
+        // 壊れた表からは Bundle が黙って何も返さないため、そのままでは欠落と区別できない。表として読めるかを先に確かめる
+        guard tables.allSatisfy(Self.isReadableTable) else { return .tableUnreadable }
         guard let value = lookup(key, in: primary) else { return .missing }
         return .present(value)
+    }
+
+    // 表を読めるかの結果。テストでは同じ表を何度も確かめるので、ファイルの場所ごとに1度だけ読む
+    private static var readableTables: [String: Bool] = [:]
+    private static let readableTablesLock = NSLock()
+
+    /// .strings・.stringsdict を、プロパティリストの辞書として読めるか。中身が空（空白だけ）の表は、訳が1つも無い正しい表として扱う
+    private static func isReadableTable(at path: String) -> Bool {
+        readableTablesLock.lock()
+        defer { readableTablesLock.unlock() }
+        if let cached = readableTables[path] { return cached }
+        let readable: Bool
+        if let data = FileManager.default.contents(atPath: path) {
+            if String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                readable = true
+            } else {
+                readable = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) is [String: Any]
+            }
+        } else {
+            readable = false
+        }
+        readableTables[path] = readable
+        return readable
     }
 
     /// 文言を返す。選択言語に無ければ、開発中はキー、製品版は英語（英語にも無ければキー）

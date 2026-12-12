@@ -133,6 +133,31 @@ final class LocalizerFallbackTests: XCTestCase {
                        .tableUnavailable)
     }
 
+    // 文字列テーブルのファイルはあるが壊れているときは、Bundle が何も返さないので欠落と見分けがつかない。
+    // 欠落（警告してスキップ）ではなく、読めない（失敗）にすること
+    func testMalformedExistingTableIsUnreadableRatherThanMissing() throws {
+        let fixture = try makeSyntheticBundle(contentsByLanguage: [
+            "en": "\"synthetic.message\" = \"Delete %@?\";",
+            "ja": "\"synthetic.message\" = \"%@を削除しますか？\"; \"synthetic.broken\" = ;"
+        ])
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let japanese = Localizer(language: .japanese, bundle: fixture.bundle, showsMissingKeys: true)
+        XCTAssertEqual(japanese.translationLookup("synthetic.message"), .tableUnreadable)
+        XCTAssertEqual(japanese.translationLookup("synthetic.absent"), .tableUnreadable)
+        // テストの判定も、欠落のスキップではなく翻訳リソースを読めない失敗になる
+        XCTAssertEqual(LocalizationAssertion.verdict(actual: "synthetic.message", expected: "Xを削除しますか？", keys: ["synthetic.message"],
+                                                     localizer: japanese, knownKeys: ["synthetic.message"]),
+                       .resourceUnavailable(key: "synthetic.message", lookup: .tableUnreadable))
+        XCTExpectFailure("壊れた文字列テーブルは、欠落の警告ではなく失敗として報告する") {
+            LocalizationAssertion.warnIfMissing(key: "synthetic.message", language: .japanese, localizer: japanese)
+        }
+
+        // 中身が空の表は、訳が1つも無い正しい表なので、読めない扱いにせず欠落にする（欠落は警告のみの方針を保つ）
+        let empty = try makeSyntheticBundle(contentsByLanguage: ["en": "\"synthetic.message\" = \"Delete %@?\";", "ja": " \n"])
+        defer { try? FileManager.default.removeItem(at: empty.root) }
+        XCTAssertEqual(Localizer(language: .japanese, bundle: empty.bundle, showsMissingKeys: true).translationLookup("synthetic.message"), .missing)
+    }
+
     func testAssertionVerdictComparesPresentTranslationsStrictlyAndSkipsOnlyMissingOnes() throws {
         let fixture = try makeSyntheticBundle(contentsByLanguage: [
             "en": "\"synthetic.message\" = \"Delete %@?\"; \"synthetic.value\" = \"Not entered\";",

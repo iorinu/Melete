@@ -17,7 +17,7 @@ enum LocalizationAssertion {
         case mismatch
         /// その言語に無いキーがある。比較はスキップ（警告）
         case skippedMissing([String])
-        /// 言語のバンドルまたは文字列テーブルを読めない
+        /// 言語のバンドルまたは文字列テーブルが無い・壊れていて読めない
         case resourceUnavailable(key: String, lookup: Localizer.TranslationLookup)
         /// 宣言したキーが欠落しているのに、実際の文言に現れていない。実装がそのキーを使っていない（キーの誤り）
         case missingKeyNotInOutput(String)
@@ -44,7 +44,7 @@ enum LocalizationAssertion {
         for key in keys {
             let lookup = localizer.translationLookup(key)
             switch lookup {
-            case .bundleUnavailable, .tableUnavailable:
+            case .bundleUnavailable, .tableUnavailable, .tableUnreadable:
                 return .resourceUnavailable(key: key, lookup: lookup)
             case .missing:
                 declaredMissing.append(key)
@@ -57,7 +57,7 @@ enum LocalizationAssertion {
         for key in knownKeys where actual.contains(key) && !declaredMissing.contains(key) {
             let lookup = localizer.translationLookup(key)
             switch lookup {
-            case .bundleUnavailable, .tableUnavailable:
+            case .bundleUnavailable, .tableUnavailable, .tableUnreadable:
                 return .resourceUnavailable(key: key, lookup: lookup)
             case .missing:
                 foundMissing.append(key)
@@ -145,7 +145,7 @@ enum LocalizationAssertion {
             break
         case .missing:
             NSLog("WARNING: missing %@ translation for %@; presence check skipped", language.rawValue, key)
-        case .bundleUnavailable, .tableUnavailable:
+        case .bundleUnavailable, .tableUnavailable, .tableUnreadable:
             XCTFail("\(language.rawValue): localization resource unavailable (\(lookup)) while looking up \(key)", file: file, line: line)
         }
     }
