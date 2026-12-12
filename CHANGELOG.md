@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0 (2026-12-12)
+
+Apple の Developer ID による署名・公証は、0.1.0と同じくしていません（インストール手順は README を参照）。
+As with 0.1.0, it is not signed with an Apple Developer ID or notarized (see the README for install steps).
+
+- 表示言語：英語と日本語に対応しました。設定の「Language / 言語」で選び、Meleteの再起動後に反映されます。言語を保存していない場合（初回起動や、以前の版から更新して未設定の場合）は、macOSの言語にかかわらず英語で起動します。種目名など利用者が入力した文字列は翻訳しません
+  Display language: Melete now supports English and Japanese. Choose one in Settings → "Language / 言語"; it takes effect after restarting Melete. If no language has been saved (first launch, or after updating without choosing one), Melete starts in English regardless of the macOS language. User-entered text such as exercise names is not translated
+- 言語を切り替えても、記録・目標・通知の予約・AI接続は変わらず、保存済みのAIへの送信の同意も取り消されません
+  Switching the language does not change your records, goals, scheduled notifications, or AI connection, and does not revoke your saved consent to send data to the AI
+- AI：おすすめメニューと今日の声かけでは、表示言語を返答言語としてAIへ送ります。チャットでは直近の入力と同じ言語で返答するよう指示します（表示言語は送りません）
+  AI: Recommended menus and Today's Coaching now send the display language as the requested reply language. In chat, the AI is asked to reply in the language of your latest message (the display language is not sent)
+- 0.2.0への更新時の再同意：AIへ送る内容が変わったため、0.1.0でした同意ではAIへ送りません。実際のAIへ送信する前に、送る内容の説明を確認してもう一度同意してください（言語の切り替えとは関係なく、この更新で1回必要です）
+  Consent again when updating to 0.2.0: because what is sent to the AI has changed, the consent you gave in 0.1.0 is no longer used to send data. Review the updated explanation and consent again before sending data to the real AI service (this is needed once for this update and is unrelated to switching the language)
+- 今日の声かけ：ChatGPTに接続してモデルを選び、今の版の送信内容に同意済みで、設定の「起動時に目標の声かけを作る」がオンのとき、起動後の自動作成では次のように扱います。別の言語で作った当日の結果や、言語の記録が無い以前の形式の当日の結果があれば、AIへ送らず、言語が異なる（または不明な）ことを添えてその結果を表示します。今の表示言語での作り直しは、利用者がボタンを押したときだけ行います
+  Today's Coaching: when you are connected to ChatGPT, have selected a model, have consented to the current version of what is sent, and have turned on the setting to create a goal check-in at launch, the automatic run after launch works as follows. If today's result was created in another language, or in the older format without a recorded language, Melete does not send anything to the AI and shows that result with a note that the language differs (or is unknown). Regenerating in the current display language happens only when you press the button
+- 修正：サイドバーの項目で、アイコンと文字以外の部分をクリックしても画面が切り替わらなかった問題を直しました
+  Fix: clicking a sidebar item outside its icon and text now switches screens
+
 ## 0.1.0 (2026-12-04)
 
 最初の配布版です。Apple の Developer ID による署名・公証はしていません（インストール手順は README を参照）。
