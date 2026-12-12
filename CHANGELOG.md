@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (2026-12-13)
+
+配布物はアドホック署名です。Apple Developer IDによる署名・公証はしていません（インストール手順は README を参照）。
+The distributed app is ad-hoc signed. It is not signed with an Apple Developer ID or notarized (see the README for install steps).
+
+- メニューバーの最近の記録：メニューバーのアイコンからクイック記録パネルを開き、チャットで運動記録を作成できます。メイン画面のチャットと会話・接続・設定を共有します。候補は確認画面で承認するまで保存されません
+  Menu bar recent workouts: Open the quick-record panel from the menu bar icon to create workout records in chat. It shares the conversation, connection, and settings with the main chat. A proposal is not saved until you approve it on the review screen
+- 音声入力：macOS標準の音声入力で入力欄に文字起こしできます。音声の処理先やMac内だけで処理されるかは未確認です。メニューバーパネルの実動作、音声入力、実AIへの送信もリリース準備時点では未確認です
+  Dictation: Use macOS dictation to transcribe into the input field. Where speech is processed, including whether it is processed only on the Mac, has not been verified. The actual menu bar panel, dictation, and sending to the real AI service have also not been verified as of release preparation
+- AI送信の同意：メニューバーパネルと音声入力について説明を追加し、同意の版を7に更新しました。以前の版への同意では実際のAIへ送信せず、更新後の説明を確認して同意し直す必要があります
+  AI data-sharing consent: The disclosure now covers the menu bar panel and dictation, and the consent version is 7. Consent to an earlier version does not authorize sending to the real AI service; review the updated disclosure and consent again
+- 運動の通知：通知予約の処理を直列化し、予約し直し中に新しい変更があった場合は最新の設定と最後の運動日に基づいて再予約するよう修正しました。古い状態での予約が最後に残る競合を防ぎます
+  Workout reminders: Rescheduling is now serialized. If another change arrives during rescheduling, reminders are scheduled again using the latest settings and last workout date, preventing a stale schedule from being left behind
+
 ## 0.2.0 (2026-12-12)
 
 Apple の Developer ID による署名・公証は、0.1.0と同じくしていません（インストール手順は README を参照）。
