@@ -65,7 +65,11 @@ The AI connection uses [Sign in with ChatGPT](https://developers.openai.com/cook
 
 The microphone button next to the chat input starts macOS dictation in the input field, the same as "Start Dictation" in the Edit menu. Turn on dictation in System Settings → Keyboard → Dictation first. Speech is handled by macOS according to those settings; the app does not use the microphone itself. Dictated text is only placed in the input field and is sent when you send the message.
 
-You can also send messages from the menu bar panel. It uses the same chat and sending behavior. If "直近14日の記録を送る" (send the last 14 days of workouts) is on in the main chat, that setting is shown in the panel and applies to its next message too; it turns off after a successful send. The destination and whether macOS processes dictation on-device have not been verified. Dictated text is sent to the AI only when you explicitly send the message.
+You can also send messages from the menu bar panel. It sends the same data to the same destination as the chat screen, and the panel and the chat screen share one conversation. If "直近14日の記録を送る" (send the last 14 days of workouts) is on in the chat screen, the panel shows that too and its next message includes those workouts; it turns off after a successful send.
+
+Converting speech to text follows the settings and behavior of macOS dictation. Where macOS processes speech (including whether it stays on the Mac) has not been verified. Melete itself does not receive audio, and does not save audio or send it to the AI. Dictated text is sent to the AI only when you press send.
+
+Because the explanation of the menu bar panel and dictation was added, the version of the data sharing explanation was raised to 6. Even if you agreed before, you are asked to agree again the next time you use the real AI.
 
 When a MacBook is used with the lid closed (clamshell mode), its built-in microphone is unavailable, so dictation needs an external microphone such as AirPods, a webcam, a display with a microphone, or a USB microphone. If "Automatic" does not pick it, choose it under "Microphone source" in the Dictation settings. Dictation with an external microphone in clamshell mode has not been tested.
 

@@ -774,6 +774,11 @@ final class ChatGPTSignInServiceTests: XCTestCase {
         for (label, setOld) in [
             ("版を持たない以前の同意", { (defaults: UserDefaults) in defaults.set(true, forKey: ChatGPTConnectionSettingsModel.legacyDataSharingConsentDefaultsKey) }),
             ("古い版の同意", { (defaults: UserDefaults) in defaults.set(1, forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey) }),
+            // メニューバーのパネルと音声入力の説明を足す前の同意（版5）でも、説明を読んでもらうまで送らない
+            ("直前の版の同意", { (defaults: UserDefaults) in
+                defaults.set(ChatGPTConnectionSettingsModel.currentDataSharingConsentVersion - 1,
+                             forKey: ChatGPTConnectionSettingsModel.dataSharingConsentVersionDefaultsKey)
+            }),
         ] {
             let suiteName = "MeleteTests.ChatGPTSettings.\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
