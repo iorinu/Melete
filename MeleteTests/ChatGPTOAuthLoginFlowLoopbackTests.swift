@@ -30,7 +30,7 @@ final class ChatGPTOAuthLoginFlowLoopbackTests: XCTestCase {
 
             // 1. 固定HTTP応答の全体が届き、相手（listener）がFINで閉じた
             let outcome = await fixture.waitForExchange()
-            XCTAssertEqual(outcome, .closed(try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)),
+            XCTAssertEqual(outcome, .closed(try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)),
                            "固定のcallbackReceived応答の全体を受け取ってから閉じられていない")
 
             // 2〜4. flush完了 → listener停止 → token、の順に進み、停止後のportは接続を拒否する
@@ -68,7 +68,7 @@ final class ChatGPTOAuthLoginFlowLoopbackTests: XCTestCase {
             // 4. flushを再開する
             fixture.flushGate.release()
             let outcome = await fixture.waitForExchange()
-            XCTAssertEqual(outcome, .closed(try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)),
+            XCTAssertEqual(outcome, .closed(try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)),
                            "flush再開後に固定のcallbackReceived応答の全体が届いていない")
 
             // 5〜7. flush完了 → listener停止 → token、の順に進み、停止後のportは接続を拒否する
@@ -87,7 +87,7 @@ final class ChatGPTOAuthLoginFlowLoopbackTests: XCTestCase {
             let invalid = await LoopbackSocket.offThread {
                 LoopbackSocket.exchange(port: port, request: Synthetic.invalidCallbackRequest(port: port))
             }
-            XCTAssertEqual(invalid, .closed(try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed)))
+            XCTAssertEqual(invalid, .closed(try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed, language: .japanese)))
             XCTAssertEqual(fixture.log.count(of: .stopEntered), 0, "他接続の失敗がflowを終了させた")
             XCTAssertNil(fixture.tokenResult, "他接続の失敗でtoken結果が確定した")
 
@@ -361,6 +361,7 @@ final class ChatGPTOAuthLoginFlowLoopbackTests: XCTestCase {
                 makeListener: { [weak self] expectedState, sink, failureHandler, responseCompletionHandler in
                     let facade = ChatGPTOAuthLoopbackListener(
                         expectedState: expectedState,
+                        language: .japanese,
                         callbackSink: sink,
                         failureHandler: failureHandler,
                         responseCompletionHandler: responseCompletionHandler

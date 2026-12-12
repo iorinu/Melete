@@ -77,12 +77,27 @@ final class MenuRecommendationTests: XCTestCase {
         let sent = try XCTUnwrap(provider.received.first)
         XCTAssertEqual(sent.instructions, AIMenuRecommendationParser.instructions)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(sent.userContent.utf8)) as? [String: Any])
-        XCTAssertEqual(Set(json.keys), ["today", "timeZone", "purposes", "condition", "catalog", "goals"])
+        XCTAssertEqual(Set(json.keys), ["today", "timeZone", "purposes", "condition", "catalog", "goals", "responseLanguage"])
+        XCTAssertEqual(json["responseLanguage"] as? String, recommender.language.rawValue, "表示言語で返答させる")
         XCTAssertEqual(json["purposes"] as? [String], ["strength", "health"], "決まった順で送る")
         XCTAssertEqual(json["condition"] as? String, "30分で", "前後の空白は除く")
         XCTAssertTrue(sent.userContent.contains("72.5"), "直近の運動記録を送る")
         XCTAssertEqual((json["goals"] as? [Any])?.count, 1, "目標の一覧を送る")
         XCTAssertEqual((json["catalog"] as? [String: Any])?["recentWorkoutsIncluded"] as? Bool, true)
+    }
+
+    func testResponseLanguageFollowsDisplayLanguageOnly() async throws {
+        for language in AppLanguage.allCases {
+            let provider = FakeProvider(.data(menuReply()))
+            let recommender = MenuRecommendationModel(provider: provider, goalContainer: goalContainer, language: language)
+            // 条件の文章の言語ではなく、表示言語を返答の言語にする
+            recommender.condition = language == .english ? "脚の日にしたい" : "leg day please"
+            await recommender.generate(purposes: [], in: context, calendar: calendar)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(provider.received[0].userContent.utf8)) as? [String: Any])
+            XCTAssertEqual(json["responseLanguage"] as? String, language.rawValue)
+            XCTAssertEqual(provider.received[0].instructions, AIMenuRecommendationParser.instructions, "指示文は言語で変えない")
+        }
+        XCTAssertTrue(AIMenuRecommendationParser.instructions.contains("responseLanguage"))
     }
 
     func testEmptyConditionIsOmittedAndTooLongIsRejected() async throws {

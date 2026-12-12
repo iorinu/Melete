@@ -15,6 +15,7 @@ import SwiftData
 // - 週は月曜から日曜。同じ日に何回運動しても1日。体重だけの日は数えない
 // - 期限を過ぎても未達成なら期限切れ。期限後に達成した場合も達成済みにする（期限後だったことは別に表示しない）
 
+// 画面に出す種類の名前は、表示言語に合わせて GoalText.kindTitle で作る
 enum GoalKind: String, CaseIterable, Identifiable {
     case exercise
     case bodyWeight
@@ -22,15 +23,6 @@ enum GoalKind: String, CaseIterable, Identifiable {
     case continuation
 
     var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .exercise: "種目"
-        case .bodyWeight: "体重"
-        case .frequency: "頻度（週N日）"
-        case .continuation: "継続（週N日をMか月）"
-        }
-    }
 }
 
 enum BodyWeightGoalDirection: String, CaseIterable, Identifiable {

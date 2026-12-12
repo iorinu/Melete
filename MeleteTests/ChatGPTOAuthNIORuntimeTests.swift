@@ -20,6 +20,7 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
         let port = 43128
         let harness = Listener.makeEmbeddedCallbackHandler(
             expectedState: syntheticState,
+            language: .japanese,
             callbackSink: { _ in sinkEntered.signal() },
             boundPort: port,
             responseCompletionHandler: { completionRecorder.record($0) },
@@ -76,6 +77,7 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
         let port = 43129
         let harness = Listener.makeEmbeddedCallbackHandler(
             expectedState: syntheticState,
+            language: .japanese,
             callbackSink: { _ in sinkEntered.signal() },
             boundPort: port,
             responseCompletionHandler: { completionRecorder.record($0) },
@@ -133,6 +135,7 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
         let port = 43127
         let harness = Listener.makeEmbeddedCallbackHandler(
             expectedState: syntheticState,
+            language: .japanese,
             callbackSink: { _ in
                 sinkEntered.signal()
             },
@@ -192,21 +195,21 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
 
     func testWrongStateDoesNotPreventValidCallbackAndStopClosesListener() async throws {
         let recorder = NIORuntimeCallbackRecorder()
-        let listener = Listener(expectedState: syntheticState) { recorder.record($0) }
+        let listener = Listener(expectedState: syntheticState, language: .japanese) { recorder.record($0) }
         listeners.append(listener)
 
         let port = try await withTimeout("start") { try await listener.start() }
         XCTAssertTrue((1...65535).contains(port), "bind済みportが範囲外")
 
         let failedRequest = request(path: "/auth/callback?code=synthetic-code-0001&state=wrong-state", port: port)
-        let failedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed)
+        let failedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackFailed, language: .japanese)
         let failedOutcome = await NIOTestSocket.exchange(port: port, request: failedRequest)
         XCTAssertTrue(failedOutcome == failedResponse, "固定のcallbackFailed responseが返らなかった")
         XCTAssertTrue(recorder.callbacks.isEmpty, "state不一致のcallbackがsinkへ渡された")
 
         let validRequest = request(path: "/auth/callback?code=synthetic-code-0001&state=\(syntheticState)", port: port)
         let expectedCallback = try ChatGPTOAuthLoopbackHTTPRequestParser.parse(validRequest, boundPort: port).callback
-        let receivedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let receivedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         let receivedOutcome = await NIOTestSocket.exchange(port: port, request: validRequest)
         XCTAssertTrue(receivedOutcome == receivedResponse, "固定のcallbackReceived responseが返らなかった")
         XCTAssertTrue(recorder.callbacks == [expectedCallback], "sinkへ期待callbackがちょうど1件届いていない")
@@ -217,10 +220,41 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
         XCTAssertTrue(recorder.callbacks == [expectedCallback], "stop後にsinkへ追加配送された")
     }
 
+    func testSyntheticRequestsReceiveLanguageFixedResponsesForEveryErrorState() async throws {
+        for language in AppLanguage.allCases {
+            let listener = Listener(expectedState: syntheticState, language: language, callbackSink: { _ in })
+            listeners.append(listener)
+            let port = try await withTimeout("localized response start") { try await listener.start() }
+            let oversizedHead = Data(("GET /favicon.ico HTTP/1.1\r\nX-Fill: " +
+                String(repeating: "a", count: Listener.maxRequestHeadBytes)).utf8)
+            let requests: [(Data, ChatGPTOAuthLoopbackResponseKind)] = [
+                (request(path: "/auth/callback?code=synthetic-secret&state=wrong-state", port: port), .callbackFailed),
+                (request(path: "/favicon.ico", port: port), .notFound),
+                (Data("POST /auth/callback HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n".utf8), .methodNotAllowed),
+                (oversizedHead, .requestHeadTooLarge),
+            ]
+            for (syntheticRequest, kind) in requests {
+                let actual = await NIOTestSocket.exchange(port: port, request: syntheticRequest)
+                let expected = try ChatGPTOAuthLoopbackResponseBuilder.response(for: kind, language: language)
+                XCTAssertEqual(actual, Optional(expected), "\(language) \(kind)")
+                let text = actual.flatMap { response -> String? in
+                    guard let split = response.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+                    return String(data: response[split.upperBound...], encoding: .utf8)
+                }
+                XCTAssertFalse(text?.contains("synthetic-secret") ?? true, "requestの秘密値が本文に反映された")
+            }
+
+            let valid = request(path: "/auth/callback?code=synthetic-code&state=\(syntheticState)", port: port)
+            let validResponse = await NIOTestSocket.exchange(port: port, request: valid)
+            let expectedValidResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: language)
+            XCTAssertEqual(validResponse, Optional(expectedValidResponse))
+        }
+    }
+
     #if DEBUG
     func testServerPipelineErrorNotifiesOnceAndStopsListener() async throws {
         let failures = NIORuntimeFailureRecorder()
-        let listener = Listener(expectedState: syntheticState, callbackSink: { _ in }, failureHandler: { failure in
+        let listener = Listener(expectedState: syntheticState, language: .japanese, callbackSink: { _ in }, failureHandler: { failure in
             failures.record(failure)
         })
         listeners.append(listener)
@@ -239,7 +273,7 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
     func testServerErrorDuringBindFailsStartAndClosesBoundPort() async throws {
         let observedPort = NIOTestResultBox<Int>()
         let failures = NIORuntimeFailureRecorder()
-        let listener = Listener(expectedState: syntheticState, callbackSink: { _ in }, failureHandler: { failure in
+        let listener = Listener(expectedState: syntheticState, language: .japanese, callbackSink: { _ in }, failureHandler: { failure in
             failures.record(failure)
         })
         listener.setDebugHook(.init(injectSyntheticServerError: true) { port in
@@ -270,7 +304,7 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
 
     func testNormalStopDoesNotNotifyFailureHandler() async throws {
         let failures = NIORuntimeFailureRecorder()
-        let listener = Listener(expectedState: syntheticState, callbackSink: { _ in }, failureHandler: { failure in
+        let listener = Listener(expectedState: syntheticState, language: .japanese, callbackSink: { _ in }, failureHandler: { failure in
             failures.record(failure)
         })
         listeners.append(listener)
@@ -281,12 +315,12 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
 
     func testClientWriteHalfCloseStillReceivesCompleteCallbackResponse() async throws {
         let recorder = NIORuntimeCallbackRecorder()
-        let listener = Listener(expectedState: syntheticState) { recorder.record($0) }
+        let listener = Listener(expectedState: syntheticState, language: .japanese) { recorder.record($0) }
         listeners.append(listener)
 
         let port = try await withTimeout("half-close start") { try await listener.start() }
         let callbackRequest = request(path: "/auth/callback?code=synthetic-half-close-code&state=\(syntheticState)", port: port)
-        let expectedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived)
+        let expectedResponse = try ChatGPTOAuthLoopbackResponseBuilder.response(for: .callbackReceived, language: .japanese)
         let response = await NIOTestSocket.exchangeAfterWriteHalfClose(port: port, request: callbackRequest)
         XCTAssertEqual(response, expectedResponse, "送信方向をhalf-closeした後も完全なcallbackReceived responseが返らなかった")
 
@@ -300,7 +334,7 @@ final class ChatGPTOAuthNIORuntimeTests: XCTestCase {
         let sinkEntered = DispatchSemaphore(value: 0)
         let releaseSink = DispatchSemaphore(value: 0)
         let secretCode = "SyntheticBlockedSinkSecret-0001"
-        let listener = Listener(expectedState: syntheticState) { _ in
+        let listener = Listener(expectedState: syntheticState, language: .japanese) { _ in
             sinkEntered.signal()
             releaseSink.wait()
         }

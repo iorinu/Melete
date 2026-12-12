@@ -37,7 +37,9 @@ final class WorkoutFlowUITests: XCTestCase {
 
     func testCreateExerciseSaveDifferentSetsAndRestoreAfterRelaunch() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path]
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES",
+                               "--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
+                              "--melete-ui-language", "ja"]
         app.launch()
         guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5) else {
             XCTFail("隔離ストア使用中の識別子がありません。安全のためUI操作を中断します。")
@@ -101,7 +103,9 @@ final class WorkoutFlowUITests: XCTestCase {
 
     func testCancelAndConfirmWorkoutDeletionAfterRelaunch() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path]
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES",
+                               "--melete-ui-test-root", testRoot.path, "--melete-ui-test-store", storeDirectory.path,
+                              "--melete-ui-language", "ja"]
         app.launch()
         guard app.staticTexts["melete-isolated-store-active"].waitForExistence(timeout: 5) else {
             XCTFail("隔離ストア使用中の識別子がありません。安全のためUI操作を中断します。")
@@ -244,8 +248,10 @@ final class IsolatedV2SmokeUITests: XCTestCase {
 
     private func configureLaunchArguments(for app: XCUIApplication) {
         app.launchArguments = [
+            "-ApplePersistenceIgnoreState", "YES",
             "--melete-ui-test-root", testRoot.path,
             "--melete-ui-test-store", storeDirectory.path,
+            "--melete-ui-language", "ja",
             "--melete-v2-experimental"
         ]
     }
@@ -441,8 +447,10 @@ final class IsolatedV2MetricDefinitionFlowUITests: XCTestCase {
 
     private func prepareV2Launch(_ app: XCUIApplication) {
         app.launchArguments = [
+            "-ApplePersistenceIgnoreState", "YES",
             "--melete-ui-test-root", testRoot.path,
             "--melete-ui-test-store", storeDirectory.path,
+            "--melete-ui-language", "ja",
             "--melete-v2-experimental"
         ]
     }

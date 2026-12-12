@@ -11,8 +11,8 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: Melete
     # 配布する版の番号（CFBundleShortVersionString）とビルド番号（CFBundleVersion）。リリースのたびに上げる
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
     INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © 2026 iorinu. MIT License."
   configs:

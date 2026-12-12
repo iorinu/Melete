@@ -16,15 +16,16 @@ struct GoalCoachingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("今日の声かけ", systemImage: "bubble.left.and.text.bubble.right").font(.headline)
+                Label(L10n.string("coaching.title"), systemImage: "bubble.left.and.text.bubble.right").font(.headline)
                 Spacer()
                 if let coaching {
                     if coaching.isGenerating {
                         ProgressView().controlSize(.small)
-                        Button("取消", systemImage: "stop.circle") { coaching.cancel() }
+                        Button(L10n.string("common.cancel"), systemImage: "stop.circle") { coaching.cancel() }
                             .accessibilityIdentifier("cancelCoachingButton")
                     } else {
-                        Button(hasResult(coaching) ? "作り直す" : "声かけを作る", systemImage: "arrow.clockwise", action: refresh)
+                        Button(hasResult(coaching) ? L10n.string("coaching.button.recreate") : L10n.string("coaching.button.create"),
+                               systemImage: "arrow.clockwise", action: refresh)
                             .accessibilityIdentifier("refreshCoachingButton")
                     }
                 }
@@ -32,19 +33,20 @@ struct GoalCoachingCard: View {
             if let coaching {
                 switch coaching.state {
                 case .idle:
-                    Text("目標の状況をAIが短く伝えます。目標と関係する記録をAIに送ります。")
+                    Text(L10n.string("coaching.idle"))
                         .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 case .noGoals:
-                    Text("目標がないため、声かけは作りません（AIには送っていません）。")
+                    Text(L10n.string("coaching.noGoals"))
                         .font(.subheadline).foregroundStyle(.secondary)
                 case .generating:
-                    Text("作成中…").font(.subheadline).foregroundStyle(.secondary)
+                    Text(L10n.string("coaching.generating")).font(.subheadline).foregroundStyle(.secondary)
                 case let .failed(message):
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.subheadline).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("coachingFailureMessage")
                 case let .result(result, createdAt, reused):
-                    resultView(result, createdAt: createdAt, reused: reused, outdated: coaching.isOutdated)
+                    resultView(result, createdAt: createdAt, reused: reused, outdated: coaching.isOutdated,
+                               languageNotice: coaching.resultLanguageNotice)
                 }
             } else {
                 Text(unavailableReason).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -61,7 +63,14 @@ struct GoalCoachingCard: View {
         return false
     }
 
-    @ViewBuilder private func resultView(_ result: GoalCoaching, createdAt: Date, reused: Bool, outdated: Bool) -> some View {
+    @ViewBuilder private func resultView(_ result: GoalCoaching, createdAt: Date, reused: Bool, outdated: Bool,
+                                         languageNotice: GoalCoachingCacheLanguage?) -> some View {
+        // 今の表示言語以外で作られた結果は、本文より先に、そのことを示す（最新の結果に見せない）
+        if let languageNotice {
+            Label(Self.languageNoticeText(languageNotice), systemImage: "character.bubble")
+                .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("coachingLanguageNotice")
+        }
         Text(verbatim: result.message).fixedSize(horizontal: false, vertical: true)
         if !result.goals.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
@@ -73,7 +82,7 @@ struct GoalCoachingCard: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(outlookColor(item.outlook).opacity(0.15), in: Capsule())
-                            Text(verbatim: goalTitles[item.goalID] ?? "削除された目標").font(.subheadline.weight(.semibold))
+                            Text(verbatim: goalTitles[item.goalID] ?? L10n.string("coaching.deletedGoal")).font(.subheadline.weight(.semibold))
                         }
                         if let comment = item.comment {
                             Text(verbatim: comment).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -83,12 +92,28 @@ struct GoalCoachingCard: View {
             }
         }
         if outdated {
-            Label("この声かけを作った後に、目標や記録が変わりました。「作り直す」で最新にできます。", systemImage: "clock.arrow.circlepath")
+            Label(L10n.string("coaching.outdated"), systemImage: "clock.arrow.circlepath")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("coachingOutdatedNotice")
         }
-        Text("\(createdAt.formatted(date: .omitted, time: .shortened))に作成\(reused ? "（今日作ったものを表示）" : "")。見通しはAIの推定で、達成の判定は目標画面のとおりです。")
+        Text(verbatim: Self.footnote(createdAt: createdAt, reused: reused))
             .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// 作成時刻と見通しの注意。時刻は表示言語＋macOSの地域設定で書式化する
+    static func footnote(createdAt: Date, reused: Bool, localizer: Localizer = L10n.current) -> String {
+        let time = createdAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(localizer.dateLocale()))
+        return localizer.format(reused ? "coaching.footnote.reused" : "coaching.footnote.created", time)
+    }
+
+    /// 切替前の言語・言語が不明な旧形式の結果である旨。旧形式では特定の言語名を出さない
+    static func languageNoticeText(_ notice: GoalCoachingCacheLanguage, localizer: Localizer = L10n.current) -> String {
+        switch notice {
+        case let .known(language):
+            localizer.format("coaching.language.previous", localizer.string("language.name.\(language.rawValue)"))
+        case .unknown:
+            localizer.string("coaching.language.unknown")
+        }
     }
 
     private func outlookLabel(_ outlook: GoalCoaching.Outlook) -> String { outlook.title }

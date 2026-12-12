@@ -49,6 +49,9 @@ final class AIResponsesRequestBuilderTests: XCTestCase {
         XCTAssertTrue(instructions.contains("values"))
         XCTAssertTrue(instructions.contains("askQuestion"))
         XCTAssertTrue(instructions.contains("createWorkout"))
+        // チャットは表示言語ではなく、利用者が入力した言語で返答させる（表示言語は送らない）
+        XCTAssertTrue(instructions.contains("利用者が最後に入力した文章と同じ言語"))
+        XCTAssertFalse(String(decoding: try chatRequest.payloadJSON(), as: UTF8.self).contains("responseLanguage"))
 
         let input = try XCTUnwrap(json["input"] as? [[String: Any]])
         XCTAssertEqual(input.count, 1)
