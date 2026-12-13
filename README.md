@@ -12,15 +12,15 @@ When no app language has been saved (on first launch or for an existing user wit
 
 ## Screenshots
 
-These screenshots show the Japanese interface with sample data in an isolated store. The AI confirmation screen shows the offline demo, not a response from an AI service.
+These screenshots show the English interface with sample data in an isolated store. The chat screen shows the offline demo, not a response from an AI service.
 
 Exercise management:
 
-![Exercise management screen with a sample exercise](docs/screenshots/exercises-ja.png)
+![Exercise management screen with a sample exercise](docs/screenshots/exercises-en.png)
 
-AI workout proposal confirmation (demo):
+Workout chat (demo):
 
-![Confirmation screen for a demo workout proposal](docs/screenshots/ai-confirmation-demo-ja.png)
+![Workout chat screen showing a demo conversation](docs/screenshots/ai-chat-demo-en.png)
 
 ## Install
 
