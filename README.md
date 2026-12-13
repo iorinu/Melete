@@ -10,6 +10,18 @@ Melete is a macOS app for recording strength workouts and other exercise session
 
 When no app language has been saved (on first launch or for an existing user with no saved preference), Melete starts in English regardless of the macOS language. If a language has been saved, Melete starts in that selected language. Choose English or Japanese in Settings; the change takes effect after restarting Melete. User-entered text, including exercise and metric names, is kept as entered. A limited English display was visually checked using an isolated store. GitHub issues and other posts may be written in English or Japanese.
 
+## Screenshots
+
+These screenshots show the Japanese interface with sample data in an isolated store. The AI confirmation screen shows the offline demo, not a response from an AI service.
+
+Exercise management:
+
+![Exercise management screen with a sample exercise](docs/screenshots/exercises-ja.png)
+
+AI workout proposal confirmation (demo):
+
+![Confirmation screen for a demo workout proposal](docs/screenshots/ai-confirmation-demo-ja.png)
+
 ## Install
 
 Melete runs on macOS 14 or later (Apple silicon and Intel).
